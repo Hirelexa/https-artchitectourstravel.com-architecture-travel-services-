@@ -76,7 +76,7 @@ class Payment(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     booking_id = Column(UUID(as_uuid=True), ForeignKey("booking.bookings.id", ondelete="CASCADE"), nullable=False)
-    payment_schedule_id = Column(UUID(as_uuid=True), ForeignKey("booking.payment_schedules.id", ondelete="SET_NULL"), nullable=True)
+    payment_schedule_id = Column(UUID(as_uuid=True), ForeignKey("booking.payment_schedules.id", ondelete="SET NULL"), nullable=True)
     transaction_id = Column(String, unique=True, index=True, nullable=False)
     payment_method = Column(String, nullable=False) # stripe, paypal, bank_transfer
     amount = Column(Float, nullable=False)

@@ -186,6 +186,24 @@ def main():
         print(f"Invoice fetch error: {e}")
         sys.exit(1)
 
+    # -------------------------------------------------------------
+    log_step("10. Verify AI Smart Recommendation Chat (POST /api/v1/ai/chat)")
+    # -------------------------------------------------------------
+    ai_chat_url = f"{GATEWAY_URL}/api/v1/ai/chat"
+    ai_payload = {
+        "session_id": "test_session_12345",
+        "message": "Recommend hiking routes in the Swiss Alps"
+    }
+    try:
+        res = requests.post(ai_chat_url, json=ai_payload)
+        print(f"Status: {res.status_code}")
+        ai_res = res.json()
+        print(f"AI response: {ai_res['response']}")
+        assert res.status_code == 200, "AI chat failed"
+    except Exception as e:
+        print(f"AI chat error: {e}")
+        sys.exit(1)
+
     print("\n" + "*"*60)
     print(" ALL API VERIFICATION TESTS PASSED SUCCESSFULLY!")
     print("*"*60)

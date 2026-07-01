@@ -1,4 +1,6 @@
 from typing import List, Optional
+from dotenv import load_dotenv
+load_dotenv()
 from fastapi import FastAPI, Depends, HTTPException, Header, status
 from sqlalchemy.orm import Session
 from .database import init_db, get_db

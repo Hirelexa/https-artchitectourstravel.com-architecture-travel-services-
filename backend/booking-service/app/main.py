@@ -1,7 +1,9 @@
 import os
+from dotenv import load_dotenv
+load_dotenv()
 import uuid
 from typing import List, Optional
-from datetime import date
+from datetime import date, timedelta
 from fastapi import FastAPI, Depends, HTTPException, Header, status
 from sqlalchemy.orm import Session
 import httpx
@@ -16,6 +18,28 @@ REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
 
 # Celery client for background workers
 celery_client = Celery("tasks", broker=REDIS_URL)
+celery_client.conf.broker_connection_retry_on_startup = False
+celery_client.conf.broker_connection_timeout = 1.0
+celery_client.conf.broker_connection_max_retries = 1
+celery_client.conf.broker_transport_options = {
+    'max_retries': 1,
+    'interval_start': 0.1,
+    'interval_step': 0.1,
+    'interval_max': 0.1,
+}
+celery_client.conf.result_backend = None
+celery_client.conf.redis_backend_use_ssl = False
+
+def is_redis_online() -> bool:
+    import redis
+    try:
+        r = redis.Redis.from_url(REDIS_URL, socket_timeout=0.1, socket_connect_timeout=0.1)
+        r.ping()
+        return True
+    except Exception:
+        return False
+
+
 
 @app.on_event("startup")
 def startup_event():
@@ -99,10 +123,12 @@ def create_booking(booking_data: schemas.BookingCreateSchema, db: Session = Depe
     )
 
     # 4. Trigger Celery async synchronization to CRM
-    try:
-        celery_client.send_task("tasks.sync_crm_to_brevo_task", args=[str(booking_data.customer_id)])
-    except Exception:
-        pass # Allow offline testing without Redis running
+    if is_redis_online():
+        try:
+            celery_client.send_task("tasks.sync_crm_to_brevo_task", args=[str(booking_data.customer_id)])
+        except Exception:
+            pass # Allow offline testing without Redis running
+
 
     return db_booking
 
@@ -173,16 +199,18 @@ def stripe_webhook(payload: dict, db: Session = Depends(get_db)):
     )
 
     # Dispatch Celery workers to generate PDF Invoice and email receipt
-    try:
-        celery_client.send_task("tasks.generate_pdf_invoice_task", args=[str(booking.id)])
-        celery_client.send_task("tasks.send_transactional_email_task", args=[
-            "customer@example.com",
-            f"Payment confirmed for Booking {booking.booking_reference}",
-            "payment_success",
-            {"ref": booking.booking_reference, "amount": amount}
-        ])
-    except Exception:
-        pass # Allow offline testing
+    if is_redis_online():
+        try:
+            celery_client.send_task("tasks.generate_pdf_invoice_task", args=[str(booking.id)])
+            celery_client.send_task("tasks.send_transactional_email_task", args=[
+                "customer@example.com",
+                f"Payment confirmed for Booking {booking.booking_reference}",
+                "payment_success",
+                {"ref": booking.booking_reference, "amount": amount}
+            ])
+        except Exception:
+            pass # Allow offline testing
+
 
     return {"detail": "Payment captured and workers dispatched", "payment_status": payment.status, "invoice_id": invoice.id}
 

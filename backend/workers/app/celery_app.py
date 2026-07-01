@@ -1,4 +1,6 @@
 import os
+from dotenv import load_dotenv
+load_dotenv()
 from celery import Celery
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
@@ -7,7 +9,7 @@ celery = Celery(
     "tasks",
     broker=REDIS_URL,
     backend=REDIS_URL,
-    include=["app.tasks"]
+    include=["backend.workers.app.tasks"]
 )
 
 celery.conf.update(
@@ -16,4 +18,5 @@ celery.conf.update(
     result_serializer="json",
     timezone="UTC",
     enable_utc=True,
+    broker_connection_retry_on_startup=True,
 )
