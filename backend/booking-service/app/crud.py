@@ -104,7 +104,7 @@ def record_payment(
     schedules = db.query(models.PaymentSchedule).filter(
         models.PaymentSchedule.booking_id == booking_id,
         models.PaymentSchedule.status != "paid"
-    ).order_index = models.PaymentSchedule.due_date.asc()
+    ).order_by(models.PaymentSchedule.due_date.asc()).all()
 
     booking = db.query(models.Booking).filter(models.Booking.id == booking_id).first()
     

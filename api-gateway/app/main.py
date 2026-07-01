@@ -1,4 +1,6 @@
 import os
+from dotenv import load_dotenv
+load_dotenv()
 import httpx
 import jwt
 from typing import Optional, Tuple
@@ -15,12 +17,14 @@ SERVICES = {
     "/api/v1/auth": os.getenv("AUTH_SERVICE_URL", "http://localhost:8001"),
     "/api/v1/catalogue": os.getenv("CATALOGUE_SERVICE_URL", "http://localhost:8002"),
     "/api/v1/bookings": os.getenv("BOOKING_SERVICE_URL", "http://localhost:8003"),
+    "/api/v1/invoices": os.getenv("BOOKING_SERVICE_URL", "http://localhost:8003"),
     "/api/v1/crm": os.getenv("CRM_SERVICE_URL", "http://localhost:8004"),
     "/api/v1/operations": os.getenv("OPERATIONS_SERVICE_URL", "http://localhost:8005"),
+    "/api/v1/ai": os.getenv("AI_SERVICE_URL", "http://localhost:8006"),
 }
 
 # Client to perform proxy downstream calls
-client = httpx.AsyncClient()
+client = httpx.AsyncClient(timeout=30.0)
 
 @app.on_event("shutdown")
 async def shutdown_event():
@@ -41,6 +45,12 @@ def is_public_endpoint(path: str, method: str) -> bool:
     if path == "/api/v1/crm/subscribers" and method == "POST":
         return True
     if path == "/api/v1/crm/leads" and method == "POST":
+        return True
+    # Match public webhooks
+    if "/webhooks/" in path:
+        return True
+    # Match public AI queries
+    if path in ["/api/v1/ai/chat", "/api/v1/ai/search"]:
         return True
     return False
 

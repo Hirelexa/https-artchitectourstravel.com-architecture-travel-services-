@@ -1,4 +1,6 @@
 from datetime import date, timedelta
+from dotenv import load_dotenv
+load_dotenv()
 from typing import List, Optional
 import uuid
 from fastapi import FastAPI, Depends, HTTPException, Header, status
