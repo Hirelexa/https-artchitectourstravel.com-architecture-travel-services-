@@ -3,10 +3,12 @@ from dotenv import load_dotenv
 load_dotenv()
 from typing import List, Optional
 import uuid
-from fastapi import FastAPI, Depends, HTTPException, Header, status
+from fastapi import FastAPI, Depends, HTTPException, Header, status, File, UploadFile
 from sqlalchemy.orm import Session
-from .database import init_db, get_db
-from . import schemas, crud
+from backend.database import init_db, get_db, SessionLocal
+from . import schemas, crud, models
+from .cloudinary_utils import upload_images_to_cloudinary
+
 
 app = FastAPI(title="Catalogue Service", version="1.0.0")
 
@@ -14,37 +16,40 @@ app = FastAPI(title="Catalogue Service", version="1.0.0")
 def startup_event():
     init_db()
     # Seed initial test data if empty
-    db = next(get_db())
-    if not crud.get_destinations(db):
-        # Create a destination
-        dest = crud.create_destination(db, schemas.DestinationCreateSchema(
-            name="Swiss Alps",
-            slug="swiss-alps",
-            country="Switzerland",
-            description="Beautiful alpine valleys and peaks",
-            image_url="http://example.com/swiss.jpg"
-        ))
-        # Create a trip
-        trip = crud.create_trip(db, schemas.TripCreateSchema(
-            destination_id=dest.id,
-            title="Swiss Peaks & Passes",
-            slug="swiss-peaks-and-passes",
-            description="8 days of alpine hiking",
-            duration_days=8,
-            itinerary=["Day 1: Arrival in Geneva", "Day 2: Hike to Zermatt", "Day 3: Matterhorn Views", "Day 4: Glacier Express", "Day 5: Interlaken Hike", "Day 6: Jungfrau Climb", "Day 7: Grindelwald Loop", "Day 8: Departure"],
-            inclusions=["All accommodation", "Breakfast and dinner", "Guide fees"],
-            exclusions=["Flights to Geneva", "Lunch", "Personal travel insurance"],
-            difficulty_level="moderate"
-        ))
-        # Create a departure
-        crud.create_departure(db, schemas.DepartureCreateSchema(
-            trip_id=trip.id,
-            start_date=date.today() + timedelta(days=30),
-            end_date=date.today() + timedelta(days=38),
-            base_price=2499.0,
-            deposit_amount=500.0,
-            max_slots=12
-        ))
+    db = SessionLocal()
+    try:
+        if not crud.get_destinations(db):
+            # Create a destination
+            dest = crud.create_destination(db, schemas.DestinationCreateSchema(
+                name="Swiss Alps",
+                slug="swiss-alps",
+                country="Switzerland",
+                description="Beautiful alpine valleys and peaks",
+                image_url="http://example.com/swiss.jpg"
+            ))
+            # Create a trip
+            trip = crud.create_trip(db, schemas.TripCreateSchema(
+                destination_id=dest.id,
+                title="Swiss Peaks & Passes",
+                slug="swiss-peaks-and-passes",
+                description="8 days of alpine hiking",
+                duration_days=8,
+                itinerary=["Day 1: Arrival in Geneva", "Day 2: Hike to Zermatt", "Day 3: Matterhorn Views", "Day 4: Glacier Express", "Day 5: Interlaken Hike", "Day 6: Jungfrau Climb", "Day 7: Grindelwald Loop", "Day 8: Departure"],
+                inclusions=["All accommodation", "Breakfast and dinner", "Guide fees"],
+                exclusions=["Flights to Geneva", "Lunch", "Personal travel insurance"],
+                difficulty_level="moderate"
+            ))
+            # Create a departure
+            crud.create_departure(db, schemas.DepartureCreateSchema(
+                trip_id=trip.id,
+                start_date=date.today() + timedelta(days=30),
+                end_date=date.today() + timedelta(days=38),
+                base_price=2499.0,
+                deposit_amount=500.0,
+                max_slots=12
+            ))
+    finally:
+        db.close()
 
 def require_admin(x_user_roles: Optional[str] = Header(None)):
     if not x_user_roles or "admin" not in x_user_roles:
@@ -61,6 +66,16 @@ def create_destination(
     _ = Depends(require_admin)
 ):
     return crud.create_destination(db, dest)
+
+@app.post("/api/v1/catalogue/upload", status_code=status.HTTP_200_OK)
+def upload_images(
+    files: List[UploadFile] = File(...),
+    db: Session = Depends(get_db),
+    _ = Depends(require_admin)
+):
+    urls = upload_images_to_cloudinary(files)
+    return {"image_urls": urls}
+
 
 @app.get("/api/v1/catalogue/trips", response_model=List[schemas.TripResponseSchema])
 def get_trips(

@@ -83,6 +83,9 @@ services:
       - POSTGRES_USER=${POSTGRES_USER:-postgres}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-akarsh123}
       - POSTGRES_DB=${POSTGRES_DB:-travel_os}
+      - CLOUDINARY_CLOUD_NAME=${CLOUDINARY_CLOUD_NAME:-dxr2sv2qp}
+      - CLOUDINARY_API_KEY=${CLOUDINARY_API_KEY:-539581825255336}
+      - CLOUDINARY_API_SECRET=${CLOUDINARY_API_SECRET:-iKtRTYDV1lT_lAvKRa28gIG07Vg}
     depends_on:
       postgres:
         condition: service_healthy

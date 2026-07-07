@@ -2,6 +2,14 @@ import os
 from datetime import datetime, timedelta
 from typing import Optional, Union, List
 import jwt
+import bcrypt
+
+# Monkey-patch to suppress passlib trapped AttributeError with bcrypt 4.0.0+ on Python 3.12+
+if not hasattr(bcrypt, "__about__"):
+    class DummyAbout:
+        __version__ = bcrypt.__version__
+    bcrypt.__about__ = DummyAbout()
+
 from passlib.context import CryptContext
 
 JWT_SECRET = os.getenv("JWT_SECRET", "super-secret-travel-os-jwt-signing-key-2026")

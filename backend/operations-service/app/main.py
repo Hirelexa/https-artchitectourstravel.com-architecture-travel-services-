@@ -4,7 +4,7 @@ load_dotenv()
 import uuid
 from fastapi import FastAPI, Depends, HTTPException, Header, status
 from sqlalchemy.orm import Session
-from .database import init_db, get_db
+from backend.database import init_db, get_db
 from . import schemas, crud
 
 app = FastAPI(title="Operations & Logistics Service", version="1.0.0")

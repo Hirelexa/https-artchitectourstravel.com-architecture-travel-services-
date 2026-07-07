@@ -1,34 +1,27 @@
 import os
+import importlib
+import asyncio
 from dotenv import load_dotenv
 load_dotenv()
-import httpx
 import jwt
 from typing import Optional, Tuple
 from fastapi import FastAPI, Request, Response, HTTPException, status
-from fastapi.responses import StreamingResponse
 
 app = FastAPI(title="Travel OS API Gateway", version="1.0.0")
 
 JWT_SECRET = os.getenv("JWT_SECRET", "super-secret-travel-os-jwt-signing-key-2026")
 JWT_ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
 
-# Downstream services routing configurations
-SERVICES = {
-    "/api/v1/auth": os.getenv("AUTH_SERVICE_URL", "http://localhost:8001"),
-    "/api/v1/catalogue": os.getenv("CATALOGUE_SERVICE_URL", "http://localhost:8002"),
-    "/api/v1/bookings": os.getenv("BOOKING_SERVICE_URL", "http://localhost:8003"),
-    "/api/v1/invoices": os.getenv("BOOKING_SERVICE_URL", "http://localhost:8003"),
-    "/api/v1/crm": os.getenv("CRM_SERVICE_URL", "http://localhost:8004"),
-    "/api/v1/operations": os.getenv("OPERATIONS_SERVICE_URL", "http://localhost:8005"),
-    "/api/v1/ai": os.getenv("AI_SERVICE_URL", "http://localhost:8006"),
-}
+# Force CATALOGUE_SERVICE_URL to 127.0.0.1:8000 for inter-service communication
+os.environ["CATALOGUE_SERVICE_URL"] = "http://127.0.0.1:8000"
 
-# Client to perform proxy downstream calls
-client = httpx.AsyncClient(timeout=30.0)
-
-@app.on_event("shutdown")
-async def shutdown_event():
-    await client.aclose()
+# Dynamically load the sub-applications
+auth_app = importlib.import_module("backend.auth-service.app.main").app
+catalogue_app = importlib.import_module("backend.catalogue-service.app.main").app
+booking_app = importlib.import_module("backend.booking-service.app.main").app
+crm_app = importlib.import_module("backend.crm-service.app.main").app
+operations_app = importlib.import_module("backend.operations-service.app.main").app
+ai_app = importlib.import_module("backend.ai-service.app.main").app
 
 def is_public_endpoint(path: str, method: str) -> bool:
     # Match public auth routes
@@ -40,6 +33,9 @@ def is_public_endpoint(path: str, method: str) -> bool:
     if path.startswith("/api/v1/catalogue/trips") and method == "GET":
         return True
     if path.startswith("/api/v1/catalogue/departures") and path.endswith("/availability") and method == "GET":
+        return True
+    # Allow update-slots without auth for internal calls (e.g. from booking-service)
+    if path.startswith("/api/v1/catalogue/departures/") and path.endswith("/update-slots") and method == "PUT":
         return True
     # Match public crm submissions
     if path == "/api/v1/crm/subscribers" and method == "POST":
@@ -68,73 +64,85 @@ def authenticate_jwt(auth_header: Optional[str]) -> Tuple[Optional[str], Optiona
     except jwt.PyJWTError:
         return None, None, None
 
-@app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
-async def gateway_proxy(path: str, request: Request):
-    full_path = f"/{path}"
-    
-    # 1. Resolve target downstream microservice
-    target_service_url = None
-    for prefix, url in SERVICES.items():
-        if full_path.startswith(prefix):
-            target_service_url = url
-            break
+class PrefixRestorerMiddleware:
+    """Restores the stripped prefix path so that mounted sub-apps can match routes correctly."""
+    def __init__(self, app, prefix: str):
+        self.app = app
+        self.prefix = prefix
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            scope["path"] = self.prefix + scope["path"]
+            if "raw_path" in scope:
+                scope["raw_path"] = self.prefix.encode("utf-8") + scope["raw_path"]
+        await self.app(scope, receive, send)
+
+class GatewayAuthMiddleware:
+    """Validates JWT auth for protected routes and injects authentication headers into the ASGI scope."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            method = scope["method"]
+            path = scope["path"]
             
-    if not target_service_url:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Service API route not found")
+            # Extract Authorization header
+            auth_header = None
+            for k, v in scope.get("headers", []):
+                if k == b"authorization":
+                    auth_header = v.decode("utf-8")
+                    break
+            
+            # Check authentication requirements
+            if not is_public_endpoint(path, method):
+                user_id, roles, permissions = authenticate_jwt(auth_header)
+                if not user_id:
+                    # Return 401 response directly via ASGI
+                    await send({
+                        "type": "http.response.start",
+                        "status": 401,
+                        "headers": [
+                            (b"content-type", b"application/json"),
+                        ]
+                    })
+                    await send({
+                        "type": "http.response.body",
+                        "body": b'{"detail": "Invalid or missing authentication credentials"}'
+                    })
+                    return
+                
+                # Copy existing headers and inject authenticated user info
+                headers = list(scope["headers"])
+                # Remove host to let the sub-app handle it locally
+                headers = [(k, v) for k, v in headers if k != b"host"]
+                headers.append((b"x-user-id", user_id.encode("utf-8")))
+                if roles:
+                    headers.append((b"x-user-roles", roles.encode("utf-8")))
+                if permissions:
+                    headers.append((b"x-user-permissions", permissions.encode("utf-8")))
+                scope["headers"] = headers
+                
+        await self.app(scope, receive, send)
 
-    method = request.method
-    auth_header = request.headers.get("Authorization")
-    
-    user_id = None
-    roles = None
-    permissions = None
+# Register the global auth and header-injection middleware
+app.add_middleware(GatewayAuthMiddleware)
 
-    # 2. Enforce Authentication if the route is not public
-    if not is_public_endpoint(full_path, method):
-        user_id, roles, permissions = authenticate_jwt(auth_header)
-        if not user_id:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or missing authentication credentials")
+@app.on_event("startup")
+async def startup_event():
+    # Dynamically trigger startup/lifetime events of all sub-applications
+    for sub_app in [auth_app, catalogue_app, booking_app, crm_app, operations_app, ai_app]:
+        for handler in sub_app.router.on_startup:
+            if asyncio.iscoroutinefunction(handler):
+                await handler()
+            else:
+                handler()
 
-    # 3. Formulate downstream request details and headers
-    headers = dict(request.headers)
-    # Remove standard host to avoid downstream service confusion
-    if "host" in headers:
-        del headers["host"]
-        
-    # Inject authenticated user contexts
-    if user_id:
-        headers["X-User-Id"] = user_id
-    if roles:
-        headers["X-User-Roles"] = roles
-    if permissions:
-        headers["X-User-Permissions"] = permissions
-
-    # Forward body data
-    body = await request.body()
-    query_params = request.query_params
-
-    # Build downstream request URL
-    downstream_url = f"{target_service_url}{full_path}"
-
-    try:
-        # 4. Invoke target microservice
-        req = client.build_request(
-            method=method,
-            url=downstream_url,
-            headers=headers,
-            params=query_params,
-            content=body
-        )
-        response = await client.send(req, stream=True)
-        
-        # 5. Return downstream stream response
-        return StreamingResponse(
-            response.aiter_raw(),
-            status_code=response.status_code,
-            headers=dict(response.headers)
-        )
-    except httpx.RequestError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Error connecting downstream: {exc}"
-        )
+# Mount each microservice under its respective API prefix
+app.mount("/api/v1/auth", PrefixRestorerMiddleware(auth_app, "/api/v1/auth"))
+app.mount("/api/v1/catalogue", PrefixRestorerMiddleware(catalogue_app, "/api/v1/catalogue"))
+app.mount("/api/v1/bookings", PrefixRestorerMiddleware(booking_app, "/api/v1/bookings"))
+app.mount("/api/v1/invoices", PrefixRestorerMiddleware(booking_app, "/api/v1/invoices"))
+app.mount("/api/v1/crm", PrefixRestorerMiddleware(crm_app, "/api/v1/crm"))
+app.mount("/api/v1/operations", PrefixRestorerMiddleware(operations_app, "/api/v1/operations"))
+app.mount("/api/v1/ai", PrefixRestorerMiddleware(ai_app, "/api/v1/ai"))

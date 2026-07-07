@@ -8,7 +8,7 @@ from fastapi import FastAPI, Depends, HTTPException, Header, status
 from sqlalchemy.orm import Session
 import httpx
 from celery import Celery
-from .database import init_db, get_db
+from backend.database import init_db, get_db
 from . import schemas, crud, models, integrations
 
 app = FastAPI(title="Booking & Commerce Service", version="1.0.0")
@@ -46,6 +46,7 @@ def startup_event():
     init_db()
 
 @app.post("/api/v1/bookings", response_model=schemas.BookingResponseSchema, status_code=status.HTTP_201_CREATED)
+@app.post("/api/v1/bookings/", response_model=schemas.BookingResponseSchema, status_code=status.HTTP_201_CREATED)
 def create_booking(booking_data: schemas.BookingCreateSchema, db: Session = Depends(get_db)):
     # 1. Fetch departure availability and price from Catalogue Service
     try:
