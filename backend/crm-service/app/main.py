@@ -3,7 +3,7 @@ from dotenv import load_dotenv
 load_dotenv()
 from fastapi import FastAPI, Depends, HTTPException, Header, status
 from sqlalchemy.orm import Session
-from .database import init_db, get_db
+from backend.database import init_db, get_db
 from . import schemas, crud
 
 app = FastAPI(title="CRM Service", version="1.0.0")

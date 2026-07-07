@@ -63,14 +63,11 @@ def run():
         print(f"[Launcher] Warning: Database check failed. Proceeding anyway. Detail: {e}")
 
 
+    # Set environment variables for in-process inter-service communication
+    os.environ["CATALOGUE_SERVICE_URL"] = "http://127.0.0.1:8000"
+
     # Define startup commands
     commands = {
-        "auth-service": [python_exe, "-m", "uvicorn", "backend.auth-service.app.main:app", "--port", "8001"],
-        "catalogue-service": [python_exe, "-m", "uvicorn", "backend.catalogue-service.app.main:app", "--port", "8002"],
-        "booking-service": [python_exe, "-m", "uvicorn", "backend.booking-service.app.main:app", "--port", "8003"],
-        "crm-service": [python_exe, "-m", "uvicorn", "backend.crm-service.app.main:app", "--port", "8004"],
-        "operations-service": [python_exe, "-m", "uvicorn", "backend.operations-service.app.main:app", "--port", "8005"],
-        "ai-service": [python_exe, "-m", "uvicorn", "backend.ai-service.app.main:app", "--port", "8006"],
         "api-gateway": [python_exe, "-m", "uvicorn", "api-gateway.app.main:app", "--port", "8000"],
         "celery-worker": [python_exe, "-m", "celery", "-A", "backend.workers.app.celery_app.celery", "worker", "--loglevel=info", "-P", "solo"]
     }
@@ -122,12 +119,12 @@ def run():
         print("="*60)
         print("API Endpoints Mapping:")
         print(" - Gateway Entrypoint: http://localhost:8000")
-        print(" - Auth & RBAC API   : http://localhost:8001")
-        print(" - Catalogue API     : http://localhost:8002")
-        print(" - Booking API       : http://localhost:8003")
-        print(" - CRM & leads API   : http://localhost:8004")
-        print(" - Operations API    : http://localhost:8005")
-        print(" - AI Vector API     : http://localhost:8006")
+        print(" - Auth & RBAC API   : http://localhost:8000/api/v1/auth")
+        print(" - Catalogue API     : http://localhost:8000/api/v1/catalogue")
+        print(" - Booking API       : http://localhost:8000/api/v1/bookings")
+        print(" - CRM & leads API   : http://localhost:8000/api/v1/crm")
+        print(" - Operations API    : http://localhost:8000/api/v1/operations")
+        print(" - AI Vector API     : http://localhost:8000/api/v1/ai")
         print("="*60 + "\n")
 
         # Keep parent script running to monitor status

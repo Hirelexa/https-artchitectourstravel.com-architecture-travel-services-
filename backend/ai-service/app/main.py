@@ -3,7 +3,7 @@ from fastapi import FastAPI, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from pydantic import BaseModel
 from typing import List, Optional
-from .database import init_db, get_db
+from backend.database import init_db, get_db
 from . import models
 
 app = FastAPI(title="AI Search & Conversational Service", version="1.0.0")

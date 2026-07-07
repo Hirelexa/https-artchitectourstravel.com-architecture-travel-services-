@@ -1,10 +1,11 @@
 import os
+import uuid
 from dotenv import load_dotenv
 load_dotenv()
-from datetime import timedelta, datetime
+from datetime import timedelta, datetime, timezone
 from fastapi import FastAPI, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-from .database import init_db, get_db
+from backend.database import init_db, get_db, SessionLocal
 from . import schemas, crud, security
 
 app = FastAPI(title="Identity & Auth Service", version="1.0.0")
@@ -14,8 +15,11 @@ def startup_event():
     # Setup database and schemas
     init_db()
     # Seed roles and permissions
-    db = next(get_db())
-    crud.seed_roles_and_permissions(db)
+    db = SessionLocal()
+    try:
+        crud.seed_roles_and_permissions(db)
+    finally:
+        db.close()
 
 @app.post("/api/v1/auth/register", response_model=schemas.UserResponseSchema, status_code=status.HTTP_201_CREATED)
 def register(user_data: schemas.UserRegisterSchema, db: Session = Depends(get_db)):
@@ -47,7 +51,7 @@ def login(login_data: schemas.UserLoginSchema, db: Session = Depends(get_db)):
     refresh_token = security.create_refresh_token(user_id=str(user.id))
     
     # Store refresh token in db
-    expires_at = datetime.utcnow() + timedelta(days=security.REFRESH_TOKEN_EXPIRE_DAYS)
+    expires_at = datetime.now(timezone.utc) + timedelta(days=security.REFRESH_TOKEN_EXPIRE_DAYS)
     crud.create_session(db, user.id, refresh_token, expires_at)
     
     return {
@@ -64,7 +68,7 @@ def refresh(refresh_token: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid refresh token")
     
     db_session = crud.get_session_by_token(db, refresh_token)
-    if not db_session or db_session.expires_at < datetime.utcnow():
+    if not db_session or db_session.expires_at < datetime.now(timezone.utc):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Expired or missing session")
         
     user = crud.get_user(db, db_session.user_id)
@@ -89,7 +93,7 @@ def refresh(refresh_token: str, db: Session = Depends(get_db)):
     
     # Update refresh token in db (delete old, insert new)
     crud.delete_session(db, db_session)
-    expires_at = datetime.utcnow() + timedelta(days=security.REFRESH_TOKEN_EXPIRE_DAYS)
+    expires_at = datetime.now(timezone.utc) + timedelta(days=security.REFRESH_TOKEN_EXPIRE_DAYS)
     crud.create_session(db, user.id, new_refresh_token, expires_at)
     
     return {

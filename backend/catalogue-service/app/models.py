@@ -3,7 +3,7 @@ from sqlalchemy import Column, String, Integer, Float, Date, DateTime, ForeignKe
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
-from .database import Base
+from backend.database import Base
 
 class Destination(Base):
     __tablename__ = "destinations"
@@ -15,6 +15,7 @@ class Destination(Base):
     country = Column(String, nullable=False)
     description = Column(String, nullable=True)
     image_url = Column(String, nullable=True)
+    images = Column(JSON, nullable=True, default=list)
 
     trips = relationship("Trip", back_populates="destination", cascade="all, delete-orphan")
 

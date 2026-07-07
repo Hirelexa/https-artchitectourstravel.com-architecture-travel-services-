@@ -4,7 +4,7 @@ from sqlalchemy import text
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
 from .celery_app import celery
-from .database import SessionLocal
+from backend.database import SessionLocal
 
 @celery.task(name="tasks.generate_pdf_invoice_task")
 def generate_pdf_invoice_task(booking_id: str):

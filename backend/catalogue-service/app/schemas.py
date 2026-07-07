@@ -9,6 +9,7 @@ class DestinationBase(BaseModel):
     country: str
     description: Optional[str] = None
     image_url: Optional[str] = None
+    images: Optional[List[str]] = []
 
 class DestinationCreateSchema(DestinationBase):
     pass
