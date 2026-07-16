@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from backend.database import init_db, SessionLocal
 
@@ -52,10 +53,8 @@ def ensure_postgres_db_exists(db_name: str):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Ensure all databases exist
+    # Ensure central database exists
     ensure_postgres_db_exists(os.getenv("POSTGRES_DB", "travel_os"))
-    ensure_postgres_db_exists("architectural_canvas")
-    ensure_postgres_db_exists("artchitectours")
 
     # 1. Main Database Initialization
     init_db()
@@ -112,6 +111,14 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Travel OS API", version="1.0.0", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:3000,http://localhost:5173").split(","),
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 app.include_router(auth_service.router, tags=["Auth"])
 app.include_router(booking_service.router, tags=["Booking"])

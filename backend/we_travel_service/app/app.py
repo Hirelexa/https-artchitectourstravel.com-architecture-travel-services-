@@ -9,10 +9,15 @@ from .routers.v1 import (
     itinerary_docs, library_blocks,
 )
 from .config import settings
+from contextlib import asynccontextmanager
 
-Base.metadata.create_all(bind=engine)
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    Base.metadata.create_all(bind=engine)
+    yield
 
-app = FastAPI(title="Artchitectours API", version="1.0.0")
+app = FastAPI(title="Artchitectours API", version="1.0.0", lifespan=lifespan)
+
 
 _origins = list({
     settings.FRONTEND_URL,
