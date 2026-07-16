@@ -24,14 +24,14 @@ def get_db():
 
 def init_db():
     # Ensure all schemas exist in PostgreSQL
-    schemas = ["auth", "booking", "catalogue", "crm", "operations"]
+    schemas = ["auth", "booking", "catalogue", "crm", "operations", "ai", "trip"]
     with engine.connect() as conn:
         for schema in schemas:
             conn.execute(text(f"CREATE SCHEMA IF NOT EXISTS {schema}"))
         conn.commit()
 
     # Import all models to register them on Base.metadata
-    services = ["auth-service", "booking-service", "catalogue-service", "crm-service", "operations-service"]
+    services = ["auth-service", "booking-service", "catalogue-service", "crm-service", "operations-service", "ai-service", "trip-service"]
     for service in services:
         try:
             importlib.import_module(f"backend.{service}.app.models")
