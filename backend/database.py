@@ -29,7 +29,7 @@ def init_db():
         for schema in schemas:
             conn.execute(text(f"CREATE SCHEMA IF NOT EXISTS {schema}"))
         conn.commit()
-    
+
     # Import all models to register them on Base.metadata
     services = ["auth-service", "booking-service", "catalogue-service", "crm-service", "operations-service", "ai-service", "trip-service"]
     for service in services:
@@ -37,5 +37,5 @@ def init_db():
             importlib.import_module(f"backend.{service}.app.models")
         except Exception as e:
             print(f"[Warning] Failed to import models for {service}: {e}")
-            
+
     Base.metadata.create_all(bind=engine)

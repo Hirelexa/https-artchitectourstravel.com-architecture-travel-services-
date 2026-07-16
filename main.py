@@ -1,93 +1,46 @@
-import sys
 import os
-import subprocess
-import time
-import threading
+import importlib
+from contextlib import asynccontextmanager
 
-def stream_logs(name, process):
-    """Worker function to read stdout/stderr from subprocess and print with prefix."""
-    for line in iter(process.stdout.readline, ''):
-        if line:
-            print(f"[{name}] {line.strip()}", flush=True)
-    process.stdout.close()
+from dotenv import load_dotenv
 
-def run():
-    # Verify target requirements are installed
+load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), "backend", ".env"))
+
+from fastapi import FastAPI
+
+from backend.database import init_db, SessionLocal
+
+auth_service = importlib.import_module("backend.auth-service.app.main")
+booking_service = importlib.import_module("backend.booking-service.app.main")
+catalogue_service = importlib.import_module("backend.catalogue-service.app.main")
+crm_service = importlib.import_module("backend.crm-service.app.main")
+operations_service = importlib.import_module("backend.operations-service.app.main")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db()
+    db = SessionLocal()
     try:
-        import fastapi
-        import uvicorn
-        import sqlalchemy
-        import celery
-        import dotenv
-        import reportlab
-    except ImportError as e:
-        print(f"Error: Missing required Python packages. {e}")
-        print("Please install requirements using:")
-        print("   pip install -r requirements.txt")
-        sys.exit(1)
-
-    python_exe = sys.executable
-
-    # Ensure database exists before launching microservices
-    import psycopg2
-    from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
-    import dotenv
-    dotenv.load_dotenv()
-
-    pg_user = os.getenv("POSTGRES_USER", "postgres")
-    pg_pass = os.getenv("POSTGRES_PASSWORD", "akarsh123")
-    pg_host = os.getenv("POSTGRES_HOST", "localhost")
-    pg_port = os.getenv("POSTGRES_PORT", "5432")
-    pg_db = os.getenv("POSTGRES_DB", "travel_os")
-
-    try:
-        conn = psycopg2.connect(
-            user=pg_user,
-            password=pg_pass,
-            host=pg_host,
-            port=pg_port,
-            database="postgres"
-        )
-        conn.set_isolation_level(ISOLATION_LEVEL_AUTOCOMMIT)
-        cur = conn.cursor()
-        cur.execute(f"SELECT 1 FROM pg_database WHERE datname='{pg_db}'")
-        exists = cur.fetchone()
-        if not exists:
-            print(f"[Launcher] Database '{pg_db}' not found. Creating database...")
-            cur.execute(f"CREATE DATABASE {pg_db}")
-        else:
-            print(f"[Launcher] Verified database '{pg_db}' exists.")
-        cur.close()
-        conn.close()
-    except Exception as e:
-        print(f"[Launcher] Warning: Database check failed. Proceeding anyway. Detail: {e}")
+        auth_service.seed_initial_data(db)
+        catalogue_service.seed_initial_data(db)
+    finally:
+        db.close()
+    yield
 
 
-    # Set environment variables for in-process inter-service communication
-    os.environ["CATALOGUE_SERVICE_URL"] = "http://127.0.0.1:8000"
+app = FastAPI(title="Travel OS API", version="1.0.0", lifespan=lifespan)
 
-    # Define startup commands
-    commands = {
-        "api-gateway": [python_exe, "-m", "uvicorn", "api-gateway.app.main:app", "--port", "8000"],
-        "celery-worker": [python_exe, "-m", "celery", "-A", "backend.workers.app.celery_app.celery", "worker", "--loglevel=info", "-P", "solo"]
-    }
+app.include_router(auth_service.router, tags=["Auth"])
+app.include_router(booking_service.router, tags=["Booking"])
+app.include_router(catalogue_service.router, tags=["Catalogue"])
+app.include_router(crm_service.router, tags=["CRM"])
+app.include_router(operations_service.router, tags=["Operations"])
 
-    processes = {}
-    threads = []
-    print("="*60)
-    print(" Starting All Travel OS Backend Services Locally...")
-    print("="*60)
 
-    # Check if Redis is online before starting Celery worker
-    redis_online = False
-    redis_url = os.getenv("REDIS_URL", "redis://localhost:6379/0")
-    try:
-        import redis
-        r = redis.Redis.from_url(redis_url, socket_timeout=0.2, socket_connect_timeout=0.2)
-        r.ping()
-        redis_online = True
-    except Exception:
-        pass
+@app.get("/health")
+def health_check():
+    return {"status": "ok"}
 
     try:
         for name, cmd in commands.items():
@@ -153,4 +106,7 @@ def run():
         print("All processes stopped successfully.")
 
 if __name__ == "__main__":
-    run()
+    import uvicorn
+
+    port = int(os.getenv("PORT", "8000"))
+    uvicorn.run("main:app", host="0.0.0.0", port=port, reload=True)

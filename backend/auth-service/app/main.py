@@ -3,32 +3,24 @@ import uuid
 from dotenv import load_dotenv
 load_dotenv()
 from datetime import timedelta, datetime, timezone
-from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-from backend.database import init_db, get_db, SessionLocal
+from backend.database import get_db
 from . import schemas, crud, security
 
-app = FastAPI(title="Identity & Auth Service", version="1.0.0")
+router = APIRouter()
 
-@app.on_event("startup")
-def startup_event():
-    # Setup database and schemas
-    init_db()
-    # Seed roles and permissions
-    db = SessionLocal()
-    try:
-        crud.seed_roles_and_permissions(db)
-    finally:
-        db.close()
+def seed_initial_data(db: Session):
+    crud.seed_roles_and_permissions(db)
 
-@app.post("/api/v1/auth/register", response_model=schemas.UserResponseSchema, status_code=status.HTTP_201_CREATED)
+@router.post("/api/v1/auth/register", response_model=schemas.UserResponseSchema, status_code=status.HTTP_201_CREATED)
 def register(user_data: schemas.UserRegisterSchema, db: Session = Depends(get_db)):
     db_user = crud.get_user_by_email(db, email=user_data.email)
     if db_user:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email already registered")
     return crud.create_user(db=db, user_schema=user_data)
 
-@app.post("/api/v1/auth/token", response_model=schemas.TokenResponseSchema)
+@router.post("/api/v1/auth/token", response_model=schemas.TokenResponseSchema)
 def login(login_data: schemas.UserLoginSchema, db: Session = Depends(get_db)):
     user = crud.get_user_by_email(db, login_data.email)
     if not user or not security.verify_password(login_data.password, user.hashed_password):
@@ -61,7 +53,7 @@ def login(login_data: schemas.UserLoginSchema, db: Session = Depends(get_db)):
         "expires_in": security.ACCESS_TOKEN_EXPIRE_MINUTES * 60
     }
 
-@app.post("/api/v1/auth/refresh", response_model=schemas.TokenResponseSchema)
+@router.post("/api/v1/auth/refresh", response_model=schemas.TokenResponseSchema)
 def refresh(refresh_token: str, db: Session = Depends(get_db)):
     payload = security.decode_token(refresh_token)
     if not payload or payload.get("type") != "refresh":
@@ -103,14 +95,14 @@ def refresh(refresh_token: str, db: Session = Depends(get_db)):
         "expires_in": security.ACCESS_TOKEN_EXPIRE_MINUTES * 60
     }
 
-@app.post("/api/v1/auth/logout")
+@router.post("/api/v1/auth/logout")
 def logout(refresh_token: str, db: Session = Depends(get_db)):
     db_session = crud.get_session_by_token(db, refresh_token)
     if db_session:
         crud.delete_session(db, db_session)
     return {"detail": "Successfully logged out"}
 
-@app.get("/api/v1/auth/me", response_model=schemas.UserResponseSchema)
+@router.get("/api/v1/auth/me", response_model=schemas.UserResponseSchema)
 def get_me(token: str = Depends(security.decode_token), db: Session = Depends(get_db)):
     # Note: Gateway passes X-User-Id header, but this endpoint can also decode JWT directly when tested independently.
     if not token or not token.get("sub"):
