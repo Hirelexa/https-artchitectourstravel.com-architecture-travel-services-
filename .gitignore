@@ -168,3 +168,7 @@ redisdata/
 # Generated files
 backend/workers/invoices/
 *.pdf
+
+# We Travel Service local files
+backend/we_travel_service/test.db
+backend/we_travel_service/uploads/

@@ -1,0 +1,1252 @@
+from sqlalchemy.orm import Session
+from typing import List, Optional
+from . import models, schemas
+
+
+# ════════════════════════════════════════
+#  USER
+# ════════════════════════════════════════
+class UserCRUD:
+    @staticmethod
+    def get_by_email(db: Session, email: str) -> Optional[models.User]:
+        return db.query(models.User).filter(models.User.email == email).first()
+
+    @staticmethod
+    def get_by_id(db: Session, user_id: str) -> Optional[models.User]:
+        return db.query(models.User).filter(models.User.id == user_id).first()
+
+    @staticmethod
+    def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.User]:
+        return db.query(models.User).offset(skip).limit(limit).all()
+
+    @staticmethod
+    def create(db: Session, email: str, hashed_password: str, role: str = "customer", full_name: Optional[str] = None) -> models.User:
+        user = models.User(email=email, hashed_password=hashed_password, role=role, full_name=full_name)
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+        return user
+
+    @staticmethod
+    def update(db: Session, user: models.User, data: dict) -> models.User:
+        for k, v in data.items():
+            setattr(user, k, v)
+        db.commit()
+        db.refresh(user)
+        return user
+
+    @staticmethod
+    def delete(db: Session, user: models.User):
+        db.delete(user)
+        db.commit()
+
+
+# ════════════════════════════════════════
+#  SESSION
+# ════════════════════════════════════════
+class SessionCRUD:
+    @staticmethod
+    def create(db: Session, user_id: str, refresh_token: str, expires_at) -> models.Session:
+        session = models.Session(user_id=user_id, refresh_token=refresh_token, expires_at=expires_at)
+        db.add(session)
+        db.commit()
+        db.refresh(session)
+        return session
+
+    @staticmethod
+    def get_by_token(db: Session, refresh_token: str) -> Optional[models.Session]:
+        return db.query(models.Session).filter(models.Session.refresh_token == refresh_token).first()
+
+    @staticmethod
+    def delete(db: Session, refresh_token: str):
+        db.query(models.Session).filter(models.Session.refresh_token == refresh_token).delete()
+        db.commit()
+
+
+# ════════════════════════════════════════
+#  CONTACT
+# ════════════════════════════════════════
+class ContactCRUD:
+    @staticmethod
+    def _booking_stats(db: Session, contact: models.Contact) -> dict:
+        """Compute trips_count, total_booked, last_booked_at by matching contact email to user."""
+        user = db.query(models.User).filter(models.User.email == contact.email).first()
+        if not user:
+            return {"trips_count": 0, "total_booked": 0.0, "last_booked_at": None}
+        bookings = db.query(models.Booking).filter(models.Booking.customer_id == user.id).all()
+        trips_count = len(bookings)
+        total_booked = sum(b.total_price for b in bookings)
+        last_booked_at = max((b.created_at for b in bookings), default=None)
+        return {"trips_count": trips_count, "total_booked": total_booked, "last_booked_at": last_booked_at}
+
+    @staticmethod
+    def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.Contact]:
+        return db.query(models.Contact).offset(skip).limit(limit).all()
+
+    @staticmethod
+    def get_by_id(db: Session, contact_id: str) -> Optional[models.Contact]:
+        return db.query(models.Contact).filter(models.Contact.id == contact_id).first()
+
+    @staticmethod
+    def create(db: Session, contact: schemas.ContactCreate) -> models.Contact:
+        db_contact = models.Contact(**contact.model_dump())
+        db.add(db_contact)
+        db.commit()
+        db.refresh(db_contact)
+        return db_contact
+
+    @staticmethod
+    def update(db: Session, contact: models.Contact, data: dict) -> models.Contact:
+        for k, v in data.items():
+            setattr(contact, k, v)
+        db.commit()
+        db.refresh(contact)
+        return contact
+
+    @staticmethod
+    def delete(db: Session, contact: models.Contact):
+        db.delete(contact)
+        db.commit()
+
+
+# ════════════════════════════════════════
+#  PIPELINE STAGE
+# ════════════════════════════════════════
+class PipelineStageCRUD:
+    @staticmethod
+    def get_all(db: Session) -> List[models.PipelineStage]:
+        return db.query(models.PipelineStage).order_by(models.PipelineStage.order_index).all()
+
+    @staticmethod
+    def create(db: Session, stage: schemas.PipelineStageCreate) -> models.PipelineStage:
+        db_stage = models.PipelineStage(**stage.model_dump())
+        db.add(db_stage)
+        db.commit()
+        db.refresh(db_stage)
+        return db_stage
+
+
+# ════════════════════════════════════════
+#  OPPORTUNITY
+# ════════════════════════════════════════
+class OpportunityCRUD:
+    @staticmethod
+    def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.Opportunity]:
+        return db.query(models.Opportunity).offset(skip).limit(limit).all()
+
+    @staticmethod
+    def get_by_id(db: Session, opp_id: str) -> Optional[models.Opportunity]:
+        return db.query(models.Opportunity).filter(models.Opportunity.id == opp_id).first()
+
+    @staticmethod
+    def create(db: Session, opp: schemas.OpportunityCreate) -> models.Opportunity:
+        db_opp = models.Opportunity(**opp.model_dump())
+        db.add(db_opp)
+        db.commit()
+        db.refresh(db_opp)
+        return db_opp
+
+    @staticmethod
+    def update(db: Session, opp: models.Opportunity, data: dict) -> models.Opportunity:
+        for k, v in data.items():
+            setattr(opp, k, v)
+        db.commit()
+        db.refresh(opp)
+        return opp
+
+    @staticmethod
+    def delete(db: Session, opp: models.Opportunity):
+        db.delete(opp)
+        db.commit()
+
+
+# ════════════════════════════════════════
+#  OPPORTUNITY TRIP (junction)
+# ════════════════════════════════════════
+class OpportunityTripCRUD:
+    @staticmethod
+    def list(db: Session, opp_id: str) -> List[models.OpportunityTrip]:
+        return db.query(models.OpportunityTrip).filter(
+            models.OpportunityTrip.opportunity_id == opp_id
+        ).all()
+
+    @staticmethod
+    def add(db: Session, opp_id: str, trip_id: str) -> models.OpportunityTrip:
+        existing = db.query(models.OpportunityTrip).filter(
+            models.OpportunityTrip.opportunity_id == opp_id,
+            models.OpportunityTrip.trip_id == trip_id
+        ).first()
+        if existing:
+            return existing
+        ot = models.OpportunityTrip(opportunity_id=opp_id, trip_id=trip_id)
+        db.add(ot)
+        db.commit()
+        db.refresh(ot)
+        return ot
+
+    @staticmethod
+    def remove(db: Session, opp_id: str, trip_id: str):
+        db.query(models.OpportunityTrip).filter(
+            models.OpportunityTrip.opportunity_id == opp_id,
+            models.OpportunityTrip.trip_id == trip_id
+        ).delete()
+        db.commit()
+
+
+# ════════════════════════════════════════
+#  NOTE
+# ════════════════════════════════════════
+class NoteCRUD:
+    @staticmethod
+    def get_by_contact(db: Session, contact_id: str) -> List[models.Note]:
+        return db.query(models.Note).filter(models.Note.contact_id == contact_id).all()
+
+    @staticmethod
+    def create(db: Session, contact_id: str, body: str, created_by: str) -> models.Note:
+        note = models.Note(contact_id=contact_id, body=body, created_by=created_by)
+        db.add(note)
+        db.commit()
+        db.refresh(note)
+        return note
+
+
+# ════════════════════════════════════════
+#  CRM TASK
+# ════════════════════════════════════════
+class CRMTaskCRUD:
+    @staticmethod
+    def get_by_contact(db: Session, contact_id: str) -> List[models.CRMTask]:
+        return db.query(models.CRMTask).filter(models.CRMTask.contact_id == contact_id).all()
+
+    @staticmethod
+    def create(db: Session, contact_id: str, data: dict) -> models.CRMTask:
+        task = models.CRMTask(contact_id=contact_id, **data)
+        db.add(task)
+        db.commit()
+        db.refresh(task)
+        return task
+
+
+# ════════════════════════════════════════
+#  ACTIVITY LOG
+# ════════════════════════════════════════
+class ActivityLogCRUD:
+    @staticmethod
+    def get_by_contact(db: Session, contact_id: str) -> List[models.ActivityLog]:
+        return (
+            db.query(models.ActivityLog)
+            .filter(models.ActivityLog.contact_id == contact_id)
+            .order_by(models.ActivityLog.created_at.desc())
+            .all()
+        )
+
+    @staticmethod
+    def create(db: Session, contact_id: str, type: str, description: str) -> models.ActivityLog:
+        log = models.ActivityLog(contact_id=contact_id, type=type, description=description)
+        db.add(log)
+        db.commit()
+        db.refresh(log)
+        return log
+
+
+# ════════════════════════════════════════
+#  DESTINATION
+# ════════════════════════════════════════
+class DestinationCRUD:
+    @staticmethod
+    def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.Destination]:
+        return db.query(models.Destination).offset(skip).limit(limit).all()
+
+    @staticmethod
+    def get_by_id(db: Session, dest_id: str) -> Optional[models.Destination]:
+        return db.query(models.Destination).filter(models.Destination.id == dest_id).first()
+
+    @staticmethod
+    def create(db: Session, data: dict) -> models.Destination:
+        dest = models.Destination(**data)
+        db.add(dest)
+        db.commit()
+        db.refresh(dest)
+        return dest
+
+
+# ════════════════════════════════════════
+#  TRIP
+# ════════════════════════════════════════
+class TripCRUD:
+    @staticmethod
+    def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.Trip]:
+        return db.query(models.Trip).offset(skip).limit(limit).all()
+
+    @staticmethod
+    def get_by_id(db: Session, trip_id: str) -> Optional[models.Trip]:
+        return db.query(models.Trip).filter(models.Trip.id == trip_id).first()
+
+    @staticmethod
+    def create(db: Session, trip: schemas.TripCreate) -> models.Trip:
+        db_trip = models.Trip(**trip.model_dump())
+        db.add(db_trip)
+        db.commit()
+        db.refresh(db_trip)
+        return db_trip
+
+    @staticmethod
+    def update(db: Session, trip: models.Trip, data: dict) -> models.Trip:
+        for k, v in data.items():
+            setattr(trip, k, v)
+        db.commit()
+        db.refresh(trip)
+        return trip
+
+    @staticmethod
+    def delete(db: Session, trip: models.Trip):
+        db.delete(trip)
+        db.commit()
+
+    @staticmethod
+    def add_package(db: Session, trip_id: str, package: schemas.TripPackageCreate) -> models.TripPackage:
+        db_package = models.TripPackage(**package.model_dump(), trip_id=trip_id)
+        db.add(db_package)
+        db.commit()
+        db.refresh(db_package)
+        return db_package
+
+    @staticmethod
+    def add_task(db: Session, trip_id: str, task: schemas.ParticipantTaskCreate) -> models.ParticipantTask:
+        db_task = models.ParticipantTask(**task.model_dump(), trip_id=trip_id)
+        db.add(db_task)
+        db.commit()
+        db.refresh(db_task)
+        return db_task
+
+
+# ════════════════════════════════════════
+#  TOUR
+# ════════════════════════════════════════
+class TourCRUD:
+    @staticmethod
+    def get_all(
+        db: Session, skip: int = 0, limit: int = 100, status: Optional[str] = None
+    ) -> List[models.Tour]:
+        query = db.query(models.Tour)
+        if status:
+            query = query.filter(models.Tour.status == status)
+        return query.offset(skip).limit(limit).all()
+
+    @staticmethod
+    def get_by_id(db: Session, tour_id: str) -> Optional[models.Tour]:
+        return db.query(models.Tour).filter(models.Tour.id == tour_id).first()
+
+    @staticmethod
+    def create(db: Session, data: dict) -> models.Tour:
+        tour = models.Tour(**data)
+        db.add(tour)
+        db.commit()
+        db.refresh(tour)
+        return tour
+
+    @staticmethod
+    def update(db: Session, tour: models.Tour, data: dict) -> models.Tour:
+        for k, v in data.items():
+            setattr(tour, k, v)
+        db.commit()
+        db.refresh(tour)
+        return tour
+
+    @staticmethod
+    def delete(db: Session, tour: models.Tour):
+        db.delete(tour)
+        db.commit()
+
+
+# ════════════════════════════════════════
+#  ITINERARY
+# ════════════════════════════════════════
+class ItineraryCRUD:
+    @staticmethod
+    def get_by_trip(db: Session, trip_id: str) -> List[models.Itinerary]:
+        return (
+            db.query(models.Itinerary)
+            .filter(models.Itinerary.trip_id == trip_id)
+            .order_by(models.Itinerary.day_number)
+            .all()
+        )
+
+    @staticmethod
+    def create(db: Session, trip_id: str, data: dict) -> models.Itinerary:
+        item = models.Itinerary(trip_id=trip_id, **data)
+        db.add(item)
+        db.commit()
+        db.refresh(item)
+        return item
+
+
+# ════════════════════════════════════════
+#  LIBRARY BLOCKS
+# ════════════════════════════════════════
+class LibraryBlockCRUD:
+    @staticmethod
+    def get_all(
+        db: Session,
+        block_type: Optional[str] = None,
+        search: Optional[str] = None,
+        skip: int = 0,
+        limit: int = 200,
+    ) -> List[models.LibraryBlock]:
+        q = db.query(models.LibraryBlock)
+        if block_type:
+            q = q.filter(models.LibraryBlock.block_type == block_type)
+        if search:
+            q = q.filter(models.LibraryBlock.name.ilike(f"%{search}%"))
+        return q.order_by(models.LibraryBlock.updated_at.desc()).offset(skip).limit(limit).all()
+
+    @staticmethod
+    def get_by_id(db: Session, block_id: str) -> Optional[models.LibraryBlock]:
+        return db.query(models.LibraryBlock).filter(models.LibraryBlock.id == block_id).first()
+
+    @staticmethod
+    def create(db: Session, data: dict, owner_id: str) -> models.LibraryBlock:
+        block = models.LibraryBlock(**data, owner_id=owner_id)
+        db.add(block)
+        db.commit()
+        db.refresh(block)
+        return block
+
+    @staticmethod
+    def update(db: Session, block: models.LibraryBlock, data: dict) -> models.LibraryBlock:
+        for k, v in data.items():
+            setattr(block, k, v)
+        db.commit()
+        db.refresh(block)
+        return block
+
+    @staticmethod
+    def delete(db: Session, block: models.LibraryBlock):
+        db.delete(block)
+        db.commit()
+
+    @staticmethod
+    def duplicate(db: Session, block: models.LibraryBlock) -> models.LibraryBlock:
+        new_block = models.LibraryBlock(
+            name=f"{block.name} (copy)",
+            block_type=block.block_type,
+            content=block.content,
+            owner_id=block.owner_id,
+        )
+        db.add(new_block)
+        db.commit()
+        db.refresh(new_block)
+        return new_block
+
+
+# ════════════════════════════════════════
+#  ITINERARY DOCUMENTS
+# ════════════════════════════════════════
+class ItineraryDocCRUD:
+    @staticmethod
+    def get_all(
+        db: Session,
+        category: Optional[str] = None,
+        status: Optional[str] = None,
+        search: Optional[str] = None,
+        skip: int = 0,
+        limit: int = 200,
+    ) -> List[models.ItineraryDoc]:
+        q = db.query(models.ItineraryDoc)
+        if category:
+            q = q.filter(models.ItineraryDoc.category == category)
+        if status:
+            q = q.filter(models.ItineraryDoc.status == status)
+        if search:
+            q = q.filter(models.ItineraryDoc.name.ilike(f"%{search}%"))
+        return q.order_by(models.ItineraryDoc.updated_at.desc()).offset(skip).limit(limit).all()
+
+    @staticmethod
+    def get_by_id(db: Session, doc_id: str) -> Optional[models.ItineraryDoc]:
+        return db.query(models.ItineraryDoc).filter(models.ItineraryDoc.id == doc_id).first()
+
+    @staticmethod
+    def create(db: Session, data: dict, owner_id: str) -> models.ItineraryDoc:
+        doc = models.ItineraryDoc(**data, owner_id=owner_id)
+        db.add(doc)
+        db.commit()
+        db.refresh(doc)
+        return doc
+
+    @staticmethod
+    def update(db: Session, doc: models.ItineraryDoc, data: dict) -> models.ItineraryDoc:
+        for k, v in data.items():
+            setattr(doc, k, v)
+        db.commit()
+        db.refresh(doc)
+        return doc
+
+    @staticmethod
+    def delete(db: Session, doc: models.ItineraryDoc):
+        db.delete(doc)
+        db.commit()
+
+    @staticmethod
+    def duplicate(db: Session, doc: models.ItineraryDoc) -> models.ItineraryDoc:
+        new_doc = models.ItineraryDoc(
+            name=f"{doc.name} (copy)",
+            customer_name=doc.customer_name,
+            status=models.ItineraryDocStatus.DRAFT,
+            owner_id=doc.owner_id,
+            start_date=doc.start_date,
+            end_date=doc.end_date,
+            category=doc.category,
+        )
+        db.add(new_doc)
+        db.commit()
+        db.refresh(new_doc)
+        return new_doc
+
+
+# ════════════════════════════════════════
+#  BOOKING
+# ════════════════════════════════════════
+class BookingCRUD:
+    @staticmethod
+    def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.Booking]:
+        return db.query(models.Booking).offset(skip).limit(limit).all()
+
+    @staticmethod
+    def get_by_id(db: Session, booking_id: str) -> Optional[models.Booking]:
+        return db.query(models.Booking).filter(models.Booking.id == booking_id).first()
+
+    @staticmethod
+    def get_by_customer(db: Session, customer_id: str) -> List[models.Booking]:
+        return db.query(models.Booking).filter(models.Booking.customer_id == customer_id).all()
+
+    @staticmethod
+    def create(db: Session, data: dict) -> models.Booking:
+        booking = models.Booking(**data)
+        db.add(booking)
+        db.commit()
+        db.refresh(booking)
+        return booking
+
+    @staticmethod
+    def update_status(db: Session, booking: models.Booking, status) -> models.Booking:
+        booking.status = status
+        db.commit()
+        db.refresh(booking)
+        return booking
+
+    @staticmethod
+    def delete(db: Session, booking: models.Booking):
+        db.delete(booking)
+        db.commit()
+
+    @staticmethod
+    def add_participant(db: Session, booking_id: str, data: dict) -> models.BookingParticipant:
+        participant = models.BookingParticipant(booking_id=booking_id, **data)
+        db.add(participant)
+        db.commit()
+        db.refresh(participant)
+        return participant
+
+    @staticmethod
+    def get_participants(db: Session, booking_id: str) -> List[models.BookingParticipant]:
+        return (
+            db.query(models.BookingParticipant)
+            .filter(models.BookingParticipant.booking_id == booking_id)
+            .all()
+        )
+
+
+# ════════════════════════════════════════
+#  PAYMENT
+# ════════════════════════════════════════
+class PaymentCRUD:
+    @staticmethod
+    def create(db: Session, data: dict) -> models.Payment:
+        payment = models.Payment(**data)
+        db.add(payment)
+        db.commit()
+        db.refresh(payment)
+        return payment
+
+    @staticmethod
+    def get_by_id(db: Session, payment_id: str) -> Optional[models.Payment]:
+        return db.query(models.Payment).filter(models.Payment.id == payment_id).first()
+
+    @staticmethod
+    def get_by_booking(db: Session, booking_id: str) -> List[models.Payment]:
+        return db.query(models.Payment).filter(models.Payment.booking_id == booking_id).all()
+
+    @staticmethod
+    def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.Payment]:
+        return db.query(models.Payment).order_by(models.Payment.created_at.desc()).offset(skip).limit(limit).all()
+
+    @staticmethod
+    def update_status(
+        db: Session, payment: models.Payment, status: str, provider_ref: Optional[str] = None
+    ) -> models.Payment:
+        payment.status = status
+        if provider_ref:
+            payment.provider_ref = provider_ref
+        db.commit()
+        db.refresh(payment)
+        return payment
+
+
+# ════════════════════════════════════════
+#  DISCOUNT
+# ════════════════════════════════════════
+class DiscountCRUD:
+    @staticmethod
+    def get_by_code(db: Session, code: str) -> Optional[models.Discount]:
+        return db.query(models.Discount).filter(models.Discount.code == code).first()
+
+    @staticmethod
+    def get_by_id(db: Session, discount_id: str) -> Optional[models.Discount]:
+        return db.query(models.Discount).filter(models.Discount.id == discount_id).first()
+
+    @staticmethod
+    def create(db: Session, data: dict) -> models.Discount:
+        discount = models.Discount(**data)
+        db.add(discount)
+        db.commit()
+        db.refresh(discount)
+        return discount
+
+    @staticmethod
+    def increment_usage(db: Session, discount: models.Discount) -> models.Discount:
+        discount.used_count += 1
+        db.commit()
+        db.refresh(discount)
+        return discount
+
+
+# ════════════════════════════════════════
+#  INVOICE
+# ════════════════════════════════════════
+class InvoiceCRUD:
+    @staticmethod
+    def get_by_booking(db: Session, booking_id: str) -> Optional[models.Invoice]:
+        return db.query(models.Invoice).filter(models.Invoice.booking_id == booking_id).first()
+
+    @staticmethod
+    def create(db: Session, booking_id: str, number: str) -> models.Invoice:
+        invoice = models.Invoice(booking_id=booking_id, number=number)
+        db.add(invoice)
+        db.commit()
+        db.refresh(invoice)
+        return invoice
+
+
+# ════════════════════════════════════════
+#  GUIDE
+# ════════════════════════════════════════
+class GuideCRUD:
+    @staticmethod
+    def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.Guide]:
+        return db.query(models.Guide).offset(skip).limit(limit).all()
+
+    @staticmethod
+    def get_by_id(db: Session, guide_id: str) -> Optional[models.Guide]:
+        return db.query(models.Guide).filter(models.Guide.id == guide_id).first()
+
+    @staticmethod
+    def create(db: Session, data: dict) -> models.Guide:
+        guide = models.Guide(**data)
+        db.add(guide)
+        db.commit()
+        db.refresh(guide)
+        return guide
+
+    @staticmethod
+    def get_assignments(db: Session, guide_id: str) -> List[models.GuideAssignment]:
+        return (
+            db.query(models.GuideAssignment)
+            .filter(models.GuideAssignment.guide_id == guide_id)
+            .all()
+        )
+
+    @staticmethod
+    def create_assignment(db: Session, guide_id: str, tour_id: str) -> models.GuideAssignment:
+        assignment = models.GuideAssignment(guide_id=guide_id, tour_id=tour_id)
+        db.add(assignment)
+        db.commit()
+        db.refresh(assignment)
+        return assignment
+
+    @staticmethod
+    def get_assignment_by_id(db: Session, assignment_id: str) -> Optional[models.GuideAssignment]:
+        return (
+            db.query(models.GuideAssignment)
+            .filter(models.GuideAssignment.id == assignment_id)
+            .first()
+        )
+
+    @staticmethod
+    def update_assignment(
+        db: Session, assignment: models.GuideAssignment, data: dict
+    ) -> models.GuideAssignment:
+        for k, v in data.items():
+            setattr(assignment, k, v)
+        db.commit()
+        db.refresh(assignment)
+        return assignment
+
+
+# ════════════════════════════════════════
+#  SUPPLIER
+# ════════════════════════════════════════
+class SupplierCRUD:
+    @staticmethod
+    def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.Supplier]:
+        return db.query(models.Supplier).offset(skip).limit(limit).all()
+
+    @staticmethod
+    def get_by_id(db: Session, supplier_id: str) -> Optional[models.Supplier]:
+        return db.query(models.Supplier).filter(models.Supplier.id == supplier_id).first()
+
+    @staticmethod
+    def create(db: Session, data: dict) -> models.Supplier:
+        supplier = models.Supplier(**data)
+        db.add(supplier)
+        db.commit()
+        db.refresh(supplier)
+        return supplier
+
+    @staticmethod
+    def get_services(db: Session, supplier_id: str) -> List[models.SupplierService]:
+        return (
+            db.query(models.SupplierService)
+            .filter(models.SupplierService.supplier_id == supplier_id)
+            .all()
+        )
+
+    @staticmethod
+    def add_service(db: Session, supplier_id: str, data: dict) -> models.SupplierService:
+        service = models.SupplierService(supplier_id=supplier_id, **data)
+        db.add(service)
+        db.commit()
+        db.refresh(service)
+        return service
+
+
+# ════════════════════════════════════════
+#  CONTENT
+# ════════════════════════════════════════
+class PageCRUD:
+    @staticmethod
+    def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.Page]:
+        return db.query(models.Page).offset(skip).limit(limit).all()
+
+    @staticmethod
+    def get_by_slug(db: Session, slug: str) -> Optional[models.Page]:
+        return db.query(models.Page).filter(models.Page.slug == slug).first()
+
+    @staticmethod
+    def create(db: Session, data: dict) -> models.Page:
+        page = models.Page(**data)
+        db.add(page)
+        db.commit()
+        db.refresh(page)
+        return page
+
+    @staticmethod
+    def update(db: Session, page: models.Page, data: dict) -> models.Page:
+        for k, v in data.items():
+            setattr(page, k, v)
+        db.commit()
+        db.refresh(page)
+        return page
+
+
+class BlogPostCRUD:
+    @staticmethod
+    def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.BlogPost]:
+        return db.query(models.BlogPost).offset(skip).limit(limit).all()
+
+    @staticmethod
+    def get_by_slug(db: Session, slug: str) -> Optional[models.BlogPost]:
+        return db.query(models.BlogPost).filter(models.BlogPost.slug == slug).first()
+
+    @staticmethod
+    def create(db: Session, data: dict) -> models.BlogPost:
+        post = models.BlogPost(**data)
+        db.add(post)
+        db.commit()
+        db.refresh(post)
+        return post
+
+    @staticmethod
+    def update(db: Session, post: models.BlogPost, data: dict) -> models.BlogPost:
+        for k, v in data.items():
+            setattr(post, k, v)
+        db.commit()
+        db.refresh(post)
+        return post
+
+
+# ════════════════════════════════════════
+#  AI
+# ════════════════════════════════════════
+class AIConversationCRUD:
+    @staticmethod
+    def get_by_user(db: Session, user_id: str) -> List[models.AIConversation]:
+        return (
+            db.query(models.AIConversation)
+            .filter(models.AIConversation.user_id == user_id)
+            .all()
+        )
+
+    @staticmethod
+    def get_by_id(db: Session, conversation_id: str) -> Optional[models.AIConversation]:
+        return (
+            db.query(models.AIConversation)
+            .filter(models.AIConversation.id == conversation_id)
+            .first()
+        )
+
+    @staticmethod
+    def create(db: Session, user_id: str, context: Optional[str] = None) -> models.AIConversation:
+        convo = models.AIConversation(user_id=user_id, context=context)
+        db.add(convo)
+        db.commit()
+        db.refresh(convo)
+        return convo
+
+    @staticmethod
+    def add_message(
+        db: Session, conversation_id: str, role: str, content: str
+    ) -> models.AIMessage:
+        msg = models.AIMessage(conversation_id=conversation_id, role=role, content=content)
+        db.add(msg)
+        db.commit()
+        db.refresh(msg)
+        return msg
+
+
+class KnowledgeDocCRUD:
+    @staticmethod
+    def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.KnowledgeDoc]:
+        return db.query(models.KnowledgeDoc).offset(skip).limit(limit).all()
+
+    @staticmethod
+    def create(db: Session, data: dict) -> models.KnowledgeDoc:
+        doc = models.KnowledgeDoc(**data)
+        db.add(doc)
+        db.commit()
+        db.refresh(doc)
+        return doc
+
+
+# ════════════════════════════════════════
+#  REFUND
+# ════════════════════════════════════════
+class RefundCRUD:
+    @staticmethod
+    def create(db: Session, payment_id: str, amount: float, reason: Optional[str] = None) -> models.Refund:
+        refund = models.Refund(payment_id=payment_id, amount=amount, reason=reason, status="pending")
+        db.add(refund)
+        db.commit()
+        db.refresh(refund)
+        return refund
+
+    @staticmethod
+    def get_by_payment(db: Session, payment_id: str) -> List[models.Refund]:
+        return db.query(models.Refund).filter(models.Refund.payment_id == payment_id).all()
+
+    @staticmethod
+    def update_status(db: Session, refund: models.Refund, status: str) -> models.Refund:
+        refund.status = status
+        db.commit()
+        db.refresh(refund)
+        return refund
+
+
+# ════════════════════════════════════════
+#  PASSWORD RESET
+# ════════════════════════════════════════
+class PasswordResetCRUD:
+    @staticmethod
+    def create(db: Session, user_id: str, token: str, expires_at) -> models.PasswordResetToken:
+        prt = models.PasswordResetToken(user_id=user_id, token=token, expires_at=expires_at)
+        db.add(prt)
+        db.commit()
+        db.refresh(prt)
+        return prt
+
+    @staticmethod
+    def get_by_token(db: Session, token: str) -> Optional[models.PasswordResetToken]:
+        return db.query(models.PasswordResetToken).filter(
+            models.PasswordResetToken.token == token
+        ).first()
+
+    @staticmethod
+    def mark_used(db: Session, prt: models.PasswordResetToken):
+        prt.used = True
+        db.commit()
+
+    @staticmethod
+    def delete_for_user(db: Session, user_id: str):
+        db.query(models.PasswordResetToken).filter(
+            models.PasswordResetToken.user_id == user_id
+        ).delete()
+        db.commit()
+
+
+# ════════════════════════════════════════
+#  TEAM MEMBERS
+# ════════════════════════════════════════
+class TeamMemberCRUD:
+    @staticmethod
+    def get_all(db: Session, owner_id: str) -> List[models.TeamMember]:
+        return db.query(models.TeamMember).filter(models.TeamMember.owner_id == owner_id).all()
+
+    @staticmethod
+    def get_by_id(db: Session, member_id: str) -> Optional[models.TeamMember]:
+        return db.query(models.TeamMember).filter(models.TeamMember.id == member_id).first()
+
+    @staticmethod
+    def create(db: Session, owner_id: str, data: dict) -> models.TeamMember:
+        member = models.TeamMember(owner_id=owner_id, **data)
+        db.add(member)
+        db.commit()
+        db.refresh(member)
+        return member
+
+    @staticmethod
+    def update(db: Session, member: models.TeamMember, data: dict) -> models.TeamMember:
+        for k, v in data.items():
+            setattr(member, k, v)
+        db.commit()
+        db.refresh(member)
+        return member
+
+    @staticmethod
+    def delete(db: Session, member: models.TeamMember):
+        db.delete(member)
+        db.commit()
+
+
+# ════════════════════════════════════════
+#  TRIP REVIEWS
+# ════════════════════════════════════════
+class TripReviewCRUD:
+    @staticmethod
+    def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.TripReview]:
+        return db.query(models.TripReview).order_by(models.TripReview.created_at.desc()).offset(skip).limit(limit).all()
+
+    @staticmethod
+    def get_by_id(db: Session, review_id: str) -> Optional[models.TripReview]:
+        return db.query(models.TripReview).filter(models.TripReview.id == review_id).first()
+
+    @staticmethod
+    def get_by_trip(db: Session, trip_id: str) -> List[models.TripReview]:
+        return db.query(models.TripReview).filter(models.TripReview.trip_id == trip_id).all()
+
+    @staticmethod
+    def get_by_reviewer(db: Session, reviewer_id: str) -> List[models.TripReview]:
+        return db.query(models.TripReview).filter(models.TripReview.reviewer_id == reviewer_id).all()
+
+    @staticmethod
+    def create(db: Session, reviewer_id: str, data: dict) -> models.TripReview:
+        review = models.TripReview(reviewer_id=reviewer_id, **data)
+        db.add(review)
+        db.commit()
+        db.refresh(review)
+        return review
+
+    @staticmethod
+    def update(db: Session, review: models.TripReview, data: dict) -> models.TripReview:
+        for k, v in data.items():
+            setattr(review, k, v)
+        db.commit()
+        db.refresh(review)
+        return review
+
+    @staticmethod
+    def delete(db: Session, review: models.TripReview):
+        db.delete(review)
+        db.commit()
+
+
+# ════════════════════════════════════════
+#  REFERENCES
+# ════════════════════════════════════════
+class ReferenceCRUD:
+    @staticmethod
+    def get_received(db: Session, user_id: str) -> List[models.Reference]:
+        return db.query(models.Reference).filter(models.Reference.to_user_id == user_id).all()
+
+    @staticmethod
+    def get_written(db: Session, user_id: str) -> List[models.Reference]:
+        return db.query(models.Reference).filter(models.Reference.from_user_id == user_id).all()
+
+    @staticmethod
+    def get_by_id(db: Session, ref_id: str) -> Optional[models.Reference]:
+        return db.query(models.Reference).filter(models.Reference.id == ref_id).first()
+
+    @staticmethod
+    def create(db: Session, from_user_id: str, data: dict) -> models.Reference:
+        ref = models.Reference(from_user_id=from_user_id, **data)
+        db.add(ref)
+        db.commit()
+        db.refresh(ref)
+        return ref
+
+    @staticmethod
+    def update(db: Session, ref: models.Reference, data: dict) -> models.Reference:
+        for k, v in data.items():
+            setattr(ref, k, v)
+        db.commit()
+        db.refresh(ref)
+        return ref
+
+    @staticmethod
+    def delete(db: Session, ref: models.Reference):
+        db.delete(ref)
+        db.commit()
+
+
+# ════════════════════════════════════════
+#  PAYMENT METHODS
+# ════════════════════════════════════════
+class PaymentMethodCRUD:
+    @staticmethod
+    def get_all(db: Session, user_id: str) -> List[models.PaymentMethod]:
+        return db.query(models.PaymentMethod).filter(models.PaymentMethod.user_id == user_id).all()
+
+    @staticmethod
+    def get_by_id(db: Session, method_id: str) -> Optional[models.PaymentMethod]:
+        return db.query(models.PaymentMethod).filter(models.PaymentMethod.id == method_id).first()
+
+    @staticmethod
+    def create(db: Session, user_id: str, data: dict) -> models.PaymentMethod:
+        method = models.PaymentMethod(user_id=user_id, **data)
+        db.add(method)
+        db.commit()
+        db.refresh(method)
+        return method
+
+    @staticmethod
+    def set_default(db: Session, user_id: str, method_id: str) -> Optional[models.PaymentMethod]:
+        db.query(models.PaymentMethod).filter(models.PaymentMethod.user_id == user_id).update({"is_default": False})
+        method = db.query(models.PaymentMethod).filter(models.PaymentMethod.id == method_id).first()
+        if method:
+            method.is_default = True
+            db.commit()
+            db.refresh(method)
+        return method
+
+    @staticmethod
+    def delete(db: Session, method: models.PaymentMethod):
+        db.delete(method)
+        db.commit()
+
+
+# ════════════════════════════════════════
+#  PARTNER HUB
+# ════════════════════════════════════════
+class PartnerHubCRUD:
+    @staticmethod
+    def get_by_user(db: Session, user_id: str) -> Optional[models.PartnerHub]:
+        return db.query(models.PartnerHub).filter(models.PartnerHub.user_id == user_id).first()
+
+    @staticmethod
+    def upsert(db: Session, user_id: str, data: dict) -> models.PartnerHub:
+        hub = db.query(models.PartnerHub).filter(models.PartnerHub.user_id == user_id).first()
+        if hub:
+            for k, v in data.items():
+                setattr(hub, k, v)
+        else:
+            hub = models.PartnerHub(user_id=user_id, **data)
+            db.add(hub)
+        db.commit()
+        db.refresh(hub)
+        return hub
+
+
+# ════════════════════════════════════════
+#  TRUST VERIFICATION
+# ════════════════════════════════════════
+class TrustVerificationCRUD:
+    @staticmethod
+    def get_by_user(db: Session, user_id: str) -> Optional[models.TrustVerification]:
+        return db.query(models.TrustVerification).filter(models.TrustVerification.user_id == user_id).first()
+
+    @staticmethod
+    def upsert(db: Session, user_id: str, data: dict) -> models.TrustVerification:
+        tv = db.query(models.TrustVerification).filter(models.TrustVerification.user_id == user_id).first()
+        if tv:
+            for k, v in data.items():
+                setattr(tv, k, v)
+            verified_flags = [tv.identity_verified, tv.email_verified, tv.phone_verified, tv.business_verified]
+            tv.trust_level = sum(verified_flags)
+        else:
+            tv = models.TrustVerification(user_id=user_id, **data)
+            db.add(tv)
+        db.commit()
+        db.refresh(tv)
+        return tv
+
+
+# ════════════════════════════════════════
+#  NOTIFICATION SETTINGS
+# ════════════════════════════════════════
+class NotificationSettingsCRUD:
+    @staticmethod
+    def get_by_user(db: Session, user_id: str) -> Optional[models.NotificationSettings]:
+        return db.query(models.NotificationSettings).filter(models.NotificationSettings.user_id == user_id).first()
+
+    @staticmethod
+    def upsert(db: Session, user_id: str, data: dict) -> models.NotificationSettings:
+        ns = db.query(models.NotificationSettings).filter(models.NotificationSettings.user_id == user_id).first()
+        if ns:
+            for k, v in data.items():
+                setattr(ns, k, v)
+        else:
+            ns = models.NotificationSettings(user_id=user_id, **data)
+            db.add(ns)
+        db.commit()
+        db.refresh(ns)
+        return ns
+
+
+# ════════════════════════════════════════
+#  WIDGET CONFIG
+# ════════════════════════════════════════
+class WidgetConfigCRUD:
+    @staticmethod
+    def get_by_user(db: Session, user_id: str) -> Optional[models.WidgetConfig]:
+        return db.query(models.WidgetConfig).filter(models.WidgetConfig.user_id == user_id).first()
+
+    @staticmethod
+    def upsert(db: Session, user_id: str, data: dict) -> models.WidgetConfig:
+        wc = db.query(models.WidgetConfig).filter(models.WidgetConfig.user_id == user_id).first()
+        if wc:
+            for k, v in data.items():
+                setattr(wc, k, v)
+        else:
+            wc = models.WidgetConfig(user_id=user_id, **data)
+            db.add(wc)
+        db.commit()
+        db.refresh(wc)
+        return wc
+
+    @staticmethod
+    def set_api_key(db: Session, user_id: str, api_key: str) -> Optional[models.WidgetConfig]:
+        wc = db.query(models.WidgetConfig).filter(models.WidgetConfig.user_id == user_id).first()
+        if not wc:
+            wc = models.WidgetConfig(user_id=user_id, api_key=api_key)
+            db.add(wc)
+        else:
+            wc.api_key = api_key
+        db.commit()
+        db.refresh(wc)
+        return wc
+
+
+# ════════════════════════════════════════
+#  CRM EMAIL SETTINGS
+# ════════════════════════════════════════
+class CRMEmailSettingsCRUD:
+    @staticmethod
+    def get_by_user(db: Session, user_id: str) -> Optional[models.CRMEmailSettings]:
+        return db.query(models.CRMEmailSettings).filter(models.CRMEmailSettings.user_id == user_id).first()
+
+    @staticmethod
+    def upsert(db: Session, user_id: str, data: dict) -> models.CRMEmailSettings:
+        ces = db.query(models.CRMEmailSettings).filter(models.CRMEmailSettings.user_id == user_id).first()
+        if ces:
+            for k, v in data.items():
+                setattr(ces, k, v)
+        else:
+            ces = models.CRMEmailSettings(user_id=user_id, **data)
+            db.add(ces)
+        db.commit()
+        db.refresh(ces)
+        return ces
+
+    @staticmethod
+    def disconnect(db: Session, user_id: str) -> Optional[models.CRMEmailSettings]:
+        ces = db.query(models.CRMEmailSettings).filter(models.CRMEmailSettings.user_id == user_id).first()
+        if ces:
+            ces.is_connected = False
+            ces.sync_enabled = False
+            ces.access_token = None
+            ces.refresh_token = None
+            ces.provider = None
+            ces.email_address = None
+            db.commit()
+            db.refresh(ces)
+        return ces
+
+
+# ════════════════════════════════════════
+#  NETWORK — MARKETPLACE POSTS
+# ════════════════════════════════════════
+class MarketplacePostCRUD:
+    @staticmethod
+    def get_all(db: Session, type: Optional[str] = None, skip: int = 0, limit: int = 50) -> List[models.MarketplacePost]:
+        query = db.query(models.MarketplacePost)
+        if type:
+            query = query.filter(models.MarketplacePost.type == type)
+        return query.order_by(models.MarketplacePost.created_at.desc()).offset(skip).limit(limit).all()
+
+    @staticmethod
+    def get_by_id(db: Session, post_id: str) -> Optional[models.MarketplacePost]:
+        return db.query(models.MarketplacePost).filter(models.MarketplacePost.id == post_id).first()
+
+    @staticmethod
+    def create(db: Session, user_id: str, data: dict) -> models.MarketplacePost:
+        post = models.MarketplacePost(user_id=user_id, **data)
+        db.add(post)
+        db.commit()
+        db.refresh(post)
+        return post
+
+    @staticmethod
+    def delete(db: Session, post: models.MarketplacePost):
+        db.delete(post)
+        db.commit()
+
+
+# ════════════════════════════════════════
+#  NETWORK — CONNECTION REQUESTS
+# ════════════════════════════════════════
+class ConnectionRequestCRUD:
+    @staticmethod
+    def get_received(db: Session, user_id: str) -> List[models.ConnectionRequest]:
+        return (
+            db.query(models.ConnectionRequest)
+            .filter(models.ConnectionRequest.to_user_id == user_id)
+            .order_by(models.ConnectionRequest.created_at.desc())
+            .all()
+        )
+
+    @staticmethod
+    def get_sent(db: Session, user_id: str) -> List[models.ConnectionRequest]:
+        return (
+            db.query(models.ConnectionRequest)
+            .filter(models.ConnectionRequest.from_user_id == user_id)
+            .order_by(models.ConnectionRequest.created_at.desc())
+            .all()
+        )
+
+    @staticmethod
+    def get_by_id(db: Session, conn_id: str) -> Optional[models.ConnectionRequest]:
+        return db.query(models.ConnectionRequest).filter(models.ConnectionRequest.id == conn_id).first()
+
+    @staticmethod
+    def create(db: Session, from_user_id: str, data: dict) -> models.ConnectionRequest:
+        conn = models.ConnectionRequest(from_user_id=from_user_id, **data)
+        db.add(conn)
+        db.commit()
+        db.refresh(conn)
+        return conn
+
+    @staticmethod
+    def update(db: Session, conn: models.ConnectionRequest, data: dict) -> models.ConnectionRequest:
+        for k, v in data.items():
+            setattr(conn, k, v)
+        db.commit()
+        db.refresh(conn)
+        return conn
