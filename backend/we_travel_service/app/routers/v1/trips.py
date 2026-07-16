@@ -1,0 +1,111 @@
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+from typing import List
+
+from ...db_config import get_db
+from ... import schemas
+from ...crud import TripCRUD, ItineraryCRUD
+from ...services import TripService
+from ...middleware.auth import get_current_user
+from ...models import User
+
+router = APIRouter()
+
+
+@router.post("", response_model=schemas.TripResponse, status_code=201)
+def create_trip(
+    data: schemas.TripCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return TripService.create_trip(db, data)
+
+
+@router.get("", response_model=List[schemas.TripResponse])
+def list_trips(skip: int = 0, limit: int = 100, db: Session = Depends(get_db)):
+    return TripCRUD.get_all(db, skip=skip, limit=limit)
+
+
+@router.get("/{trip_id}", response_model=schemas.TripResponse)
+def get_trip(trip_id: str, db: Session = Depends(get_db)):
+    trip = TripCRUD.get_by_id(db, trip_id)
+    if not trip:
+        raise HTTPException(status_code=404, detail="Trip not found")
+    return trip
+
+
+@router.put("/{trip_id}", response_model=schemas.TripResponse)
+def update_trip(
+    trip_id: str,
+    data: schemas.TripUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    trip = TripCRUD.get_by_id(db, trip_id)
+    if not trip:
+        raise HTTPException(status_code=404, detail="Trip not found")
+    return TripCRUD.update(db, trip, data.model_dump(exclude_none=True))
+
+
+@router.delete("/{trip_id}", status_code=204)
+def delete_trip(
+    trip_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    trip = TripCRUD.get_by_id(db, trip_id)
+    if not trip:
+        raise HTTPException(status_code=404, detail="Trip not found")
+    TripCRUD.delete(db, trip)
+
+
+@router.post("/{trip_id}/publish", response_model=schemas.TripResponse)
+def publish_trip(
+    trip_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return TripService.publish_trip(db, trip_id)
+
+
+@router.post("/{trip_id}/packages", response_model=schemas.TripPackageResponse, status_code=201)
+def add_package(
+    trip_id: str,
+    data: schemas.TripPackageCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if not TripCRUD.get_by_id(db, trip_id):
+        raise HTTPException(status_code=404, detail="Trip not found")
+    return TripCRUD.add_package(db, trip_id, data)
+
+
+@router.post("/{trip_id}/tasks", response_model=schemas.ParticipantTaskResponse, status_code=201)
+def add_task(
+    trip_id: str,
+    data: schemas.ParticipantTaskCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if not TripCRUD.get_by_id(db, trip_id):
+        raise HTTPException(status_code=404, detail="Trip not found")
+    return TripCRUD.add_task(db, trip_id, data)
+
+
+@router.post("/{trip_id}/itinerary", response_model=schemas.ItineraryResponse, status_code=201)
+def add_itinerary_day(
+    trip_id: str,
+    data: schemas.ItineraryCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if not TripCRUD.get_by_id(db, trip_id):
+        raise HTTPException(status_code=404, detail="Trip not found")
+    return ItineraryCRUD.create(db, trip_id, data.model_dump())
+
+
+@router.get("/{trip_id}/itinerary", response_model=List[schemas.ItineraryResponse])
+def get_itinerary(trip_id: str, db: Session = Depends(get_db)):
+    if not TripCRUD.get_by_id(db, trip_id):
+        raise HTTPException(status_code=404, detail="Trip not found")
+    return ItineraryCRUD.get_by_trip(db, trip_id)

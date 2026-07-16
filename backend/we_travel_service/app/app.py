@@ -1,0 +1,63 @@
+import os
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from .db_config import engine, Base
+from .routers.v1 import (
+    auth, crm, trips, tours, bookings, payments, guides,
+    suppliers, portal, content, ai, analytics, uploads, users, network,
+    itinerary_docs, library_blocks,
+)
+from .config import settings
+from contextlib import asynccontextmanager
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    Base.metadata.create_all(bind=engine)
+    yield
+
+app = FastAPI(title="Artchitectours API", version="1.0.0", lifespan=lifespan)
+
+
+_origins = list({
+    settings.FRONTEND_URL,
+    os.getenv("FRONTEND_URL", "http://localhost:5173"),
+    "http://localhost:5173",
+    "http://localhost:3000",
+    "http://127.0.0.1:5173",
+})
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Serve uploaded files
+os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=settings.UPLOAD_DIR), name="uploads")
+
+app.include_router(auth.router,      prefix="/api/v1/auth",       tags=["Auth"])
+app.include_router(crm.router,       prefix="/api/v1",            tags=["CRM"])
+app.include_router(trips.router,     prefix="/api/v1/trips",      tags=["Trips"])
+app.include_router(tours.router,     prefix="/api/v1/tours",      tags=["Tours"])
+app.include_router(bookings.router,  prefix="/api/v1/bookings",   tags=["Bookings"])
+app.include_router(payments.router,  prefix="/api/v1/payments",   tags=["Payments"])
+app.include_router(guides.router,    prefix="/api/v1/guides",     tags=["Guides"])
+app.include_router(suppliers.router, prefix="/api/v1/suppliers",  tags=["Suppliers"])
+app.include_router(portal.router,    prefix="/api/v1/portal",     tags=["Portal"])
+app.include_router(content.router,   prefix="/api/v1/cms",        tags=["CMS"])
+app.include_router(ai.router,        prefix="/api/v1/ai",         tags=["AI"])
+app.include_router(analytics.router, prefix="/api/v1/analytics",  tags=["Analytics"])
+app.include_router(uploads.router,   prefix="/api/v1/upload",     tags=["Uploads"])
+app.include_router(users.router,          prefix="/api/v1/users",           tags=["Users"])
+app.include_router(network.router,         prefix="/api/v1/network",         tags=["Network"])
+app.include_router(itinerary_docs.router,  prefix="/api/v1/itinerary-docs",  tags=["Itinerary Docs"])
+app.include_router(library_blocks.router,  prefix="/api/v1/library-blocks",  tags=["Library Blocks"])
+
+
+@app.get("/")
+def read_root():
+    return {"message": "Artchitectours API", "docs": "/docs", "version": "1.0.0"}

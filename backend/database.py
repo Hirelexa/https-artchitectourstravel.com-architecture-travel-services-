@@ -24,7 +24,8 @@ def get_db():
 
 def init_db():
     # Ensure all schemas exist in PostgreSQL
-    schemas = ["auth", "booking", "catalogue", "crm", "operations", "ai", "trip"]
+    schemas = ["auth", "booking", "catalogue", "crm", "operations", "tours", "we_travel","trip"]
+   
     with engine.connect() as conn:
         for schema in schemas:
             conn.execute(text(f"CREATE SCHEMA IF NOT EXISTS {schema}"))

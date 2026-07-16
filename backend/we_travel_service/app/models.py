@@ -1,0 +1,717 @@
+from sqlalchemy import Column, String, Integer, Float, Boolean, ForeignKey, DateTime, Text, Enum
+from sqlalchemy.orm import relationship
+from sqlalchemy.sql import func
+import uuid
+import enum
+
+from .db_config import Base
+
+
+def generate_uuid():
+    return str(uuid.uuid4())
+
+
+# ════════════════════════════════════════
+#  ENUMS
+# ════════════════════════════════════════
+class ContactStatus(str, enum.Enum):
+    LEAD = "Lead"
+    CUSTOMER = "Customer"
+
+class TripStatus(str, enum.Enum):
+    DRAFT = "draft"
+    UPCOMING = "upcoming"
+    ACTIVE = "active"
+    PAST = "past"
+    ARCHIVED = "archived"
+    CANCELLED = "cancelled"
+
+class PackageType(str, enum.Enum):
+    SHARED = "Shared"
+    PRIVATE = "Private"
+
+class UserRole(str, enum.Enum):
+    ADMIN = "admin"
+    CUSTOMER = "customer"
+    GUIDE = "guide"
+    SUPPLIER = "supplier"
+
+class BookingStatus(str, enum.Enum):
+    PENDING = "pending"
+    CONFIRMED = "confirmed"
+    CANCELLED = "cancelled"
+    COMPLETED = "completed"
+
+class ItineraryDocStatus(str, enum.Enum):
+    DRAFT = "Draft"
+    SHARED = "Shared"
+    CONFIRMED = "Confirmed"
+
+
+# ════════════════════════════════════════
+#  IDENTITY
+# ════════════════════════════════════════
+class User(Base):
+    __tablename__ = "users"
+    id              = Column(String, primary_key=True, default=generate_uuid)
+    email           = Column(String, unique=True, index=True)
+    hashed_password = Column(String)
+    full_name       = Column(String, nullable=True)
+    role            = Column(Enum(UserRole), default=UserRole.CUSTOMER)
+    is_active       = Column(Boolean, default=True)
+    created_at      = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class Session(Base):
+    __tablename__ = "sessions"
+    id            = Column(String, primary_key=True, default=generate_uuid)
+    user_id       = Column(String, ForeignKey("users.id"))
+    refresh_token = Column(String, unique=True)
+    expires_at    = Column(DateTime(timezone=True))
+
+
+# ════════════════════════════════════════
+#  CRM
+# ════════════════════════════════════════
+class Contact(Base):
+    __tablename__ = "contacts"
+    id         = Column(String, primary_key=True, default=generate_uuid)
+    first_name = Column(String, index=True)
+    last_name  = Column(String, index=True)
+    email      = Column(String, unique=True, index=True)
+    phone      = Column(String, nullable=True)
+    status     = Column(Enum(ContactStatus), default=ContactStatus.LEAD)
+    source     = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+    opportunities = relationship("Opportunity", back_populates="contact")
+    notes         = relationship("Note", back_populates="contact")
+    crm_tasks     = relationship("CRMTask", back_populates="contact")
+    activity_logs = relationship("ActivityLog", back_populates="contact")
+
+
+class PipelineStage(Base):
+    __tablename__ = "pipeline_stages"
+    id          = Column(String, primary_key=True, default=generate_uuid)
+    name        = Column(String, unique=True)
+    description = Column(Text, nullable=True)
+    color_code  = Column(String, nullable=True)
+    order_index = Column(Integer, default=0)
+
+    opportunities = relationship("Opportunity", back_populates="stage")
+
+
+class Opportunity(Base):
+    __tablename__ = "opportunities"
+    id               = Column(String, primary_key=True, default=generate_uuid)
+    title            = Column(String)
+    contact_id       = Column(String, ForeignKey("contacts.id"))
+    stage_id         = Column(String, ForeignKey("pipeline_stages.id"))
+    source           = Column(String, nullable=True)
+    value            = Column(Float, nullable=True)
+    last_activity_at = Column(DateTime(timezone=True), server_default=func.now())
+    created_at       = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at       = Column(DateTime(timezone=True), onupdate=func.now())
+
+    contact            = relationship("Contact", back_populates="opportunities")
+    stage              = relationship("PipelineStage", back_populates="opportunities")
+    opportunity_trips  = relationship("OpportunityTrip", back_populates="opportunity", cascade="all, delete-orphan")
+
+
+class OpportunityTrip(Base):
+    __tablename__ = "opportunity_trips"
+    id             = Column(String, primary_key=True, default=generate_uuid)
+    opportunity_id = Column(String, ForeignKey("opportunities.id", ondelete="CASCADE"))
+    trip_id        = Column(String, ForeignKey("trips.id", ondelete="CASCADE"))
+    created_at     = Column(DateTime(timezone=True), server_default=func.now())
+
+    opportunity = relationship("Opportunity", back_populates="opportunity_trips")
+    trip        = relationship("Trip")
+
+
+class Note(Base):
+    __tablename__ = "notes"
+    id         = Column(String, primary_key=True, default=generate_uuid)
+    contact_id = Column(String, ForeignKey("contacts.id"))
+    body       = Column(Text)
+    created_by = Column(String, ForeignKey("users.id"))
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    contact = relationship("Contact", back_populates="notes")
+
+
+class CRMTask(Base):
+    __tablename__ = "crm_tasks"
+    id          = Column(String, primary_key=True, default=generate_uuid)
+    contact_id  = Column(String, ForeignKey("contacts.id"))
+    title       = Column(String)
+    due_date    = Column(DateTime(timezone=True), nullable=True)
+    completed   = Column(Boolean, default=False)
+    assigned_to = Column(String, ForeignKey("users.id"), nullable=True)
+
+    contact = relationship("Contact", back_populates="crm_tasks")
+
+
+class ActivityLog(Base):
+    __tablename__ = "activity_logs"
+    id          = Column(String, primary_key=True, default=generate_uuid)
+    contact_id  = Column(String, ForeignKey("contacts.id"))
+    type        = Column(String)
+    description = Column(Text)
+    created_at  = Column(DateTime(timezone=True), server_default=func.now())
+
+    contact = relationship("Contact", back_populates="activity_logs")
+
+
+# ════════════════════════════════════════
+#  CATALOGUE
+# ════════════════════════════════════════
+class Destination(Base):
+    __tablename__ = "destinations"
+    id          = Column(String, primary_key=True, default=generate_uuid)
+    name        = Column(String)
+    country     = Column(String)
+    region      = Column(String, nullable=True)
+    description = Column(Text, nullable=True)
+    cover_image = Column(String, nullable=True)
+
+    trips = relationship("Trip", back_populates="destination_rel")
+
+
+class Trip(Base):
+    __tablename__ = "trips"
+    id             = Column(String, primary_key=True, default=generate_uuid)
+    title          = Column(String)
+    destination    = Column(String)
+    destination_id = Column(String, ForeignKey("destinations.id"), nullable=True)
+    description    = Column(Text, nullable=True)
+    duration_days  = Column(Integer, nullable=True)
+    min_pax        = Column(Integer, nullable=True)
+    max_pax        = Column(Integer, nullable=True)
+    cover_image    = Column(String, nullable=True)
+    includes       = Column(Text, nullable=True)
+    excludes       = Column(Text, nullable=True)
+    category       = Column(String, nullable=True)
+    slug           = Column(String, nullable=True, unique=True)
+    start_date     = Column(DateTime(timezone=True), nullable=True)
+    end_date       = Column(DateTime(timezone=True), nullable=True)
+    status         = Column(Enum(TripStatus), default=TripStatus.DRAFT)
+    trip_metadata  = Column(Text, nullable=True)
+    created_at     = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at     = Column(DateTime(timezone=True), onupdate=func.now())
+
+    destination_rel = relationship("Destination", back_populates="trips")
+    packages        = relationship("TripPackage", back_populates="trip", cascade="all, delete")
+    tasks           = relationship("ParticipantTask", back_populates="trip", cascade="all, delete")
+    tours           = relationship("Tour", back_populates="trip")
+    itineraries     = relationship("Itinerary", back_populates="trip", cascade="all, delete")
+
+
+class TripPackage(Base):
+    __tablename__ = "trip_packages"
+    id          = Column(String, primary_key=True, default=generate_uuid)
+    trip_id     = Column(String, ForeignKey("trips.id"))
+    name        = Column(String)
+    price       = Column(Float)
+    type        = Column(Enum(PackageType), default=PackageType.SHARED)
+    min_pax     = Column(Integer, nullable=True)
+    max_pax     = Column(Integer, nullable=True)
+    description = Column(Text, nullable=True)
+
+    trip = relationship("Trip", back_populates="packages")
+
+
+class ParticipantTask(Base):
+    __tablename__ = "participant_tasks"
+    id           = Column(String, primary_key=True, default=generate_uuid)
+    trip_id      = Column(String, ForeignKey("trips.id"))
+    title        = Column(String)
+    description  = Column(Text, nullable=True)
+    is_mandatory = Column(Boolean, default=False)
+
+    trip = relationship("Trip", back_populates="tasks")
+
+
+class Tour(Base):
+    __tablename__ = "tours"
+    id              = Column(String, primary_key=True, default=generate_uuid)
+    trip_id         = Column(String, ForeignKey("trips.id"))
+    departure_date  = Column(DateTime(timezone=True))
+    return_date     = Column(DateTime(timezone=True))
+    status          = Column(String, default="scheduled")
+    available_slots = Column(Integer)
+    booked_slots    = Column(Integer, default=0)
+    guide_id        = Column(String, ForeignKey("guides.id"), nullable=True)
+
+    trip     = relationship("Trip", back_populates="tours")
+    guide    = relationship("Guide", back_populates="tours")
+    bookings = relationship("Booking", back_populates="tour")
+
+
+class Itinerary(Base):
+    __tablename__ = "itineraries"
+    id             = Column(String, primary_key=True, default=generate_uuid)
+    trip_id        = Column(String, ForeignKey("trips.id"))
+    day_number     = Column(Integer)
+    title          = Column(String)
+    description    = Column(Text, nullable=True)
+    overnight_city = Column(String, nullable=True)
+
+    trip = relationship("Trip", back_populates="itineraries")
+
+
+# ════════════════════════════════════════
+#  COMMERCE
+# ════════════════════════════════════════
+class Booking(Base):
+    __tablename__ = "bookings"
+    id           = Column(String, primary_key=True, default=generate_uuid)
+    tour_id      = Column(String, ForeignKey("tours.id"))
+    customer_id  = Column(String, ForeignKey("users.id"))
+    status       = Column(Enum(BookingStatus), default=BookingStatus.PENDING)
+    total_price  = Column(Float)
+    deposit_paid = Column(Float, default=0)
+    balance_due  = Column(Float)
+    notes        = Column(Text, nullable=True)
+    discount_id  = Column(String, ForeignKey("discounts.id"), nullable=True)
+    created_at   = Column(DateTime(timezone=True), server_default=func.now())
+
+    tour         = relationship("Tour", back_populates="bookings")
+    participants = relationship("BookingParticipant", back_populates="booking", cascade="all, delete")
+    payments     = relationship("Payment", back_populates="booking")
+    invoice      = relationship("Invoice", back_populates="booking", uselist=False)
+    discount     = relationship("Discount", back_populates="bookings")
+
+
+class BookingParticipant(Base):
+    __tablename__ = "booking_participants"
+    id              = Column(String, primary_key=True, default=generate_uuid)
+    booking_id      = Column(String, ForeignKey("bookings.id"))
+    first_name      = Column(String)
+    last_name       = Column(String)
+    passport_number = Column(String, nullable=True)
+    dob             = Column(DateTime(timezone=True), nullable=True)
+    nationality     = Column(String, nullable=True)
+
+    booking = relationship("Booking", back_populates="participants")
+
+
+class Payment(Base):
+    __tablename__ = "payments"
+    id           = Column(String, primary_key=True, default=generate_uuid)
+    booking_id   = Column(String, ForeignKey("bookings.id"))
+    amount       = Column(Float)
+    currency     = Column(String, default="USD")
+    method       = Column(String)
+    status       = Column(String)
+    provider_ref = Column(String, nullable=True)
+    created_at   = Column(DateTime(timezone=True), server_default=func.now())
+
+    booking = relationship("Booking", back_populates="payments")
+    refunds = relationship("Refund", back_populates="payment")
+
+
+class Refund(Base):
+    __tablename__ = "refunds"
+    id         = Column(String, primary_key=True, default=generate_uuid)
+    payment_id = Column(String, ForeignKey("payments.id"))
+    amount     = Column(Float)
+    reason     = Column(Text, nullable=True)
+    status     = Column(String, default="pending")
+
+    payment = relationship("Payment", back_populates="refunds")
+
+
+class Invoice(Base):
+    __tablename__ = "invoices"
+    id         = Column(String, primary_key=True, default=generate_uuid)
+    booking_id = Column(String, ForeignKey("bookings.id"))
+    number     = Column(String, unique=True)
+    pdf_url    = Column(String, nullable=True)
+    issued_at  = Column(DateTime(timezone=True), server_default=func.now())
+
+    booking = relationship("Booking", back_populates="invoice")
+
+
+class Discount(Base):
+    __tablename__ = "discounts"
+    id         = Column(String, primary_key=True, default=generate_uuid)
+    code       = Column(String, unique=True)
+    type       = Column(String)
+    value      = Column(Float)
+    max_uses   = Column(Integer, nullable=True)
+    used_count = Column(Integer, default=0)
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+
+    bookings = relationship("Booking", back_populates="discount")
+
+
+# ════════════════════════════════════════
+#  OPERATIONS
+# ════════════════════════════════════════
+class Guide(Base):
+    __tablename__ = "guides"
+    id              = Column(String, primary_key=True, default=generate_uuid)
+    user_id         = Column(String, ForeignKey("users.id"))
+    bio             = Column(Text, nullable=True)
+    languages       = Column(String, nullable=True)
+    specializations = Column(String, nullable=True)
+    rating          = Column(Float, default=0)
+
+    tours       = relationship("Tour", back_populates="guide")
+    assignments = relationship("GuideAssignment", back_populates="guide")
+
+
+class GuideAssignment(Base):
+    __tablename__ = "guide_assignments"
+    id           = Column(String, primary_key=True, default=generate_uuid)
+    guide_id     = Column(String, ForeignKey("guides.id"))
+    tour_id      = Column(String, ForeignKey("tours.id"))
+    status       = Column(String, default="pending")
+    confirmed_at = Column(DateTime(timezone=True), nullable=True)
+
+    guide = relationship("Guide", back_populates="assignments")
+
+
+class Supplier(Base):
+    __tablename__ = "suppliers"
+    id            = Column(String, primary_key=True, default=generate_uuid)
+    name          = Column(String)
+    type          = Column(String)
+    contact_email = Column(String, nullable=True)
+    contact_phone = Column(String, nullable=True)
+    country       = Column(String, nullable=True)
+
+    services = relationship("SupplierService", back_populates="supplier", cascade="all, delete")
+
+
+class SupplierService(Base):
+    __tablename__ = "supplier_services"
+    id          = Column(String, primary_key=True, default=generate_uuid)
+    supplier_id = Column(String, ForeignKey("suppliers.id"))
+    name        = Column(String)
+    description = Column(Text, nullable=True)
+    unit_price  = Column(Float)
+    currency    = Column(String, default="USD")
+
+    supplier = relationship("Supplier", back_populates="services")
+
+
+# ════════════════════════════════════════
+#  CONTENT
+# ════════════════════════════════════════
+class Page(Base):
+    __tablename__ = "pages"
+    id              = Column(String, primary_key=True, default=generate_uuid)
+    title           = Column(String)
+    slug            = Column(String, unique=True)
+    body            = Column(Text)
+    seo_title       = Column(String, nullable=True)
+    seo_description = Column(String, nullable=True)
+    is_published    = Column(Boolean, default=False)
+    created_by      = Column(String, ForeignKey("users.id"))
+    created_at      = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class BlogPost(Base):
+    __tablename__ = "blog_posts"
+    id           = Column(String, primary_key=True, default=generate_uuid)
+    title        = Column(String)
+    slug         = Column(String, unique=True)
+    body         = Column(Text)
+    excerpt      = Column(Text, nullable=True)
+    cover_image  = Column(String, nullable=True)
+    is_published = Column(Boolean, default=False)
+    published_at = Column(DateTime(timezone=True), nullable=True)
+    author_id    = Column(String, ForeignKey("users.id"))
+    tags         = Column(String, nullable=True)
+
+
+class SEOMetadata(Base):
+    __tablename__ = "seo_metadata"
+    id             = Column(String, primary_key=True, default=generate_uuid)
+    page_slug      = Column(String, unique=True)
+    og_title       = Column(String, nullable=True)
+    og_description = Column(String, nullable=True)
+    og_image       = Column(String, nullable=True)
+
+
+class Redirect(Base):
+    __tablename__ = "redirects"
+    id          = Column(String, primary_key=True, default=generate_uuid)
+    from_path   = Column(String, unique=True)
+    to_path     = Column(String)
+    status_code = Column(Integer, default=301)
+
+
+# ════════════════════════════════════════
+#  LIBRARY BLOCKS
+# ════════════════════════════════════════
+class LibraryBlock(Base):
+    __tablename__ = "library_blocks"
+    id         = Column(String, primary_key=True, default=generate_uuid)
+    name       = Column(String)
+    block_type = Column(String, default="custom")
+    content    = Column(Text, nullable=True)
+    owner_id   = Column(String, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    owner = relationship("User")
+
+
+# ════════════════════════════════════════
+#  ITINERARY DOCUMENTS
+# ════════════════════════════════════════
+class ItineraryDoc(Base):
+    __tablename__ = "itinerary_docs"
+    id            = Column(String, primary_key=True, default=generate_uuid)
+    name          = Column(String, default="Untitled Itinerary")
+    customer_name = Column(String, nullable=True)
+    status        = Column(Enum(ItineraryDocStatus), default=ItineraryDocStatus.DRAFT)
+    owner_id      = Column(String, ForeignKey("users.id"), nullable=True)
+    start_date    = Column(DateTime(timezone=True), nullable=True)
+    end_date      = Column(DateTime(timezone=True), nullable=True)
+    category      = Column(String, default="itinerary")
+    created_at    = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at    = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    owner = relationship("User")
+
+
+# ════════════════════════════════════════
+#  AI
+# ════════════════════════════════════════
+class AIConversation(Base):
+    __tablename__ = "ai_conversations"
+    id         = Column(String, primary_key=True, default=generate_uuid)
+    user_id    = Column(String, ForeignKey("users.id"))
+    context    = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    messages = relationship("AIMessage", back_populates="conversation", cascade="all, delete")
+
+
+class AIMessage(Base):
+    __tablename__ = "ai_messages"
+    id              = Column(String, primary_key=True, default=generate_uuid)
+    conversation_id = Column(String, ForeignKey("ai_conversations.id"))
+    role            = Column(String)
+    content         = Column(Text)
+    created_at      = Column(DateTime(timezone=True), server_default=func.now())
+
+    conversation = relationship("AIConversation", back_populates="messages")
+
+
+class KnowledgeDoc(Base):
+    __tablename__ = "knowledge_docs"
+    id               = Column(String, primary_key=True, default=generate_uuid)
+    title            = Column(String)
+    content          = Column(Text)
+    source           = Column(String, nullable=True)
+    embedding_vector = Column(Text, nullable=True)
+    created_at       = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class PasswordResetToken(Base):
+    __tablename__ = "password_reset_tokens"
+    id         = Column(String, primary_key=True, default=generate_uuid)
+    user_id    = Column(String, ForeignKey("users.id"))
+    token      = Column(String, unique=True, index=True)
+    expires_at = Column(DateTime(timezone=True))
+    used       = Column(Boolean, default=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+# ════════════════════════════════════════
+#  ACCOUNT MODULE
+# ════════════════════════════════════════
+class TeamMemberRole(str, enum.Enum):
+    ADMIN   = "admin"
+    MANAGER = "manager"
+    STAFF   = "staff"
+    VIEWER  = "viewer"
+
+
+class TeamMember(Base):
+    __tablename__ = "team_members"
+    id          = Column(String, primary_key=True, default=generate_uuid)
+    owner_id    = Column(String, ForeignKey("users.id"))
+    user_id     = Column(String, ForeignKey("users.id"), nullable=True)
+    email       = Column(String)
+    full_name   = Column(String)
+    role        = Column(Enum(TeamMemberRole), default=TeamMemberRole.VIEWER)
+    permissions = Column(Text, nullable=True)
+    is_active   = Column(Boolean, default=True)
+    invited_at  = Column(DateTime(timezone=True), server_default=func.now())
+    created_at  = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class TripReview(Base):
+    __tablename__ = "trip_reviews"
+    id          = Column(String, primary_key=True, default=generate_uuid)
+    trip_id     = Column(String, ForeignKey("trips.id"))
+    booking_id  = Column(String, ForeignKey("bookings.id"), nullable=True)
+    reviewer_id = Column(String, ForeignKey("users.id"))
+    rating      = Column(Float)
+    title       = Column(String, nullable=True)
+    body        = Column(Text)
+    is_featured = Column(Boolean, default=False)
+    reply       = Column(Text, nullable=True)
+    replied_at  = Column(DateTime(timezone=True), nullable=True)
+    created_at  = Column(DateTime(timezone=True), server_default=func.now())
+
+    trip     = relationship("Trip")
+    reviewer = relationship("User", foreign_keys=[reviewer_id])
+
+
+class Reference(Base):
+    __tablename__ = "user_references"
+    id          = Column(String, primary_key=True, default=generate_uuid)
+    from_user_id = Column(String, ForeignKey("users.id"))
+    to_user_id   = Column(String, ForeignKey("users.id"))
+    body        = Column(Text)
+    rating      = Column(Float, nullable=True)
+    created_at  = Column(DateTime(timezone=True), server_default=func.now())
+
+    from_user = relationship("User", foreign_keys=[from_user_id])
+    to_user   = relationship("User", foreign_keys=[to_user_id])
+
+
+class PaymentMethod(Base):
+    __tablename__ = "payment_methods"
+    id          = Column(String, primary_key=True, default=generate_uuid)
+    user_id     = Column(String, ForeignKey("users.id"))
+    type        = Column(String)
+    provider    = Column(String)
+    provider_id = Column(String)
+    last4       = Column(String, nullable=True)
+    brand       = Column(String, nullable=True)
+    exp_month   = Column(Integer, nullable=True)
+    exp_year    = Column(Integer, nullable=True)
+    bank_name   = Column(String, nullable=True)
+    is_default  = Column(Boolean, default=False)
+    created_at  = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class PartnerHub(Base):
+    __tablename__ = "partner_hubs"
+    id                   = Column(String, primary_key=True, default=generate_uuid)
+    user_id              = Column(String, ForeignKey("users.id"), unique=True)
+    is_visible           = Column(Boolean, default=True)
+    business_name        = Column(String, nullable=True)
+    business_description = Column(Text, nullable=True)
+    travel_types         = Column(Text, nullable=True)
+    countries            = Column(Text, nullable=True)
+    regions              = Column(Text, nullable=True)
+    website_url          = Column(String, nullable=True)
+    logo_url             = Column(String, nullable=True)
+    created_at           = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at           = Column(DateTime(timezone=True), onupdate=func.now())
+
+
+class TrustVerification(Base):
+    __tablename__ = "trust_verifications"
+    id                 = Column(String, primary_key=True, default=generate_uuid)
+    user_id            = Column(String, ForeignKey("users.id"), unique=True)
+    identity_verified  = Column(Boolean, default=False)
+    email_verified     = Column(Boolean, default=False)
+    phone_verified     = Column(Boolean, default=False)
+    business_verified  = Column(Boolean, default=False)
+    id_document_url    = Column(String, nullable=True)
+    business_doc_url   = Column(String, nullable=True)
+    trust_level        = Column(Integer, default=0)
+    created_at         = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at         = Column(DateTime(timezone=True), onupdate=func.now())
+
+
+class NotificationSettings(Base):
+    __tablename__ = "notification_settings"
+    id                 = Column(String, primary_key=True, default=generate_uuid)
+    user_id            = Column(String, ForeignKey("users.id"), unique=True)
+    booking_confirmed  = Column(Boolean, default=True)
+    booking_cancelled  = Column(Boolean, default=True)
+    payment_received   = Column(Boolean, default=True)
+    new_review         = Column(Boolean, default=True)
+    new_enquiry        = Column(Boolean, default=True)
+    team_updates       = Column(Boolean, default=True)
+    marketing_emails   = Column(Boolean, default=False)
+    weekly_summary     = Column(Boolean, default=True)
+    created_at         = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at         = Column(DateTime(timezone=True), onupdate=func.now())
+
+
+class WidgetConfig(Base):
+    __tablename__ = "widget_configs"
+    id                      = Column(String, primary_key=True, default=generate_uuid)
+    user_id                 = Column(String, ForeignKey("users.id"), unique=True)
+    trips_widget_enabled    = Column(Boolean, default=False)
+    reviews_widget_enabled  = Column(Boolean, default=False)
+    contact_widget_enabled  = Column(Boolean, default=False)
+    widget_theme            = Column(String, default="light")
+    primary_color           = Column(String, nullable=True)
+    api_key                 = Column(String, nullable=True, unique=True)
+    created_at              = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at              = Column(DateTime(timezone=True), onupdate=func.now())
+
+
+class CRMEmailSettings(Base):
+    __tablename__ = "crm_email_settings"
+    id             = Column(String, primary_key=True, default=generate_uuid)
+    user_id        = Column(String, ForeignKey("users.id"), unique=True)
+    provider       = Column(String, nullable=True)
+    email_address  = Column(String, nullable=True)
+    access_token   = Column(Text, nullable=True)
+    refresh_token  = Column(Text, nullable=True)
+    is_connected   = Column(Boolean, default=False)
+    sync_enabled   = Column(Boolean, default=False)
+    last_synced_at = Column(DateTime(timezone=True), nullable=True)
+    created_at     = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at     = Column(DateTime(timezone=True), onupdate=func.now())
+
+
+# ════════════════════════════════════════
+#  NETWORK MODULE
+# ════════════════════════════════════════
+class MarketplacePostType(str, enum.Enum):
+    REQUEST    = "request"
+    OFFER      = "offer"
+    NETWORKING = "networking"
+
+
+class ConnectionRequestStatus(str, enum.Enum):
+    PENDING  = "pending"
+    ACCEPTED = "accepted"
+    REJECTED = "rejected"
+
+
+class MarketplacePost(Base):
+    __tablename__ = "marketplace_posts"
+    id          = Column(String, primary_key=True, default=generate_uuid)
+    user_id     = Column(String, ForeignKey("users.id"))
+    type        = Column(Enum(MarketplacePostType))
+    title       = Column(String)
+    description = Column(Text)
+    tags        = Column(Text, nullable=True)
+    created_at  = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at  = Column(DateTime(timezone=True), onupdate=func.now())
+
+    user        = relationship("User", foreign_keys=[user_id])
+    connections = relationship("ConnectionRequest", back_populates="post", cascade="all, delete")
+
+
+class ConnectionRequest(Base):
+    __tablename__ = "connection_requests"
+    id           = Column(String, primary_key=True, default=generate_uuid)
+    from_user_id = Column(String, ForeignKey("users.id"))
+    to_user_id   = Column(String, ForeignKey("users.id"))
+    post_id      = Column(String, ForeignKey("marketplace_posts.id"), nullable=True)
+    message      = Column(Text, nullable=True)
+    status       = Column(Enum(ConnectionRequestStatus), default=ConnectionRequestStatus.PENDING)
+    created_at   = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at   = Column(DateTime(timezone=True), onupdate=func.now())
+
+    from_user = relationship("User", foreign_keys=[from_user_id])
+    to_user   = relationship("User", foreign_keys=[to_user_id])
+    post      = relationship("MarketplacePost", back_populates="connections")
