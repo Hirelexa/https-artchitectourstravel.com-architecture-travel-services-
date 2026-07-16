@@ -4,14 +4,14 @@ load_dotenv()
 import uuid
 from typing import List, Optional
 from datetime import date, timedelta
-from fastapi import FastAPI, Depends, HTTPException, Header, status
+from fastapi import APIRouter, Depends, HTTPException, Header, status
 from sqlalchemy.orm import Session
 import httpx
 from celery import Celery
-from backend.database import init_db, get_db
+from backend.database import get_db
 from . import schemas, crud, models, integrations
 
-app = FastAPI(title="Booking & Commerce Service", version="1.0.0")
+router = APIRouter()
 
 CATALOGUE_SERVICE_URL = os.getenv("CATALOGUE_SERVICE_URL", "http://catalogue-service:8002")
 REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379/0")
@@ -41,12 +41,8 @@ def is_redis_online() -> bool:
 
 
 
-@app.on_event("startup")
-def startup_event():
-    init_db()
-
-@app.post("/api/v1/bookings", response_model=schemas.BookingResponseSchema, status_code=status.HTTP_201_CREATED)
-@app.post("/api/v1/bookings/", response_model=schemas.BookingResponseSchema, status_code=status.HTTP_201_CREATED)
+@router.post("/api/v1/bookings", response_model=schemas.BookingResponseSchema, status_code=status.HTTP_201_CREATED)
+@router.post("/api/v1/bookings/", response_model=schemas.BookingResponseSchema, status_code=status.HTTP_201_CREATED)
 def create_booking(booking_data: schemas.BookingCreateSchema, db: Session = Depends(get_db)):
     # 1. Fetch departure availability and price from Catalogue Service
     try:
@@ -133,14 +129,14 @@ def create_booking(booking_data: schemas.BookingCreateSchema, db: Session = Depe
 
     return db_booking
 
-@app.get("/api/v1/bookings/{id}", response_model=schemas.BookingResponseSchema)
+@router.get("/api/v1/bookings/{id}", response_model=schemas.BookingResponseSchema)
 def get_booking(id: uuid.UUID, db: Session = Depends(get_db)):
     booking = crud.get_booking(db, id)
     if not booking:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found")
     return booking
 
-@app.post("/api/v1/bookings/{id}/payments/stripe-session")
+@router.post("/api/v1/bookings/{id}/payments/stripe-session")
 def create_stripe_session(id: uuid.UUID, db: Session = Depends(get_db)):
     booking = crud.get_booking(db, id)
     if not booking:
@@ -162,7 +158,7 @@ def create_stripe_session(id: uuid.UUID, db: Session = Depends(get_db)):
     )
     return session_data
 
-@app.post("/api/v1/bookings/webhooks/stripe")
+@router.post("/api/v1/bookings/webhooks/stripe")
 def stripe_webhook(payload: dict, db: Session = Depends(get_db)):
     # Standard Stripe Webhook parses payload event
     # In mock setup, client passes transaction details directly
@@ -215,7 +211,7 @@ def stripe_webhook(payload: dict, db: Session = Depends(get_db)):
 
     return {"detail": "Payment captured and workers dispatched", "payment_status": payment.status, "invoice_id": invoice.id}
 
-@app.get("/api/v1/invoices/{id}/pdf")
+@router.get("/api/v1/invoices/{id}/pdf")
 def stream_invoice_pdf(id: uuid.UUID, db: Session = Depends(get_db)):
     invoice = db.query(models.Invoice).filter(models.Invoice.id == id).first()
     if not invoice:
