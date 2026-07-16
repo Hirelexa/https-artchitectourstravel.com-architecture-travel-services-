@@ -41,6 +41,7 @@ services:
       - CRM_SERVICE_URL=http://crm-service:8004
       - OPERATIONS_SERVICE_URL=http://operations-service:8005
       - AI_SERVICE_URL=http://ai-service:8006
+      - TRIP_SERVICE_URL=http://trip-service:8007
       - JWT_SECRET=${JWT_SECRET:-super-secret-travel-os-jwt-signing-key-2026}
       - JWT_ALGORITHM=${JWT_ALGORITHM:-HS256}
     depends_on:
@@ -159,6 +160,24 @@ services:
       - "8006:8006"
     environment:
       - PORT=8006
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-akarsh123}
+      - POSTGRES_DB=${POSTGRES_DB:-travel_os}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  trip-service:
+    build:
+      context: ./backend/trip-service
+      dockerfile: Dockerfile
+    container_name: travel_os_trip_service
+    ports:
+      - "8007:8007"
+    environment:
+      - PORT=8007
       - POSTGRES_HOST=postgres
       - POSTGRES_PORT=5432
       - POSTGRES_USER=${POSTGRES_USER:-postgres}

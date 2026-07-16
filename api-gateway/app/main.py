@@ -22,6 +22,7 @@ booking_app = importlib.import_module("backend.booking-service.app.main").app
 crm_app = importlib.import_module("backend.crm-service.app.main").app
 operations_app = importlib.import_module("backend.operations-service.app.main").app
 ai_app = importlib.import_module("backend.ai-service.app.main").app
+trip_app = importlib.import_module("backend.trip-service.app.main").app
 
 def is_public_endpoint(path: str, method: str) -> bool:
     # Match public auth routes
@@ -47,6 +48,16 @@ def is_public_endpoint(path: str, method: str) -> bool:
         return True
     # Match public AI queries
     if path in ["/api/v1/ai/chat", "/api/v1/ai/search"]:
+        return True
+    # Match public trip catalogue reads
+    if path.startswith("/api/v1/trip/trips") and method == "GET":
+        return True
+    # Match public trip site forms (booking request, contact inquiry, newsletter)
+    if path == "/api/v1/trip/bookings" and method == "POST":
+        return True
+    if path == "/api/v1/trip/inquiries" and method == "POST":
+        return True
+    if path == "/api/v1/trip/newsletter" and method == "POST":
         return True
     return False
 
@@ -131,7 +142,7 @@ app.add_middleware(GatewayAuthMiddleware)
 @app.on_event("startup")
 async def startup_event():
     # Dynamically trigger startup/lifetime events of all sub-applications
-    for sub_app in [auth_app, catalogue_app, booking_app, crm_app, operations_app, ai_app]:
+    for sub_app in [auth_app, catalogue_app, booking_app, crm_app, operations_app, ai_app, trip_app]:
         for handler in sub_app.router.on_startup:
             if asyncio.iscoroutinefunction(handler):
                 await handler()
@@ -146,3 +157,4 @@ app.mount("/api/v1/invoices", PrefixRestorerMiddleware(booking_app, "/api/v1/inv
 app.mount("/api/v1/crm", PrefixRestorerMiddleware(crm_app, "/api/v1/crm"))
 app.mount("/api/v1/operations", PrefixRestorerMiddleware(operations_app, "/api/v1/operations"))
 app.mount("/api/v1/ai", PrefixRestorerMiddleware(ai_app, "/api/v1/ai"))
+app.mount("/api/v1/trip", PrefixRestorerMiddleware(trip_app, "/api/v1/trip"))

@@ -1,0 +1,187 @@
+from typing import List, Optional
+from sqlalchemy.orm import Session, joinedload
+
+from . import models, schemas
+
+# Query fields on Trip that map 1:1 to a TripListItem.category value
+LIST_CATEGORY_FIELDS = (
+    "highlights",
+    "hotels",
+    "bookingConditions",
+    "cancellation",
+    "included",
+    "notIncluded",
+    "addons",
+)
+
+
+def _trip_query(db: Session):
+    return db.query(models.TripListing).options(
+        joinedload(models.TripListing.detail),
+        joinedload(models.TripListing.program_days),
+        joinedload(models.TripListing.list_items),
+    )
+
+
+def get_trips(
+    db: Session,
+    region: Optional[str] = None,
+    status: Optional[str] = None,
+    exclude: Optional[str] = None,
+    limit: Optional[int] = None,
+) -> List[models.TripListing]:
+    query = db.query(models.TripListing)
+    if region:
+        query = query.filter(models.TripListing.region == region)
+    if status:
+        query = query.filter(models.TripListing.status == status)
+    if exclude:
+        query = query.filter(models.TripListing.slug != exclude)
+    query = query.order_by(models.TripListing.created_at.desc())
+    if limit:
+        query = query.limit(limit)
+    return query.all()
+
+
+def count_trips(db: Session, region: Optional[str] = None, status: Optional[str] = None) -> int:
+    query = db.query(models.TripListing)
+    if region:
+        query = query.filter(models.TripListing.region == region)
+    if status:
+        query = query.filter(models.TripListing.status == status)
+    return query.count()
+
+
+def get_trip_by_slug(db: Session, slug: str) -> Optional[models.TripListing]:
+    return _trip_query(db).filter(models.TripListing.slug == slug).first()
+
+
+def create_trip(db: Session, trip_in: schemas.TripCreateSchema) -> models.TripListing:
+    db_trip = models.TripListing(
+        slug=trip_in.slug,
+        destination=trip_in.destination,
+        country=trip_in.country,
+        region=trip_in.region,
+        image_url=trip_in.image,
+        month=trip_in.month,
+        dates=trip_in.dates,
+        price=trip_in.price,
+        status=trip_in.status,
+        duration=trip_in.duration,
+        map_x=trip_in.map.x if trip_in.map else None,
+        map_y=trip_in.map.y if trip_in.map else None,
+    )
+    db.add(db_trip)
+    db.flush()
+
+    db.add(models.TripDetail(
+        trip_id=db_trip.id,
+        intro=trip_in.intro,
+        participants=trip_in.participants,
+        highlights_tag=trip_in.highlightsTag,
+    ))
+
+    for i, day in enumerate(trip_in.program):
+        db.add(models.TripProgramDay(
+            trip_id=db_trip.id,
+            date=day.date,
+            title=day.title,
+            body=day.body,
+            sort_order=i,
+        ))
+
+    for category in LIST_CATEGORY_FIELDS:
+        for i, body in enumerate(getattr(trip_in, category)):
+            db.add(models.TripListItem(
+                trip_id=db_trip.id,
+                category=category,
+                body=body,
+                sort_order=i,
+            ))
+
+    db.commit()
+    return get_trip_by_slug(db, db_trip.slug)
+
+
+def serialize_trip_summary(trip: models.TripListing) -> dict:
+    return {
+        "slug": trip.slug,
+        "destination": trip.destination,
+        "country": trip.country,
+        "image": trip.image_url,
+        "month": trip.month,
+        "dates": trip.dates,
+        "price": trip.price,
+        "status": trip.status,
+        "duration": trip.duration,
+        "map": {"x": trip.map_x, "y": trip.map_y} if trip.map_x is not None and trip.map_y is not None else None,
+    }
+
+
+def serialize_trip_detail(trip: models.TripListing) -> dict:
+    summary = serialize_trip_summary(trip)
+    list_items_by_category = {category: [] for category in LIST_CATEGORY_FIELDS}
+    for item in trip.list_items:
+        list_items_by_category.setdefault(item.category, []).append(item.body)
+
+    summary.update({
+        "intro": trip.detail.intro if trip.detail else "",
+        "participants": trip.detail.participants if trip.detail else "",
+        "highlightsTag": trip.detail.highlights_tag if trip.detail else "",
+        "program": [
+            {"date": day.date, "title": day.title, "body": day.body}
+            for day in trip.program_days
+        ],
+        **list_items_by_category,
+    })
+    return summary
+
+
+def create_booking(db: Session, trip: models.TripListing, booking_in: schemas.BookingCreateSchema) -> models.TripBooking:
+    db_booking = models.TripBooking(
+        trip_id=trip.id,
+        full_name=booking_in.name,
+        email=booking_in.email,
+        phone=booking_in.phone,
+        travelers=booking_in.travelers,
+        payment_method=booking_in.paymentMethod,
+        payment_token=booking_in.paymentToken,
+    )
+    db.add(db_booking)
+    db.commit()
+    db.refresh(db_booking)
+    return db_booking
+
+
+def create_inquiry(db: Session, inquiry_in: schemas.InquiryCreateSchema) -> models.TripInquiry:
+    db_inquiry = models.TripInquiry(
+        first_name=inquiry_in.firstName,
+        last_name=inquiry_in.lastName,
+        email=inquiry_in.email,
+        phone=inquiry_in.phone,
+        destination=inquiry_in.destination,
+        group_size=inquiry_in.groupSize,
+        inquiry_type=inquiry_in.inquiryType,
+        message=inquiry_in.message,
+        language=inquiry_in.language,
+        subscribe_newsletter=inquiry_in.subscribeNewsletter,
+    )
+    db.add(db_inquiry)
+    db.commit()
+    db.refresh(db_inquiry)
+    return db_inquiry
+
+
+def get_newsletter_subscription(db: Session, email: str) -> Optional[models.NewsletterSubscription]:
+    return db.query(models.NewsletterSubscription).filter(models.NewsletterSubscription.email == email).first()
+
+
+def create_newsletter_subscription(db: Session, email: str) -> models.NewsletterSubscription:
+    existing = get_newsletter_subscription(db, email)
+    if existing:
+        return existing
+    db_sub = models.NewsletterSubscription(email=email)
+    db.add(db_sub)
+    db.commit()
+    db.refresh(db_sub)
+    return db_sub

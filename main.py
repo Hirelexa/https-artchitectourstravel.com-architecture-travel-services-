@@ -125,6 +125,7 @@ def run():
         print(" - CRM & leads API   : http://localhost:8000/api/v1/crm")
         print(" - Operations API    : http://localhost:8000/api/v1/operations")
         print(" - AI Vector API     : http://localhost:8000/api/v1/ai")
+        print(" - Trip API          : http://localhost:8000/api/v1/trip")
         print("="*60 + "\n")
 
         # Keep parent script running to monitor status

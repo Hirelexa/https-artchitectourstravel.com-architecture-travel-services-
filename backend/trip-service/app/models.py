@@ -1,0 +1,132 @@
+import uuid
+from sqlalchemy import Column, String, Integer, Float, Text, DateTime, Boolean, ForeignKey
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import relationship
+from sqlalchemy.sql import func
+from backend.database import Base
+
+
+# Note: class names are prefixed with "Trip"/scoped uniquely because SQLAlchemy's
+# declarative registry is shared across all microservices on the same `Base` — a
+# plain `Trip` or `Booking` class name would collide with catalogue-service.models.Trip
+# and booking-service.models.Booking respectively.
+
+class TripListing(Base):
+    __tablename__ = "trips"
+    __table_args__ = {"schema": "trip"}
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    slug = Column(String, unique=True, index=True, nullable=False)
+    destination = Column(String, nullable=False)
+    country = Column(String, nullable=False)
+    region = Column(String, nullable=True, index=True)  # e.g. "europe", "asia" - used for filtering only
+    image_url = Column(String, nullable=False)
+    month = Column(String, nullable=False)
+    dates = Column(String, nullable=False)
+    price = Column(String, nullable=False)
+    status = Column(String, nullable=False)  # "Open", "Completed", "Sold out"
+    duration = Column(String, nullable=True)
+    map_x = Column(Float, nullable=True)
+    map_y = Column(Float, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    detail = relationship("TripDetail", back_populates="trip", uselist=False, cascade="all, delete-orphan")
+    program_days = relationship("TripProgramDay", back_populates="trip", cascade="all, delete-orphan", order_by="TripProgramDay.sort_order")
+    list_items = relationship("TripListItem", back_populates="trip", cascade="all, delete-orphan", order_by="TripListItem.sort_order")
+    trip_bookings = relationship("TripBooking", back_populates="trip", cascade="all, delete-orphan")
+
+
+class TripDetail(Base):
+    __tablename__ = "trip_details"
+    __table_args__ = {"schema": "trip"}
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    trip_id = Column(UUID(as_uuid=True), ForeignKey("trip.trips.id", ondelete="CASCADE"), unique=True, nullable=False)
+    intro = Column(Text, nullable=False)
+    participants = Column(String, nullable=False)
+    highlights_tag = Column(String, nullable=False)
+
+    trip = relationship("TripListing", back_populates="detail")
+
+
+class TripProgramDay(Base):
+    __tablename__ = "trip_program_days"
+    __table_args__ = {"schema": "trip"}
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    trip_id = Column(UUID(as_uuid=True), ForeignKey("trip.trips.id", ondelete="CASCADE"), nullable=False)
+    date = Column(String, nullable=False)
+    title = Column(String, nullable=False)
+    body = Column(Text, nullable=False)
+    sort_order = Column(Integer, nullable=False, default=0)
+
+    trip = relationship("TripListing", back_populates="program_days")
+
+
+# Categories used for the TripListItem.category enum-like field
+LIST_ITEM_CATEGORIES = (
+    "highlights",
+    "hotels",
+    "bookingConditions",
+    "cancellation",
+    "included",
+    "notIncluded",
+    "addons",
+)
+
+
+class TripListItem(Base):
+    __tablename__ = "trip_list_items"
+    __table_args__ = {"schema": "trip"}
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    trip_id = Column(UUID(as_uuid=True), ForeignKey("trip.trips.id", ondelete="CASCADE"), nullable=False)
+    category = Column(String, nullable=False)
+    body = Column(Text, nullable=False)
+    sort_order = Column(Integer, nullable=False, default=0)
+
+    trip = relationship("TripListing", back_populates="list_items")
+
+
+class TripBooking(Base):
+    __tablename__ = "bookings"
+    __table_args__ = {"schema": "trip"}
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    trip_id = Column(UUID(as_uuid=True), ForeignKey("trip.trips.id", ondelete="RESTRICT"), nullable=False)
+    full_name = Column(String, nullable=False)
+    email = Column(String, nullable=False)
+    phone = Column(String, nullable=False)
+    travelers = Column(Integer, nullable=False)
+    payment_method = Column(String, nullable=False)  # "card" or "bank"
+    payment_token = Column(String, nullable=True)  # tokenized reference from payment provider, never raw card/bank data
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+    trip = relationship("TripListing", back_populates="trip_bookings")
+
+
+class TripInquiry(Base):
+    __tablename__ = "inquiries"
+    __table_args__ = {"schema": "trip"}
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    first_name = Column(String, nullable=False)
+    last_name = Column(String, nullable=False)
+    email = Column(String, nullable=False)
+    phone = Column(String, nullable=False)
+    destination = Column(String, nullable=True)
+    group_size = Column(Integer, nullable=True)
+    inquiry_type = Column(String, nullable=False)
+    message = Column(Text, nullable=False)
+    language = Column(String, nullable=False)
+    subscribe_newsletter = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+
+
+class NewsletterSubscription(Base):
+    __tablename__ = "newsletter_subscriptions"
+    __table_args__ = {"schema": "trip"}
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    email = Column(String, unique=True, index=True, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
