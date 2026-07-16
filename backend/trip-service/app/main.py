@@ -1,0 +1,123 @@
+from dotenv import load_dotenv
+load_dotenv()
+from typing import List, Optional
+from fastapi import FastAPI, Depends, HTTPException, Header, status
+from sqlalchemy.orm import Session
+from backend.database import init_db, get_db, SessionLocal
+from . import schemas, crud
+
+app = FastAPI(title="Trip Service", version="1.0.0")
+
+
+@app.on_event("startup")
+def startup_event():
+    init_db()
+
+
+def require_admin(x_user_roles: Optional[str] = Header(None)):
+    if not x_user_roles or "admin" not in x_user_roles:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin authorization required")
+
+
+@app.get("/api/v1/trip/trips")
+def list_trips(
+    region: Optional[str] = None,
+    status: Optional[str] = None,
+    exclude: Optional[str] = None,
+    limit: Optional[int] = None,
+    db: Session = Depends(get_db),
+):
+    trips = crud.get_trips(db, region=region, status=status, exclude=exclude, limit=limit)
+    total = crud.count_trips(db, region=region, status=status)
+    return {
+        "data": [crud.serialize_trip_summary(t) for t in trips],
+        "meta": {"total": total, "page": 1, "limit": limit or total},
+    }
+
+
+@app.get("/api/v1/trip/trips/{slug}")
+def get_trip(slug: str, db: Session = Depends(get_db)):
+    trip = crud.get_trip_by_slug(db, slug)
+    if not trip:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found")
+    return crud.serialize_trip_detail(trip)
+
+
+@app.post("/api/v1/trip/trips", response_model=schemas.TripSummaryResponseSchema, status_code=status.HTTP_201_CREATED)
+def create_trip(
+    trip_in: schemas.TripCreateSchema,
+    db: Session = Depends(get_db),
+    _=Depends(require_admin),
+):
+    existing = crud.get_trip_by_slug(db, trip_in.slug)
+    if existing:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Slug already exists")
+    trip = crud.create_trip(db, trip_in)
+    return crud.serialize_trip_summary(trip)
+
+
+@app.patch("/api/v1/trip/trips/{slug}")
+def update_trip(
+    slug: str,
+    trip_in: schemas.TripUpdateSchema,
+    db: Session = Depends(get_db),
+    _=Depends(require_admin),
+):
+    trip = crud.get_trip_by_slug(db, slug)
+    if not trip:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found")
+    trip = crud.update_trip(db, trip, trip_in)
+    return crud.serialize_trip_detail(trip)
+
+
+@app.delete("/api/v1/trip/trips/{slug}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_trip(
+    slug: str,
+    db: Session = Depends(get_db),
+    _=Depends(require_admin),
+):
+    trip = crud.get_trip_by_slug(db, slug)
+    if not trip:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found")
+    crud.delete_trip(db, trip)
+    return None
+
+
+@app.get("/api/v1/trip/bookings", response_model=List[schemas.BookingListItemSchema])
+def list_bookings(db: Session = Depends(get_db), _=Depends(require_admin)):
+    return [crud.serialize_booking(b) for b in crud.get_bookings(db)]
+
+
+@app.get("/api/v1/trip/inquiries", response_model=List[schemas.InquiryListItemSchema])
+def list_inquiries(db: Session = Depends(get_db), _=Depends(require_admin)):
+    return [crud.serialize_inquiry(i) for i in crud.get_inquiries(db)]
+
+
+@app.get("/api/v1/trip/newsletter", response_model=List[schemas.NewsletterListItemSchema])
+def list_newsletter_subscriptions(db: Session = Depends(get_db), _=Depends(require_admin)):
+    return [crud.serialize_newsletter_subscription(s) for s in crud.get_newsletter_subscriptions(db)]
+
+
+@app.post("/api/v1/trip/bookings", response_model=schemas.BookingResponseSchema, status_code=status.HTTP_201_CREATED)
+def create_booking(booking_in: schemas.BookingCreateSchema, db: Session = Depends(get_db)):
+    trip = crud.get_trip_by_slug(db, booking_in.tripSlug)
+    if not trip:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found")
+    booking = crud.create_booking(db, trip, booking_in)
+    return {
+        "id": f"bkg_{booking.id.hex[:10]}",
+        "status": "received",
+        "message": "Booking request received.",
+    }
+
+
+@app.post("/api/v1/trip/inquiries", response_model=schemas.InquiryResponseSchema, status_code=status.HTTP_201_CREATED)
+def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, db: Session = Depends(get_db)):
+    inquiry = crud.create_inquiry(db, inquiry_in)
+    return {"id": f"inq_{inquiry.id.hex[:10]}", "status": "received"}
+
+
+@app.post("/api/v1/trip/newsletter", response_model=schemas.NewsletterResponseSchema, status_code=status.HTTP_201_CREATED)
+def subscribe_newsletter(newsletter_in: schemas.NewsletterCreateSchema, db: Session = Depends(get_db)):
+    crud.create_newsletter_subscription(db, newsletter_in.email)
+    return {"status": "subscribed"}
