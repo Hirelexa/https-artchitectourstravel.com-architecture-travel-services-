@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import List, Optional
 from uuid import UUID
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 
 # ---------------------------------------------------------------------------
@@ -87,6 +87,40 @@ class TripDetailResponseSchema(TripSummaryResponseSchema):
     addons: List[str]
 
 
+class TripUpdateSchema(BaseModel):
+    """Partial update: only fields explicitly provided are changed.
+    A provided list (including an empty one) fully replaces the existing list."""
+    destination: Optional[str] = None
+    country: Optional[str] = None
+    region: Optional[str] = None
+    image: Optional[str] = None
+    month: Optional[str] = None
+    dates: Optional[str] = None
+    price: Optional[str] = None
+    status: Optional[str] = None
+    duration: Optional[str] = None
+    map: Optional[TripMapSchema] = None
+
+    intro: Optional[str] = None
+    participants: Optional[str] = None
+    highlightsTag: Optional[str] = None
+
+    program: Optional[List[TripProgramDaySchema]] = None
+    highlights: Optional[List[str]] = None
+    hotels: Optional[List[str]] = None
+    bookingConditions: Optional[List[str]] = None
+    cancellation: Optional[List[str]] = None
+    included: Optional[List[str]] = None
+    notIncluded: Optional[List[str]] = None
+    addons: Optional[List[str]] = None
+
+    @model_validator(mode="after")
+    def validate_status(self) -> "TripUpdateSchema":
+        if self.status is not None and self.status not in ("Open", "Sold out", "Completed"):
+            raise ValueError("status must be one of 'Open', 'Sold out', 'Completed'")
+        return self
+
+
 # ---------------------------------------------------------------------------
 # Booking
 # ---------------------------------------------------------------------------
@@ -114,6 +148,20 @@ class BookingResponseSchema(BaseModel):
     message: str
 
 
+class BookingListItemSchema(BaseModel):
+    id: UUID
+    tripSlug: str
+    name: str
+    email: EmailStr
+    phone: str
+    travelers: int
+    paymentMethod: str
+    createdAt: datetime
+
+    class Config:
+        from_attributes = True
+
+
 # ---------------------------------------------------------------------------
 # Inquiry (contact form)
 # ---------------------------------------------------------------------------
@@ -136,6 +184,21 @@ class InquiryResponseSchema(BaseModel):
     status: str
 
 
+class InquiryListItemSchema(BaseModel):
+    id: UUID
+    firstName: str
+    lastName: str
+    email: EmailStr
+    phone: str
+    destination: Optional[str] = None
+    groupSize: Optional[int] = None
+    inquiryType: str
+    message: str
+    language: str
+    subscribeNewsletter: bool
+    createdAt: datetime
+
+
 # ---------------------------------------------------------------------------
 # Newsletter
 # ---------------------------------------------------------------------------
@@ -146,3 +209,9 @@ class NewsletterCreateSchema(BaseModel):
 
 class NewsletterResponseSchema(BaseModel):
     status: str
+
+
+class NewsletterListItemSchema(BaseModel):
+    id: UUID
+    email: EmailStr
+    createdAt: datetime

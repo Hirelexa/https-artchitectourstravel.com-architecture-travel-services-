@@ -103,6 +103,53 @@ def create_trip(db: Session, trip_in: schemas.TripCreateSchema) -> models.TripLi
     return get_trip_by_slug(db, db_trip.slug)
 
 
+def update_trip(db: Session, trip: models.TripListing, trip_in: schemas.TripUpdateSchema) -> models.TripListing:
+    plain_fields = ("destination", "country", "region", "month", "dates", "price", "status", "duration")
+    for field in plain_fields:
+        value = getattr(trip_in, field)
+        if value is not None:
+            setattr(trip, field, value)
+    if trip_in.image is not None:
+        trip.image_url = trip_in.image
+    if trip_in.map is not None:
+        trip.map_x = trip_in.map.x
+        trip.map_y = trip_in.map.y
+
+    if trip_in.intro is not None or trip_in.participants is not None or trip_in.highlightsTag is not None:
+        if trip.detail is None:
+            trip.detail = models.TripDetail(trip_id=trip.id, intro="", participants="", highlights_tag="")
+        if trip_in.intro is not None:
+            trip.detail.intro = trip_in.intro
+        if trip_in.participants is not None:
+            trip.detail.participants = trip_in.participants
+        if trip_in.highlightsTag is not None:
+            trip.detail.highlights_tag = trip_in.highlightsTag
+
+    if trip_in.program is not None:
+        for day in list(trip.program_days):
+            db.delete(day)
+        db.flush()
+        for i, day in enumerate(trip_in.program):
+            db.add(models.TripProgramDay(trip_id=trip.id, date=day.date, title=day.title, body=day.body, sort_order=i))
+
+    for category in LIST_CATEGORY_FIELDS:
+        new_items = getattr(trip_in, category)
+        if new_items is not None:
+            for item in [li for li in trip.list_items if li.category == category]:
+                db.delete(item)
+            db.flush()
+            for i, body in enumerate(new_items):
+                db.add(models.TripListItem(trip_id=trip.id, category=category, body=body, sort_order=i))
+
+    db.commit()
+    return get_trip_by_slug(db, trip.slug)
+
+
+def delete_trip(db: Session, trip: models.TripListing) -> None:
+    db.delete(trip)
+    db.commit()
+
+
 def serialize_trip_summary(trip: models.TripListing) -> dict:
     return {
         "slug": trip.slug,
@@ -170,6 +217,52 @@ def create_inquiry(db: Session, inquiry_in: schemas.InquiryCreateSchema) -> mode
     db.commit()
     db.refresh(db_inquiry)
     return db_inquiry
+
+
+def get_bookings(db: Session) -> List[models.TripBooking]:
+    return db.query(models.TripBooking).options(joinedload(models.TripBooking.trip)).order_by(models.TripBooking.created_at.desc()).all()
+
+
+def serialize_booking(booking: models.TripBooking) -> dict:
+    return {
+        "id": booking.id,
+        "tripSlug": booking.trip.slug,
+        "name": booking.full_name,
+        "email": booking.email,
+        "phone": booking.phone,
+        "travelers": booking.travelers,
+        "paymentMethod": booking.payment_method,
+        "createdAt": booking.created_at,
+    }
+
+
+def get_inquiries(db: Session) -> List[models.TripInquiry]:
+    return db.query(models.TripInquiry).order_by(models.TripInquiry.created_at.desc()).all()
+
+
+def serialize_inquiry(inquiry: models.TripInquiry) -> dict:
+    return {
+        "id": inquiry.id,
+        "firstName": inquiry.first_name,
+        "lastName": inquiry.last_name,
+        "email": inquiry.email,
+        "phone": inquiry.phone,
+        "destination": inquiry.destination,
+        "groupSize": inquiry.group_size,
+        "inquiryType": inquiry.inquiry_type,
+        "message": inquiry.message,
+        "language": inquiry.language,
+        "subscribeNewsletter": inquiry.subscribe_newsletter,
+        "createdAt": inquiry.created_at,
+    }
+
+
+def get_newsletter_subscriptions(db: Session) -> List[models.NewsletterSubscription]:
+    return db.query(models.NewsletterSubscription).order_by(models.NewsletterSubscription.created_at.desc()).all()
+
+
+def serialize_newsletter_subscription(sub: models.NewsletterSubscription) -> dict:
+    return {"id": sub.id, "email": sub.email, "createdAt": sub.created_at}
 
 
 def get_newsletter_subscription(db: Session, email: str) -> Optional[models.NewsletterSubscription]:

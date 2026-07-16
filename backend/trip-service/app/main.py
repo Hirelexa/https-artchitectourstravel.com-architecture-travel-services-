@@ -1,6 +1,6 @@
 from dotenv import load_dotenv
 load_dotenv()
-from typing import Optional
+from typing import List, Optional
 from fastapi import FastAPI, Depends, HTTPException, Header, status
 from sqlalchemy.orm import Session
 from backend.database import init_db, get_db, SessionLocal
@@ -12,41 +12,6 @@ app = FastAPI(title="Trip Service", version="1.0.0")
 @app.on_event("startup")
 def startup_event():
     init_db()
-    db = SessionLocal()
-    try:
-        if not crud.get_trips(db):
-            crud.create_trip(db, schemas.TripCreateSchema(
-                slug="china",
-                destination="China",
-                country="China",
-                region="asia",
-                image="https://example.com/trip-china.jpg",
-                month="October",
-                dates="10 - 23 October 2026",
-                price="€ 4.750",
-                status="Open",
-                duration="14 days",
-                map=schemas.TripMapSchema(x=74, y=37),
-                intro="A 14-day architectural journey through China's most striking landmarks.",
-                participants="20 min",
-                highlightsTag="OMA · Zaha Hadid · Herzog & de Meuron",
-                program=[
-                    schemas.TripProgramDaySchema(
-                        date="Oct 10",
-                        title="Arrival in Beijing",
-                        body="Arrival at Beijing Airport and transfer to hotel.",
-                    ),
-                ],
-                highlights=["Private access to landmark buildings"],
-                hotels=["Beijing · 3 nights"],
-                bookingConditions=["Booking deposit: € 550"],
-                cancellation=["More than 90 days before departure: full refund"],
-                included=["13 nights in a double room with breakfast"],
-                notIncluded=["International flights"],
-                addons=["Single-room supplement · € 990"],
-            ))
-    finally:
-        db.close()
 
 
 def require_admin(x_user_roles: Optional[str] = Header(None)):
@@ -89,6 +54,48 @@ def create_trip(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Slug already exists")
     trip = crud.create_trip(db, trip_in)
     return crud.serialize_trip_summary(trip)
+
+
+@app.patch("/api/v1/trip/trips/{slug}")
+def update_trip(
+    slug: str,
+    trip_in: schemas.TripUpdateSchema,
+    db: Session = Depends(get_db),
+    _=Depends(require_admin),
+):
+    trip = crud.get_trip_by_slug(db, slug)
+    if not trip:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found")
+    trip = crud.update_trip(db, trip, trip_in)
+    return crud.serialize_trip_detail(trip)
+
+
+@app.delete("/api/v1/trip/trips/{slug}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_trip(
+    slug: str,
+    db: Session = Depends(get_db),
+    _=Depends(require_admin),
+):
+    trip = crud.get_trip_by_slug(db, slug)
+    if not trip:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found")
+    crud.delete_trip(db, trip)
+    return None
+
+
+@app.get("/api/v1/trip/bookings", response_model=List[schemas.BookingListItemSchema])
+def list_bookings(db: Session = Depends(get_db), _=Depends(require_admin)):
+    return [crud.serialize_booking(b) for b in crud.get_bookings(db)]
+
+
+@app.get("/api/v1/trip/inquiries", response_model=List[schemas.InquiryListItemSchema])
+def list_inquiries(db: Session = Depends(get_db), _=Depends(require_admin)):
+    return [crud.serialize_inquiry(i) for i in crud.get_inquiries(db)]
+
+
+@app.get("/api/v1/trip/newsletter", response_model=List[schemas.NewsletterListItemSchema])
+def list_newsletter_subscriptions(db: Session = Depends(get_db), _=Depends(require_admin)):
+    return [crud.serialize_newsletter_subscription(s) for s in crud.get_newsletter_subscriptions(db)]
 
 
 @app.post("/api/v1/trip/bookings", response_model=schemas.BookingResponseSchema, status_code=status.HTTP_201_CREATED)

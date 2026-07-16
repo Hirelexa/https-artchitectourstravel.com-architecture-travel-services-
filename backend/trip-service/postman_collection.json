@@ -1,0 +1,160 @@
+{
+  "info": {
+    "name": "Trip Service API",
+    "_postman_id": "b6e2a7b0-6f3a-4b1a-9e2e-trip-service-0001",
+    "description": "Endpoints for backend/trip-service. Run standalone with:\n\nuvicorn \"backend.trip-service.app.main:app\" --host 0.0.0.0 --port 8007\n\n(from the ATAT_backend1 repo root, with POSTGRES_* env vars set).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://localhost:8007/api/v1/trip" },
+    { "key": "slug", "value": "kyoto" }
+  ],
+  "item": [
+    {
+      "name": "Trips",
+      "item": [
+        {
+          "name": "List trips",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/trips?region=&status=&exclude=&limit=",
+              "host": ["{{base_url}}"],
+              "path": ["trips"],
+              "query": [
+                { "key": "region", "value": "", "description": "e.g. asia, europe" },
+                { "key": "status", "value": "", "description": "Open | Sold out | Completed" },
+                { "key": "exclude", "value": "", "description": "slug to exclude" },
+                { "key": "limit", "value": "", "description": "max results" }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Get trip by slug",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": { "raw": "{{base_url}}/trips/{{slug}}", "host": ["{{base_url}}"], "path": ["trips", "{{slug}}"] }
+          }
+        },
+        {
+          "name": "Create trip (admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-user-roles", "value": "admin" }
+            ],
+            "url": { "raw": "{{base_url}}/trips", "host": ["{{base_url}}"], "path": ["trips"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"slug\": \"{{slug}}\",\n  \"destination\": \"Kyoto\",\n  \"country\": \"Japan\",\n  \"region\": \"asia\",\n  \"image\": \"https://example.com/kyoto.jpg\",\n  \"month\": \"April\",\n  \"dates\": \"1 - 10 April 2027\",\n  \"price\": \"€ 3.000\",\n  \"status\": \"Open\",\n  \"duration\": \"10 days\",\n  \"map\": { \"x\": 90, \"y\": 30 },\n  \"intro\": \"A 10-day journey through Kyoto's temples and modern architecture.\",\n  \"participants\": \"15 min\",\n  \"highlightsTag\": \"Tadao Ando · Kengo Kuma\",\n  \"program\": [\n    { \"date\": \"Apr 1\", \"title\": \"Arrival in Kyoto\", \"body\": \"Arrival and welcome dinner.\" }\n  ],\n  \"highlights\": [\"Private access to landmark temples\"],\n  \"hotels\": [\"Kyoto · 10 nights\"],\n  \"bookingConditions\": [\"Booking deposit: € 500\"],\n  \"cancellation\": [\"More than 90 days before departure: full refund\"],\n  \"included\": [\"9 nights in a double room with breakfast\"],\n  \"notIncluded\": [\"International flights\"],\n  \"addons\": [\"Single-room supplement · € 500\"]\n}"
+            }
+          }
+        },
+        {
+          "name": "Update trip (admin, partial)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" },
+              { "key": "x-user-roles", "value": "admin" }
+            ],
+            "url": { "raw": "{{base_url}}/trips/{{slug}}", "host": ["{{base_url}}"], "path": ["trips", "{{slug}}"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Sold out\",\n  \"price\": \"€ 3.200\"\n}"
+            }
+          }
+        },
+        {
+          "name": "Delete trip (admin)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "x-user-roles", "value": "admin" }
+            ],
+            "url": { "raw": "{{base_url}}/trips/{{slug}}", "host": ["{{base_url}}"], "path": ["trips", "{{slug}}"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Bookings",
+      "item": [
+        {
+          "name": "Create booking",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/bookings", "host": ["{{base_url}}"], "path": ["bookings"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tripSlug\": \"{{slug}}\",\n  \"name\": \"Jane Doe\",\n  \"email\": \"jane@example.com\",\n  \"phone\": \"+1234567890\",\n  \"travelers\": 2,\n  \"paymentMethod\": \"card\",\n  \"paymentToken\": \"tok_12345\"\n}"
+            }
+          }
+        },
+        {
+          "name": "List bookings (admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-user-roles", "value": "admin" }],
+            "url": { "raw": "{{base_url}}/bookings", "host": ["{{base_url}}"], "path": ["bookings"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Inquiries",
+      "item": [
+        {
+          "name": "Create inquiry",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/inquiries", "host": ["{{base_url}}"], "path": ["inquiries"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"firstName\": \"John\",\n  \"lastName\": \"Smith\",\n  \"email\": \"john@example.com\",\n  \"phone\": \"+1234567890\",\n  \"destination\": \"Kyoto\",\n  \"groupSize\": 4,\n  \"inquiryType\": \"Tours\",\n  \"message\": \"Interested in the Kyoto trip.\",\n  \"language\": \"English\",\n  \"subscribeNewsletter\": true\n}"
+            }
+          }
+        },
+        {
+          "name": "List inquiries (admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-user-roles", "value": "admin" }],
+            "url": { "raw": "{{base_url}}/inquiries", "host": ["{{base_url}}"], "path": ["inquiries"] }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Newsletter",
+      "item": [
+        {
+          "name": "Subscribe",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": { "raw": "{{base_url}}/newsletter", "host": ["{{base_url}}"], "path": ["newsletter"] },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"sub@example.com\"\n}"
+            }
+          }
+        },
+        {
+          "name": "List subscribers (admin)",
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "x-user-roles", "value": "admin" }],
+            "url": { "raw": "{{base_url}}/newsletter", "host": ["{{base_url}}"], "path": ["newsletter"] }
+          }
+        }
+      ]
+    }
+  ]
+}
