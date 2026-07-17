@@ -12,6 +12,7 @@ from .crud import (
     CRMTaskCRUD, ActivityLogCRUD, TripCRUD, TourCRUD, BookingCRUD,
     PaymentCRUD, DiscountCRUD, InvoiceCRUD, GuideCRUD, SupplierCRUD,
     AIConversationCRUD, KnowledgeDocCRUD, RefundCRUD, PasswordResetCRUD,
+    DestinationCRUD,
 )
 from .utils.security import (
     hash_password, verify_password, create_access_token, create_refresh_token, decode_token,
@@ -135,6 +136,23 @@ class TripService:
         slug = base
         n = 2
         while db.query(models.Trip).filter(models.Trip.slug == slug).first():
+            slug = f"{base}-{n}"
+            n += 1
+        return slug
+
+
+class DestinationService:
+    @staticmethod
+    def create_destination(db: Session, data: dict) -> models.Destination:
+        if not data.get("slug"):
+            data = {**data, "slug": DestinationService._unique_slug(db, _slugify(data["name"]))}
+        return DestinationCRUD.create(db, data)
+
+    @staticmethod
+    def _unique_slug(db: Session, base: str) -> str:
+        slug = base
+        n = 2
+        while db.query(models.Destination).filter(models.Destination.slug == slug).first():
             slug = f"{base}-{n}"
             n += 1
         return slug

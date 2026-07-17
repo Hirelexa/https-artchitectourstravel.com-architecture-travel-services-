@@ -5,7 +5,7 @@ from typing import List, Optional
 from ...db_config import get_db
 from ... import schemas
 from ...crud import TourCRUD, DestinationCRUD
-from ...services import GuideService
+from ...services import GuideService, DestinationService
 from ...middleware.auth import get_current_user
 from ...models import User
 
@@ -40,7 +40,7 @@ def create_destination(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return DestinationCRUD.create(db, data.model_dump())
+    return DestinationService.create_destination(db, data.model_dump())
 
 
 @router.get("/destinations", response_model=List[schemas.DestinationResponse], tags=["Destinations"])

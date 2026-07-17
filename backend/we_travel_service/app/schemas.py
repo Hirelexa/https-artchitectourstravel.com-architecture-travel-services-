@@ -196,6 +196,7 @@ class DestinationCreate(BaseModel):
 
 class DestinationResponse(DestinationCreate):
     id: str
+    slug: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -1091,3 +1092,27 @@ class PublicTourDetail(PublicTourListItem):
 class PublicTourListResponse(BaseModel):
     data: List[PublicTourListItem]
     meta: PublicListMeta
+
+
+# ════════════════════════════════════════
+#  PUBLIC DESTINATIONS (architectural-canvas contract)
+# ════════════════════════════════════════
+class PublicDestinationOut(BaseModel):
+    slug: str
+    name: str
+    country: str
+    continent: str
+    image: str
+    description: str
+    sourceUrl: Optional[str] = None
+
+class PublicDestinationListResponse(BaseModel):
+    data: List[PublicDestinationOut]
+    meta: PublicListMeta
+
+class PublicRegionCount(BaseModel):
+    region: str
+    count: int
+
+class PublicRegionsResponse(BaseModel):
+    data: List[PublicRegionCount]

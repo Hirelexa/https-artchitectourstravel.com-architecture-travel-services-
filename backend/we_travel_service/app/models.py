@@ -170,6 +170,7 @@ class ActivityLog(Base):
 class Destination(Base):
     __tablename__ = "destinations"
     id          = Column(String, primary_key=True, default=generate_uuid)
+    slug        = Column(String(150), unique=True, nullable=True)
     name        = Column(String)
     country     = Column(String)
     region      = Column(String, nullable=True)
