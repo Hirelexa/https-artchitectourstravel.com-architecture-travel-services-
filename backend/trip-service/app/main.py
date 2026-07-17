@@ -2,11 +2,21 @@ from dotenv import load_dotenv
 load_dotenv()
 from typing import List, Optional
 from fastapi import FastAPI, Depends, HTTPException, Header, status
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from backend.database import init_db, get_db, SessionLocal
 from . import schemas, crud
 
 app = FastAPI(title="Trip Service", version="1.0.0")
+
+# Allows the frontend dev server (different origin/port) to call this API directly
+# when testing trip-service standalone, outside the gateway's own auth/CORS layer.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 @app.on_event("startup")
