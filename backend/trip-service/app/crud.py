@@ -56,7 +56,12 @@ def get_trip_by_slug(db: Session, slug: str) -> Optional[models.TripListing]:
     return _trip_query(db).filter(models.TripListing.slug == slug).first()
 
 
-def create_trip(db: Session, trip_in: schemas.TripCreateSchema, wetravel_uuid: Optional[str] = None) -> models.TripListing:
+def create_trip(
+    db: Session,
+    trip_in: schemas.TripCreateSchema,
+    wetravel_uuid: Optional[str] = None,
+    we_travel_trip_id: Optional[str] = None,
+) -> models.TripListing:
     db_trip = models.TripListing(
         slug=trip_in.slug,
         destination=trip_in.destination,
@@ -71,6 +76,7 @@ def create_trip(db: Session, trip_in: schemas.TripCreateSchema, wetravel_uuid: O
         map_x=trip_in.map.x if trip_in.map else None,
         map_y=trip_in.map.y if trip_in.map else None,
         wetravel_uuid=wetravel_uuid,
+        we_travel_trip_id=we_travel_trip_id,
     )
     db.add(db_trip)
     db.flush()
@@ -105,7 +111,7 @@ def create_trip(db: Session, trip_in: schemas.TripCreateSchema, wetravel_uuid: O
 
 
 def update_trip(db: Session, trip: models.TripListing, trip_in: schemas.TripUpdateSchema) -> models.TripListing:
-    plain_fields = ("destination", "country", "region", "month", "dates", "price", "status", "duration")
+    plain_fields = ("destination", "country", "region", "month", "dates", "price", "status", "duration", "we_travel_trip_id")
     for field in plain_fields:
         value = getattr(trip_in, field)
         if value is not None:
@@ -164,6 +170,7 @@ def serialize_trip_summary(trip: models.TripListing) -> dict:
         "duration": trip.duration,
         "map": {"x": trip.map_x, "y": trip.map_y} if trip.map_x is not None and trip.map_y is not None else None,
         "wetravel_uuid": trip.wetravel_uuid,
+        "we_travel_trip_id": trip.we_travel_trip_id,
     }
 
 

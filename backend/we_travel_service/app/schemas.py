@@ -202,6 +202,33 @@ class DestinationResponse(DestinationCreate):
         from_attributes = True
 
 
+class ResourceBase(BaseModel):
+    trip_id: Optional[str] = None
+    resource_type: Optional[str] = "accommodation"
+    name: str
+    quantity: Optional[int] = 1
+    capacity: Optional[int] = None
+    shareable: Optional[bool] = False
+
+class ResourceCreate(ResourceBase):
+    pass
+
+class ResourceUpdate(BaseModel):
+    trip_id: Optional[str] = None
+    resource_type: Optional[str] = None
+    name: Optional[str] = None
+    quantity: Optional[int] = None
+    capacity: Optional[int] = None
+    shareable: Optional[bool] = None
+
+class ResourceResponse(ResourceBase):
+    id: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
 class TripPackageBase(BaseModel):
     name: str
     price: float
@@ -1085,9 +1112,28 @@ class PublicTourListItem(BaseModel):
     meta: List[PublicTourMetaOut] = []
     relatedSlugs: List[str] = []
 
+class PublicTourProgramDay(BaseModel):
+    date: str
+    title: str
+    body: str
+
 class PublicTourDetail(PublicTourListItem):
     description: List[str] = []
     sourceUrl: Optional[str] = None
+    # Extra fields consumed by artchitectours-grid-journey's trip detail page —
+    # additive only, architectural-canvas ignores fields it doesn't read.
+    price: Optional[str] = None
+    duration: Optional[str] = None
+    dates: Optional[str] = None
+    status: Optional[str] = None
+    program: List[PublicTourProgramDay] = []
+    highlights: List[str] = []
+    hotels: List[str] = []
+    bookingConditions: List[str] = []
+    cancellation: List[str] = []
+    included: List[str] = []
+    notIncluded: List[str] = []
+    addons: List[str] = []
 
 class PublicTourListResponse(BaseModel):
     data: List[PublicTourListItem]

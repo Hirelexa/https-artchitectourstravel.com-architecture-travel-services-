@@ -273,6 +273,43 @@ class DestinationCRUD:
 
 
 # ════════════════════════════════════════
+#  RESOURCES (Inventory)
+# ════════════════════════════════════════
+class ResourceCRUD:
+    @staticmethod
+    def get_all(db: Session, trip_id: Optional[str] = None, skip: int = 0, limit: int = 200) -> List[models.Resource]:
+        query = db.query(models.Resource)
+        if trip_id:
+            query = query.filter(models.Resource.trip_id == trip_id)
+        return query.order_by(models.Resource.created_at.desc()).offset(skip).limit(limit).all()
+
+    @staticmethod
+    def get_by_id(db: Session, resource_id: str) -> Optional[models.Resource]:
+        return db.query(models.Resource).filter(models.Resource.id == resource_id).first()
+
+    @staticmethod
+    def create(db: Session, data: dict) -> models.Resource:
+        resource = models.Resource(**data)
+        db.add(resource)
+        db.commit()
+        db.refresh(resource)
+        return resource
+
+    @staticmethod
+    def update(db: Session, resource: models.Resource, data: dict) -> models.Resource:
+        for k, v in data.items():
+            setattr(resource, k, v)
+        db.commit()
+        db.refresh(resource)
+        return resource
+
+    @staticmethod
+    def delete(db: Session, resource: models.Resource):
+        db.delete(resource)
+        db.commit()
+
+
+# ════════════════════════════════════════
 #  TRIP
 # ════════════════════════════════════════
 class TripCRUD:
@@ -1330,11 +1367,141 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list) -> dict:
     }
 
 
+_PUBLIC_STATUS_MAP = {
+    models.TripStatus.UPCOMING: "Open",
+    models.TripStatus.ACTIVE: "Open",
+    models.TripStatus.PAST: "Completed",
+    models.TripStatus.ARCHIVED: "Completed",
+    models.TripStatus.CANCELLED: "Sold out",
+}
+
+
+def _split_lines(text) -> list:
+    if not text:
+        return []
+    return [line.strip() for line in text.splitlines() if line.strip()]
+
+
+def _metadata_string_list(items) -> list:
+    """trip_metadata list fields come from A-T-T's trip builder, which stores rich
+    objects (e.g. addons: {name, price, description, ...}) rather than plain strings —
+    normalize either shape into display strings."""
+    if not items:
+        return []
+    out = []
+    for item in items:
+        if isinstance(item, str):
+            if item.strip():
+                out.append(item.strip())
+        elif isinstance(item, dict):
+            # ItemList (highlights/hotels/included/notIncluded) uses {id, label};
+            # AddonRow/PackageForm use {name, price, description, ...}.
+            name = item.get("label") or item.get("name") or item.get("title")
+            price = item.get("price")
+            description = item.get("description")
+            parts = [p for p in [name, f"€ {price}" if price else None] if p]
+            label = " - ".join(parts) if parts else None
+            if label and description:
+                out.append(f"{label}: {description}")
+            elif label:
+                out.append(label)
+            elif description:
+                out.append(str(description))
+    return out
+
+
+def _wizard_package_prices(metadata: dict) -> List[float]:
+    """Step 3 of the trip wizard (packages) only ever writes to trip_metadata — it never
+    creates real TripPackage rows — so that's the actual source of truth for price today."""
+    prices = []
+    for pkg in metadata.get("packages") or []:
+        raw = (pkg or {}).get("fullPrice")
+        try:
+            if raw not in (None, ""):
+                prices.append(float(raw))
+        except (TypeError, ValueError):
+            continue
+    return prices
+
+
+def _trip_price(trip: models.Trip, metadata: dict) -> Optional[str]:
+    prices = [p.price for p in trip.packages if p.price is not None] or _wizard_package_prices(metadata)
+    return f"€ {min(prices):,.0f}" if prices else None
+
+
+def _trip_dates(trip: models.Trip) -> Optional[str]:
+    if trip.start_date and trip.end_date:
+        return f"{trip.start_date.strftime('%d %b %Y')} - {trip.end_date.strftime('%d %b %Y')}"
+    if trip.start_date:
+        return trip.start_date.strftime("%d %b %Y")
+    return None
+
+
+def _trip_program(trip: models.Trip) -> list:
+    return [
+        {"date": f"Day {it.day_number}", "title": it.title, "body": it.description or ""}
+        for it in sorted(trip.itineraries, key=lambda i: i.day_number)
+    ]
+
+
+def _trip_booking_conditions(trip: models.Trip, metadata: dict) -> list:
+    conditions = [
+        f"{p.name} ({p.type.value if hasattr(p.type, 'value') else p.type}): € {p.price:,.0f}"
+        for p in trip.packages
+        if p.price is not None
+    ]
+    if conditions:
+        return conditions
+    for pkg in metadata.get("packages") or []:
+        pkg = pkg or {}
+        name = pkg.get("name") or "Package"
+        raw_price = pkg.get("fullPrice")
+        try:
+            price = float(raw_price) if raw_price not in (None, "") else None
+        except (TypeError, ValueError):
+            price = None
+        if price is not None:
+            conditions.append(f"{name} ({pkg.get('currency', 'EUR')}): {price:,.0f}")
+        deposit = pkg.get("depositAmount")
+        installments = pkg.get("installmentCount")
+        if deposit and installments:
+            conditions.append(f"{name}: deposit {pkg.get('currency', 'EUR')} {deposit} over {installments} payment(s)")
+    return conditions
+
+
+def _trip_hotels(trip: models.Trip) -> list:
+    """Prefer real Resource rows (Inventory > Resource List, linked via trip_id) over the
+    old trip_metadata.hotels JSON fallback."""
+    lines = []
+    for r in trip.resources:
+        if r.resource_type != "accommodation":
+            continue
+        bits = [r.name]
+        if r.capacity:
+            bits.append(f"{r.capacity} pax/room")
+        if r.quantity and r.quantity > 1:
+            bits.append(f"{r.quantity} rooms")
+        lines.append(" - ".join(bits))
+    return lines
+
+
 def trip_to_public_detail(trip: models.Trip, related_slugs: list) -> dict:
     metadata = _parse_trip_metadata(trip)
     item = trip_to_public_list_item(trip, related_slugs)
     item["description"] = _trip_description(trip, metadata)
     item["sourceUrl"] = None
+    item["price"] = _trip_price(trip, metadata)
+    item["duration"] = f"{trip.duration_days} day" + ("s" if trip.duration_days != 1 else "") if trip.duration_days else None
+    item["dates"] = _trip_dates(trip)
+    item["status"] = _PUBLIC_STATUS_MAP.get(trip.status)
+    item["program"] = _trip_program(trip)
+    item["highlights"] = _metadata_string_list(metadata.get("highlights"))
+    item["hotels"] = _trip_hotels(trip) or _metadata_string_list(metadata.get("hotels"))
+    item["bookingConditions"] = _trip_booking_conditions(trip, metadata)
+    item["cancellation"] = _metadata_string_list(metadata.get("cancellation"))
+    item["included"] = _split_lines(trip.includes) or _metadata_string_list(metadata.get("includedItems"))
+    item["notIncluded"] = _split_lines(trip.excludes) or _metadata_string_list(metadata.get("notIncludedItems"))
+    item["addons"] = _metadata_string_list(metadata.get("addons"))
     return item
 
 
