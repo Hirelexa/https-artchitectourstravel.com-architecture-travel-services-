@@ -1,34 +1,44 @@
+import os
 import psycopg2
 from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
+from dotenv import load_dotenv
+
+load_dotenv()
+
+DB_HOST = os.getenv("WE_TRAVEL_DB_HOST", os.getenv("DB_HOST", "localhost"))
+DB_PORT = os.getenv("WE_TRAVEL_DB_PORT", os.getenv("DB_PORT", "5432"))
+DB_NAME = os.getenv("WE_TRAVEL_DB_NAME", os.getenv("DB_NAME", "postgres"))
+DB_USER = os.getenv("WE_TRAVEL_DB_USER", os.getenv("DB_USER", "postgres"))
+DB_PASSWORD = os.getenv("WE_TRAVEL_DB_PASSWORD", os.getenv("DB_PASSWORD"))
+
 
 def create_database():
     try:
-        # Connect to the default 'postgres' database
         conn = psycopg2.connect(
             dbname="postgres",
-            user="postgres",
-            password="akarsh123",
-            host="localhost",
-            port="5432"
+            user=DB_USER,
+            password=DB_PASSWORD,
+            host=DB_HOST,
+            port=DB_PORT,
         )
         conn.set_isolation_level(ISOLATION_LEVEL_AUTOCOMMIT)
         cursor = conn.cursor()
 
-        # Check if the database exists
-        cursor.execute("SELECT 1 FROM pg_catalog.pg_database WHERE datname = 'artchitectours';")
+        cursor.execute("SELECT 1 FROM pg_catalog.pg_database WHERE datname = %s;", (DB_NAME,))
         exists = cursor.fetchone()
-        
+
         if not exists:
-            print("Database 'artchitectours' does not exist. Creating...")
-            cursor.execute("CREATE DATABASE artchitectours;")
-            print("Database 'artchitectours' created successfully.")
+            print(f"Database '{DB_NAME}' does not exist. Creating...")
+            cursor.execute(f'CREATE DATABASE "{DB_NAME}";')
+            print(f"Database '{DB_NAME}' created successfully.")
         else:
-            print("Database 'artchitectours' already exists.")
-            
+            print(f"Database '{DB_NAME}' already exists.")
+
         cursor.close()
         conn.close()
     except Exception as e:
         print("Error checking/creating database:", e)
+
 
 if __name__ == "__main__":
     create_database()

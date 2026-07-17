@@ -6,7 +6,7 @@ from .db_config import engine, Base
 from .routers.v1 import (
     auth, crm, trips, tours, bookings, payments, guides,
     suppliers, portal, content, ai, analytics, uploads, users, network,
-    itinerary_docs, library_blocks,
+    itinerary_docs, library_blocks, public_tours,
 )
 from .config import settings
 from contextlib import asynccontextmanager
@@ -25,6 +25,9 @@ _origins = list({
     "http://localhost:5173",
     "http://localhost:3000",
     "http://127.0.0.1:5173",
+    # A-T-T (ops admin) dev server, run on a separate port from architectural-canvas
+    # since both default to 5173.
+    "http://localhost:5180",
 })
 
 app.add_middleware(
@@ -43,6 +46,7 @@ app.include_router(auth.router,      prefix="/api/v1/auth",       tags=["Auth"])
 app.include_router(crm.router,       prefix="/api/v1",            tags=["CRM"])
 app.include_router(trips.router,     prefix="/api/v1/trips",      tags=["Trips"])
 app.include_router(tours.router,     prefix="/api/v1/tours",      tags=["Tours"])
+app.include_router(public_tours.router, prefix="/api/v1/public/tours", tags=["Public Tours"])
 app.include_router(bookings.router,  prefix="/api/v1/bookings",   tags=["Bookings"])
 app.include_router(payments.router,  prefix="/api/v1/payments",   tags=["Payments"])
 app.include_router(guides.router,    prefix="/api/v1/guides",     tags=["Guides"])
