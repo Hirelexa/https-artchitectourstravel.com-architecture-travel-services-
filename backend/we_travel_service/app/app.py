@@ -6,7 +6,7 @@ from .db_config import engine, Base
 from .routers.v1 import (
     auth, crm, trips, tours, bookings, payments, guides,
     suppliers, portal, content, ai, analytics, uploads, users, network,
-    itinerary_docs, library_blocks, public_tours,
+    itinerary_docs, library_blocks, public_tours, public_destinations,
 )
 from .config import settings
 from contextlib import asynccontextmanager
@@ -47,6 +47,7 @@ app.include_router(crm.router,       prefix="/api/v1",            tags=["CRM"])
 app.include_router(trips.router,     prefix="/api/v1/trips",      tags=["Trips"])
 app.include_router(tours.router,     prefix="/api/v1/tours",      tags=["Tours"])
 app.include_router(public_tours.router, prefix="/api/v1/public/tours", tags=["Public Tours"])
+app.include_router(public_destinations.router, prefix="/api/v1/public/destinations", tags=["Public Destinations"])
 app.include_router(bookings.router,  prefix="/api/v1/bookings",   tags=["Bookings"])
 app.include_router(payments.router,  prefix="/api/v1/payments",   tags=["Payments"])
 app.include_router(guides.router,    prefix="/api/v1/guides",     tags=["Guides"])

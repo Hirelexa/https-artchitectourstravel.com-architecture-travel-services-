@@ -1395,3 +1395,76 @@ class PublicTourCRUD:
             .all()
         )
         return [t.slug for t in candidates if PublicTourCRUD._is_public(t)][:limit]
+
+
+# ════════════════════════════════════════
+#  PUBLIC DESTINATIONS (architectural-canvas contract)
+#
+#  Maps admin-created Destination rows (created via A-T-T's Inventory tab)
+#  onto the same shape tours_service's seeded destinations use, so
+#  architectural-canvas can merge both sources into one listing.
+# ════════════════════════════════════════
+def destination_to_public_out(dest: models.Destination) -> dict:
+    return {
+        "slug": dest.slug,
+        "name": dest.name,
+        "country": dest.country,
+        "continent": dest.region or "Other",
+        "image": dest.cover_image or _PLACEHOLDER_IMAGE,
+        "description": dest.description or "",
+        "sourceUrl": None,
+    }
+
+
+class PublicDestinationCRUD:
+    @staticmethod
+    def _base_query(db: Session):
+        return db.query(models.Destination).filter(models.Destination.slug.isnot(None))
+
+    @staticmethod
+    def list_public_destinations(
+        db: Session,
+        q: Optional[str] = None,
+        country: Optional[str] = None,
+        region: Optional[str] = None,
+        slugs: Optional[List[str]] = None,
+        exclude: Optional[str] = None,
+        limit: Optional[int] = None,
+        page: Optional[int] = None,
+    ):
+        query = PublicDestinationCRUD._base_query(db)
+        if q:
+            query = query.filter(models.Destination.name.ilike(f"%{q}%"))
+        if country:
+            query = query.filter(func.lower(models.Destination.country) == country.lower())
+        if region:
+            query = query.filter(func.lower(models.Destination.region) == region.lower())
+        if slugs:
+            query = query.filter(models.Destination.slug.in_(slugs))
+        if exclude:
+            query = query.filter(models.Destination.slug != exclude)
+        query = query.order_by(models.Destination.name)
+
+        total = query.count()
+        if page is not None:
+            page = max(page, 1)
+            limit = limit or 20
+            query = query.offset((page - 1) * limit).limit(limit)
+        elif limit is not None:
+            query = query.limit(limit)
+        return query.all(), total, page, limit
+
+    @staticmethod
+    def get_public_destination_by_slug(db: Session, slug: str) -> Optional[models.Destination]:
+        return db.query(models.Destination).filter(models.Destination.slug == slug).first()
+
+    @staticmethod
+    def list_public_regions(db: Session) -> list:
+        rows = (
+            db.query(models.Destination.region, func.count(models.Destination.id))
+            .filter(models.Destination.slug.isnot(None), models.Destination.region.isnot(None))
+            .group_by(models.Destination.region)
+            .order_by(models.Destination.region)
+            .all()
+        )
+        return [{"region": name, "count": count} for name, count in rows]
