@@ -2,11 +2,21 @@ from dotenv import load_dotenv
 load_dotenv()
 from typing import List, Optional
 from fastapi import FastAPI, Depends, HTTPException, Header, status
+from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from backend.database import init_db, get_db, SessionLocal
-from . import schemas, crud
+from . import schemas, crud, wetravel
 
 app = FastAPI(title="Trip Service", version="1.0.0")
+
+# Allows the frontend dev server (different origin/port) to call this API directly
+# when testing trip-service standalone, outside the gateway's own auth/CORS layer.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 @app.on_event("startup")
@@ -52,7 +62,16 @@ def create_trip(
     existing = crud.get_trip_by_slug(db, trip_in.slug)
     if existing:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Slug already exists")
-    trip = crud.create_trip(db, trip_in)
+    
+    # 1. Attempt to create draft trip on WeTravel
+    trip_data_for_wetravel = {
+        "title": trip_in.destination,
+        "start_date": trip_in.dates.split(" ")[0] if trip_in.dates else "2025-01-01"
+    }
+    wetravel_uuid = wetravel.create_draft_trip(trip_data_for_wetravel)
+
+    # 2. Create the local trip with the (optional) wetravel_uuid
+    trip = crud.create_trip(db, trip_in, wetravel_uuid=wetravel_uuid)
     return crud.serialize_trip_summary(trip)
 
 

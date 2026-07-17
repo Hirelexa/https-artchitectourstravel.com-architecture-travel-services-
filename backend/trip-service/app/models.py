@@ -28,6 +28,7 @@ class TripListing(Base):
     duration = Column(String, nullable=True)
     map_x = Column(Float, nullable=True)
     map_y = Column(Float, nullable=True)
+    wetravel_uuid = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     detail = relationship("TripDetail", back_populates="trip", uselist=False, cascade="all, delete-orphan")

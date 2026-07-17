@@ -56,7 +56,7 @@ def get_trip_by_slug(db: Session, slug: str) -> Optional[models.TripListing]:
     return _trip_query(db).filter(models.TripListing.slug == slug).first()
 
 
-def create_trip(db: Session, trip_in: schemas.TripCreateSchema) -> models.TripListing:
+def create_trip(db: Session, trip_in: schemas.TripCreateSchema, wetravel_uuid: Optional[str] = None) -> models.TripListing:
     db_trip = models.TripListing(
         slug=trip_in.slug,
         destination=trip_in.destination,
@@ -70,6 +70,7 @@ def create_trip(db: Session, trip_in: schemas.TripCreateSchema) -> models.TripLi
         duration=trip_in.duration,
         map_x=trip_in.map.x if trip_in.map else None,
         map_y=trip_in.map.y if trip_in.map else None,
+        wetravel_uuid=wetravel_uuid,
     )
     db.add(db_trip)
     db.flush()
@@ -162,6 +163,7 @@ def serialize_trip_summary(trip: models.TripListing) -> dict:
         "status": trip.status,
         "duration": trip.duration,
         "map": {"x": trip.map_x, "y": trip.map_y} if trip.map_x is not None and trip.map_y is not None else None,
+        "wetravel_uuid": trip.wetravel_uuid,
     }
 
 
