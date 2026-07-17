@@ -45,36 +45,6 @@ class RegionsResponse(BaseModel):
 
 
 # ---------------------------------------------------------------------------
-# Tours
-# ---------------------------------------------------------------------------
-
-
-class TourMetaOut(BaseModel):
-    label: str
-    value: str
-
-
-class TourListItem(BaseModel):
-    slug: str
-    title: str
-    city: str
-    heroImage: str
-    gallery: list[str]
-    meta: list[TourMetaOut]
-    relatedSlugs: list[str]
-
-
-class TourListResponse(BaseModel):
-    data: list[TourListItem]
-    meta: ListMeta
-
-
-class TourDetail(TourListItem):
-    description: list[str]
-    sourceUrl: str | None = None
-
-
-# ---------------------------------------------------------------------------
 # Tour packages
 # ---------------------------------------------------------------------------
 

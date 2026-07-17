@@ -1,9 +1,10 @@
 """
-Seed script sourced from the real frontend content — not fabricated data.
+Seed script sourced from the real site content — not fabricated data.
 
-Destinations and tours are parsed directly from src/data/destinations.ts and
-src/data/tours.ts at seed time (regex-based extraction of the TS source), so
-they can never drift out of sync with the actual site content.
+Destinations, tours and the country/continent map live in app/seed_data.py,
+a static fixture generated once from the frontend's former src/data/*.ts
+files. This service no longer reads the frontend repository at seed time —
+it is fully self-contained.
 
 Reviews, testimonials, blog posts, tour news, events-info, tour packages and
 about-page stats are hand-transcribed verbatim from the route components
@@ -15,155 +16,10 @@ Run with: python -m app.seed
 """
 
 import datetime
-import json
-import re
-from pathlib import Path
 
 from . import models
 from .db_config import Base, SessionLocal, engine
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
-# Detect sibling repository if running within ATAT_backend
-if not (REPO_ROOT / "src/data/destinations.ts").exists():
-    sibling_root = Path(__file__).resolve().parents[4] / "architectural-canvas"
-    if (sibling_root / "src/data/destinations.ts").exists():
-        REPO_ROOT = sibling_root
-
-
-
-def _unescape(raw: str) -> str:
-    return json.loads('"' + raw + '"')
-
-
-def _asset_path(import_specifier: str) -> str:
-    return import_specifier.replace("@/", "/src/")
-
-
-# ---------------------------------------------------------------------------
-# Parse src/data/destinations.ts
-# ---------------------------------------------------------------------------
-
-_DESTINATION_ENTRY_RE = re.compile(
-    r'slug: "(?P<slug>[^"]+)",\s*'
-    r'name: "(?P<name>[^"]+)",\s*'
-    r'country: "(?P<country>[^"]+)",\s*'
-    r'image: (?P<image>\w+),\s*'
-    r'description:\s*"(?P<description>(?:[^"\\]|\\.)*)",\s*'
-    r'sourceUrl: "(?P<sourceUrl>[^"]+)",'
-)
-
-
-def parse_destinations_ts() -> list[dict]:
-    dest_file = REPO_ROOT / "src/data/destinations.ts"
-    if not dest_file.exists():
-        return [
-            {
-                "slug": "barcelona",
-                "name": "Barcelona",
-                "country": "Spain",
-                "image_url": "/src/assets/destinations/barcelona.jpg",
-                "description": "A city on the coast of northeastern Spain.",
-                "source_url": "https://en.wikipedia.org/wiki/Barcelona",
-            },
-            {
-                "slug": "london",
-                "name": "London",
-                "country": "United Kingdom",
-                "image_url": "/src/assets/destinations/london.jpg",
-                "description": "The capital and largest city of England and the United Kingdom.",
-                "source_url": "https://en.wikipedia.org/wiki/London",
-            }
-        ]
-    src = dest_file.read_text(encoding="utf-8")
-    import_map = dict(re.findall(r'import (\w+) from "(@/assets/destinations/[^"]+\.jpg)";', src))
-
-    destinations = []
-    for m in _DESTINATION_ENTRY_RE.finditer(src):
-        destinations.append(
-            {
-                "slug": m.group("slug"),
-                "name": m.group("name"),
-                "country": m.group("country"),
-                "image_url": _asset_path(import_map[m.group("image")]),
-                "description": _unescape(m.group("description")),
-                "source_url": m.group("sourceUrl"),
-            }
-        )
-    return destinations
-
-
-def parse_continent_by_country() -> dict[str, str]:
-    dest_file = REPO_ROOT / "src/data/destinations.ts"
-    if not dest_file.exists():
-        return {"Spain": "Europe", "United Kingdom": "Europe"}
-    src = dest_file.read_text(encoding="utf-8")
-    block = re.search(r"CONTINENT_BY_COUNTRY[^{]*\{(.*?)\n\};", src, re.DOTALL).group(1)
-    pairs = re.findall(r'"?([A-Za-z &]+?)"?:\s*"([A-Za-z &]+)",', block)
-    return {k.strip(): v.strip() for k, v in pairs}
-
-
-# ---------------------------------------------------------------------------
-# Parse src/data/tours.ts
-# ---------------------------------------------------------------------------
-
-
-def parse_tours_ts() -> list[dict]:
-    tours_file = REPO_ROOT / "src/data/tours.ts"
-    if not tours_file.exists():
-        return [
-            {
-                "slug": "barcelona-gothic-gaudi",
-                "title": "Gothic & Gaudi Tour",
-                "city": "Barcelona",
-                "hero_image_url": "/src/assets/tours/barcelona-gothic-gaudi.jpg",
-                "gallery": ["/src/assets/tours/barcelona-gothic-gaudi.jpg"],
-                "meta": [("Duration", "4 Hours"), ("Type", "Walking Tour")],
-                "description": ["Explore the rich architectural history of Barcelona.", "Visit the famous Gothic Quarter and Gaudi's masterworks."],
-                "related_slugs": [],
-                "source_url": "https://example.com/tours/barcelona",
-            }
-        ]
-    src = tours_file.read_text(encoding="utf-8")
-    import_map = dict(re.findall(r'import (\w+) from "(@/assets/tours/[^"]+\.jpg)";', src))
-
-    tours_array = re.search(
-        r"export const TOURS: Tour\[\] = \[(.*)\];\s*\nexport const TOUR_BY_SLUG", src, re.DOTALL
-    ).group(1)
-
-    raw_blocks = re.split(r"\n  \{\n(?=\s*slug:)", tours_array)
-    blocks = [b.strip() for b in raw_blocks if b.strip().startswith("slug:")]
-
-    def field(pattern: str, text: str) -> str | None:
-        m = re.search(pattern, text)
-        return m.group(1) if m else None
-
-    tours = []
-    for b in blocks:
-        gallery_raw = field(r"gallery: \[([\s\S]*?)\],", b)
-        gallery_idents = [g.strip() for g in gallery_raw.split(",") if g.strip()]
-        meta_raw = field(r"meta: \[([\s\S]*?)\],\s*\n\s*description:", b)
-        meta_pairs = re.findall(r'\{ label: "([^"]+)", value: "([^"]+)" \}', meta_raw)
-        desc_raw = field(r"description: \[([\s\S]*?)\],\s*\n\s*relatedSlugs:", b)
-        desc_paragraphs = [_unescape(p) for p in re.findall(r'"((?:[^"\\]|\\.)*)"', desc_raw)]
-        related_raw = field(r"relatedSlugs: \[([^\]]*)\]", b)
-        related_slugs = re.findall(r'"([^"]+)"', related_raw)
-        gallery_urls = [_asset_path(import_map[g]) for g in gallery_idents]
-
-        tours.append(
-            {
-                "slug": field(r'slug: "([^"]+)"', b),
-                "title": field(r'title: "([^"]+)"', b),
-                "city": field(r'city: "([^"]+)"', b),
-                "hero_image_url": gallery_urls[0],
-                "gallery": gallery_urls,
-                "meta": meta_pairs,
-                "description": desc_paragraphs,
-                "related_slugs": related_slugs,
-                "source_url": field(r'sourceUrl: "([^"]+)"', b),
-            }
-        )
-    return tours
-
+from .seed_data import CONTINENT_BY_COUNTRY, DESTINATIONS
 
 # ---------------------------------------------------------------------------
 # Hand-transcribed content (verbatim from route components — no data file
@@ -415,11 +271,6 @@ def clear_all(db):
         models.Testimonial,
         models.Review,
         models.TourPackage,
-        models.TourRelation,
-        models.TourMeta,
-        models.TourImage,
-        models.TourDescriptionParagraph,
-        models.Tour,
         models.Destination,
         models.Country,
         models.Continent,
@@ -429,16 +280,15 @@ def clear_all(db):
 
 
 def seed_geography(db, destination_rows: list[dict]) -> dict[str, models.Country]:
-    continent_by_country = parse_continent_by_country()
     countries_used = sorted({d["country"] for d in destination_rows})
 
-    continent_names = sorted({continent_by_country[c] for c in countries_used})
+    continent_names = sorted({CONTINENT_BY_COUNTRY[c] for c in countries_used})
     continents = {name: models.Continent(name=name) for name in continent_names}
     db.add_all(continents.values())
     db.flush()
 
     countries = {
-        name: models.Country(name=name, continent=continents[continent_by_country[name]])
+        name: models.Country(name=name, continent=continents[CONTINENT_BY_COUNTRY[name]])
         for name in countries_used
     }
     db.add_all(countries.values())
@@ -461,45 +311,6 @@ def seed_destinations(db, destination_rows: list[dict], countries: dict[str, mod
     db.add_all(destinations.values())
     db.flush()
     return destinations
-
-
-def seed_tours(db, tour_rows: list[dict]):
-    tours = {}
-    for row in tour_rows:
-        tour = models.Tour(
-            slug=row["slug"],
-            title=row["title"],
-            city=row["city"],
-            hero_image_url=row["hero_image_url"],
-            source_url=row["source_url"],
-        )
-        tour.description_paragraphs = [
-            models.TourDescriptionParagraph(body=body, sort_order=i)
-            for i, body in enumerate(row["description"])
-        ]
-        tour.gallery = [
-            models.TourImage(image_url=url, sort_order=i) for i, url in enumerate(row["gallery"])
-        ]
-        tour.meta = [
-            models.TourMeta(label=label, value=value, sort_order=i)
-            for i, (label, value) in enumerate(row["meta"])
-        ]
-        tours[row["slug"]] = tour
-    db.add_all(tours.values())
-    db.flush()
-
-    for row in tour_rows:
-        for i, related_slug in enumerate(row["related_slugs"]):
-            if related_slug in tours:
-                db.add(
-                    models.TourRelation(
-                        tour_id=tours[row["slug"]].id,
-                        related_tour_id=tours[related_slug].id,
-                        sort_order=i,
-                    )
-                )
-    db.flush()
-    return tours
 
 
 def seed_tour_packages(db):
@@ -576,15 +387,13 @@ def seed_company_stats(db):
 def run():
     Base.metadata.create_all(bind=engine)
 
-    destination_rows = parse_destinations_ts()
-    tour_rows = parse_tours_ts()
+    destination_rows = DESTINATIONS
 
     db = SessionLocal()
     try:
         clear_all(db)
         countries = seed_geography(db, destination_rows)
         seed_destinations(db, destination_rows, countries)
-        seed_tours(db, tour_rows)
         seed_tour_packages(db)
         seed_reviews(db)
         seed_testimonials(db)
@@ -593,7 +402,7 @@ def run():
         seed_events_info(db)
         seed_company_stats(db)
         db.commit()
-        print(f"Seed complete. {len(destination_rows)} destinations, {len(tour_rows)} tours.")
+        print(f"Seed complete. {len(destination_rows)} destinations.")
     except Exception:
         db.rollback()
         raise

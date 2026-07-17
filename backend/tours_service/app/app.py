@@ -125,40 +125,6 @@ def get_destination(slug: str, db: Session = Depends(get_db)):
 
 
 # ---------------------------------------------------------------------------
-# Tours
-# ---------------------------------------------------------------------------
-
-
-@app.get("/api/tours", response_model=schemas.TourListResponse)
-def list_tours(
-    slugs: str | None = None,
-    city: str | None = None,
-    limit: int | None = None,
-    page: int | None = None,
-    db: Session = Depends(get_db),
-):
-    items, total, page, limit = crud.list_tours(
-        db, slugs=_split_csv(slugs), city=city, limit=limit, page=page
-    )
-    return {
-        "data": [crud.tour_to_list_item(item) for item in items],
-        "meta": {"total": total, "page": page, "limit": limit},
-    }
-
-
-@app.get(
-    "/api/tours/{slug}",
-    response_model=schemas.TourDetail,
-    responses={404: {"model": schemas.ErrorResponse}},
-)
-def get_tour(slug: str, db: Session = Depends(get_db)):
-    tour = crud.get_tour_by_slug(db, slug)
-    if tour is None:
-        return JSONResponse(status_code=404, content={"error": "Tour not found"})
-    return crud.tour_to_detail(tour)
-
-
-# ---------------------------------------------------------------------------
 # Tour packages
 # ---------------------------------------------------------------------------
 
