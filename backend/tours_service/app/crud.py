@@ -3,7 +3,7 @@ import io
 import cloudinary
 import cloudinary.uploader
 from sqlalchemy import func
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session
 
 from . import models, schemas
 from .config import settings
@@ -94,60 +94,6 @@ def list_regions_with_counts(db: Session) -> list[dict]:
         .all()
     )
     return [{"region": name, "count": count} for name, count in rows]
-
-
-# ---------------------------------------------------------------------------
-# Tours
-# ---------------------------------------------------------------------------
-
-
-def _tour_query(db: Session):
-    return db.query(models.Tour).options(
-        selectinload(models.Tour.description_paragraphs),
-        selectinload(models.Tour.gallery),
-        selectinload(models.Tour.meta),
-        selectinload(models.Tour.related_from).selectinload(models.TourRelation.related_tour),
-    )
-
-
-def list_tours(
-    db: Session,
-    slugs: list[str] | None = None,
-    city: str | None = None,
-    limit: int | None = None,
-    page: int | None = None,
-):
-    query = _tour_query(db)
-    if slugs:
-        query = query.filter(models.Tour.slug.in_(slugs))
-    if city:
-        query = query.filter(func.lower(models.Tour.city) == city.lower())
-    query = query.order_by(models.Tour.title)
-    return _paginate(query, limit, page)
-
-
-def get_tour_by_slug(db: Session, slug: str) -> models.Tour | None:
-    return _tour_query(db).filter(models.Tour.slug == slug).first()
-
-
-def tour_to_list_item(tour: models.Tour) -> dict:
-    return {
-        "slug": tour.slug,
-        "title": tour.title,
-        "city": tour.city,
-        "heroImage": tour.hero_image_url,
-        "gallery": [image.image_url for image in tour.gallery],
-        "meta": [{"label": m.label, "value": m.value} for m in tour.meta],
-        "relatedSlugs": [rel.related_tour.slug for rel in tour.related_from],
-    }
-
-
-def tour_to_detail(tour: models.Tour) -> dict:
-    return {
-        **tour_to_list_item(tour),
-        "description": [paragraph.body for paragraph in tour.description_paragraphs],
-        "sourceUrl": tour.source_url,
-    }
 
 
 # ---------------------------------------------------------------------------

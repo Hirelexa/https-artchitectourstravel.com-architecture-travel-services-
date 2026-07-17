@@ -1,3 +1,5 @@
+import json
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from . import models, schemas
@@ -1250,3 +1252,146 @@ class ConnectionRequestCRUD:
         db.commit()
         db.refresh(conn)
         return conn
+
+
+# ════════════════════════════════════════
+#  PUBLIC TOURS (architectural-canvas contract)
+#
+#  Maps published Trip rows onto the public tour shape. A Trip is
+#  publicly visible once it's out of "draft" status and its
+#  trip_metadata.visibility isn't explicitly "private".
+# ════════════════════════════════════════
+# architectural-canvas's TourListItem.heroImage is a required (non-nullable) string,
+# and the wizard's "Publish Now" has no required-field gate, so a trip can be published
+# with zero photos. Fall back to a neutral placeholder rather than sending null/"" and
+# breaking the <img src> on the public site.
+_PLACEHOLDER_IMAGE = (
+    "data:image/svg+xml,"
+    "%3Csvg xmlns='http://www.w3.org/2000/svg' width='800' height='600'%3E"
+    "%3Crect width='800' height='600' fill='%23444444'/%3E%3C/svg%3E"
+)
+
+
+def _parse_trip_metadata(trip: models.Trip) -> dict:
+    if not trip.trip_metadata:
+        return {}
+    try:
+        return json.loads(trip.trip_metadata)
+    except (ValueError, TypeError):
+        return {}
+
+
+def _is_public_trip(trip: models.Trip, metadata: dict) -> bool:
+    if trip.status == models.TripStatus.DRAFT:
+        return False
+    return metadata.get("visibility", "public") != "private"
+
+
+def _trip_meta_rows(trip: models.Trip) -> list:
+    rows = []
+    if trip.duration_days:
+        rows.append({
+            "label": "Duration",
+            "value": f"{trip.duration_days} Day" + ("s" if trip.duration_days != 1 else ""),
+        })
+    if trip.min_pax or trip.max_pax:
+        value = f"{trip.min_pax}–{trip.max_pax}" if trip.min_pax and trip.max_pax else str(trip.min_pax or trip.max_pax)
+        rows.append({"label": "Group size", "value": value})
+    if trip.category:
+        rows.append({"label": "Category", "value": trip.category})
+    return rows
+
+
+def _trip_description(trip: models.Trip, metadata: dict) -> list:
+    paragraphs = []
+    about = metadata.get("about") or trip.description
+    if about:
+        paragraphs.append(about)
+    for para in metadata.get("customParagraphs") or []:
+        content = (para or {}).get("content")
+        if content:
+            paragraphs.append(content)
+    return paragraphs
+
+
+def trip_to_public_list_item(trip: models.Trip, related_slugs: list) -> dict:
+    metadata = _parse_trip_metadata(trip)
+    gallery = [url for url in (metadata.get("gallery") or []) if url] or (
+        [trip.cover_image] if trip.cover_image else []
+    )
+    return {
+        "slug": trip.slug,
+        "title": trip.title,
+        "city": trip.destination,
+        "heroImage": trip.cover_image or (gallery[0] if gallery else _PLACEHOLDER_IMAGE),
+        "gallery": gallery,
+        "meta": _trip_meta_rows(trip),
+        "relatedSlugs": related_slugs,
+    }
+
+
+def trip_to_public_detail(trip: models.Trip, related_slugs: list) -> dict:
+    metadata = _parse_trip_metadata(trip)
+    item = trip_to_public_list_item(trip, related_slugs)
+    item["description"] = _trip_description(trip, metadata)
+    item["sourceUrl"] = None
+    return item
+
+
+class PublicTourCRUD:
+    @staticmethod
+    def _base_query(db: Session):
+        return db.query(models.Trip).filter(
+            models.Trip.status != models.TripStatus.DRAFT,
+            models.Trip.slug.isnot(None),
+        )
+
+    @staticmethod
+    def _is_public(trip: models.Trip) -> bool:
+        return _is_public_trip(trip, _parse_trip_metadata(trip))
+
+    @staticmethod
+    def list_public_trips(
+        db: Session,
+        slugs: Optional[List[str]] = None,
+        city: Optional[str] = None,
+        limit: Optional[int] = None,
+        page: Optional[int] = None,
+    ):
+        query = PublicTourCRUD._base_query(db)
+        if slugs:
+            query = query.filter(models.Trip.slug.in_(slugs))
+        if city:
+            query = query.filter(func.lower(models.Trip.destination) == city.lower())
+        query = query.order_by(models.Trip.created_at.desc())
+
+        trips = [t for t in query.all() if PublicTourCRUD._is_public(t)]
+        total = len(trips)
+        if page is not None:
+            page = max(page, 1)
+            limit = limit or 20
+            trips = trips[(page - 1) * limit: (page - 1) * limit + limit]
+        elif limit is not None:
+            trips = trips[:limit]
+        return trips, total, page, limit
+
+    @staticmethod
+    def get_public_trip_by_slug(db: Session, slug: str) -> Optional[models.Trip]:
+        trip = db.query(models.Trip).filter(models.Trip.slug == slug).first()
+        if trip is None or not PublicTourCRUD._is_public(trip):
+            return None
+        return trip
+
+    @staticmethod
+    def related_slugs(db: Session, trip: models.Trip, limit: int = 4) -> list:
+        if not trip.destination:
+            return []
+        candidates = (
+            PublicTourCRUD._base_query(db)
+            .filter(func.lower(models.Trip.destination) == trip.destination.lower())
+            .filter(models.Trip.id != trip.id)
+            .order_by(models.Trip.created_at.desc())
+            .limit(limit * 2)
+            .all()
+        )
+        return [t.slug for t in candidates if PublicTourCRUD._is_public(t)][:limit]

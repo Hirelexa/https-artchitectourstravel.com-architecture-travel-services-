@@ -2,6 +2,7 @@ from datetime import datetime, timedelta
 from typing import Optional, List
 from sqlalchemy.orm import Session
 from fastapi import HTTPException, status
+import re
 import secrets
 import os
 
@@ -117,10 +118,26 @@ class CRMService:
 # ════════════════════════════════════════
 #  TRIP SERVICE
 # ════════════════════════════════════════
+def _slugify(text: str) -> str:
+    slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    return slug or "trip"
+
+
 class TripService:
     @staticmethod
     def create_trip(db: Session, data: schemas.TripCreate) -> models.Trip:
+        if not data.slug:
+            data = data.model_copy(update={"slug": TripService._unique_slug(db, _slugify(data.title))})
         return TripCRUD.create(db, data)
+
+    @staticmethod
+    def _unique_slug(db: Session, base: str) -> str:
+        slug = base
+        n = 2
+        while db.query(models.Trip).filter(models.Trip.slug == slug).first():
+            slug = f"{base}-{n}"
+            n += 1
+        return slug
 
     @staticmethod
     def publish_trip(db: Session, trip_id: str) -> models.Trip:

@@ -31,6 +31,23 @@ def list_tours(
     return TourCRUD.get_all(db, skip=skip, limit=limit, status=status)
 
 
+# ─── Destinations ────────────────────────────────────────
+# Registered before "/{tour_id}" so "/destinations" isn't shadowed by it.
+@router.post("/destinations", response_model=schemas.DestinationResponse, status_code=201,
+             tags=["Destinations"])
+def create_destination(
+    data: schemas.DestinationCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return DestinationCRUD.create(db, data.model_dump())
+
+
+@router.get("/destinations", response_model=List[schemas.DestinationResponse], tags=["Destinations"])
+def list_destinations(skip: int = 0, limit: int = 100, db: Session = Depends(get_db)):
+    return DestinationCRUD.get_all(db, skip=skip, limit=limit)
+
+
 @router.get("/{tour_id}", response_model=schemas.TourResponse)
 def get_tour(tour_id: str, db: Session = Depends(get_db)):
     tour = TourCRUD.get_by_id(db, tour_id)
@@ -72,19 +89,3 @@ def assign_guide(
     current_user: User = Depends(get_current_user),
 ):
     return GuideService.assign_guide(db, tour_id=tour_id, guide_id=data.guide_id)
-
-
-# ─── Destinations ────────────────────────────────────────
-@router.post("/destinations", response_model=schemas.DestinationResponse, status_code=201,
-             tags=["Destinations"])
-def create_destination(
-    data: schemas.DestinationCreate,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
-):
-    return DestinationCRUD.create(db, data.model_dump())
-
-
-@router.get("/destinations", response_model=List[schemas.DestinationResponse], tags=["Destinations"])
-def list_destinations(skip: int = 0, limit: int = 100, db: Session = Depends(get_db)):
-    return DestinationCRUD.get_all(db, skip=skip, limit=limit)

@@ -1061,3 +1061,33 @@ class ConnectionRequestResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+# ════════════════════════════════════════
+#  PUBLIC TOURS (architectural-canvas contract)
+# ════════════════════════════════════════
+class PublicTourMetaOut(BaseModel):
+    label: str
+    value: str
+
+class PublicListMeta(BaseModel):
+    total: int
+    page: Optional[int] = None
+    limit: Optional[int] = None
+
+class PublicTourListItem(BaseModel):
+    slug: str
+    title: str
+    city: str
+    heroImage: str
+    gallery: List[str] = []
+    meta: List[PublicTourMetaOut] = []
+    relatedSlugs: List[str] = []
+
+class PublicTourDetail(PublicTourListItem):
+    description: List[str] = []
+    sourceUrl: Optional[str] = None
+
+class PublicTourListResponse(BaseModel):
+    data: List[PublicTourListItem]
+    meta: PublicListMeta
