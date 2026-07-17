@@ -60,6 +60,7 @@ class TripSummaryResponseSchema(BaseModel):
     status: str
     duration: Optional[str] = None
     map: Optional[TripMapSchema] = None
+    wetravel_uuid: Optional[str] = None
 
 
 class TripListMetaSchema(BaseModel):
@@ -100,6 +101,7 @@ class TripUpdateSchema(BaseModel):
     status: Optional[str] = None
     duration: Optional[str] = None
     map: Optional[TripMapSchema] = None
+    wetravel_uuid: Optional[str] = None
 
     intro: Optional[str] = None
     participants: Optional[str] = None
