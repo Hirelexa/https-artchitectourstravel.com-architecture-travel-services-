@@ -8,7 +8,33 @@ from ...crud import UserCRUD
 from ...middleware.auth import require_admin
 from ...models import User
 
+from ...utils.security import hash_password
+
 router = APIRouter()
+
+
+@router.post("", response_model=schemas.UserResponse, status_code=201)
+def create_user(
+    data: schemas.UserCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    existing_user = UserCRUD.get_by_email(db, data.email)
+    if existing_user:
+        raise HTTPException(status_code=400, detail="Email already registered")
+    
+    hashed = hash_password(data.password)
+    user = User(
+        email=data.email,
+        hashed_password=hashed,
+        role=data.role,
+        full_name=data.full_name,
+        is_active=data.is_active
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user
 
 
 @router.get("", response_model=List[schemas.UserResponse])

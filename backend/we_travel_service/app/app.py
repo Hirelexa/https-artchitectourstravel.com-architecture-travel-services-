@@ -4,9 +4,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from .db_config import engine, Base
 from .routers.v1 import (
-    auth, crm, trips, tours, bookings, payments, guides,
-    suppliers, portal, content, ai, analytics, uploads, users, network,
-    itinerary_docs, library_blocks, public_tours, public_destinations, public_bookings, resources,
+    auth, crm, trips, tours, bookings, payments,
+    portal, content, ai, analytics, uploads, users, network,
+    itinerary_docs, library_blocks, public_tours, public_destinations, public_bookings,
 )
 from .config import settings
 from contextlib import asynccontextmanager
@@ -63,8 +63,6 @@ app.include_router(public_destinations.router, prefix="/api/v1/public/destinatio
 app.include_router(public_bookings.router, prefix="/api/v1/public/bookings", tags=["Public Bookings"])
 app.include_router(bookings.router,  prefix="/api/v1/bookings",   tags=["Bookings"])
 app.include_router(payments.router,  prefix="/api/v1/payments",   tags=["Payments"])
-app.include_router(guides.router,    prefix="/api/v1/guides",     tags=["Guides"])
-app.include_router(suppliers.router, prefix="/api/v1/suppliers",  tags=["Suppliers"])
 app.include_router(portal.router,    prefix="/api/v1/portal",     tags=["Portal"])
 app.include_router(content.router,   prefix="/api/v1/cms",        tags=["CMS"])
 app.include_router(ai.router,        prefix="/api/v1/ai",         tags=["AI"])
@@ -74,7 +72,6 @@ app.include_router(users.router,          prefix="/api/v1/users",           tags
 app.include_router(network.router,         prefix="/api/v1/network",         tags=["Network"])
 app.include_router(itinerary_docs.router,  prefix="/api/v1/itinerary-docs",  tags=["Itinerary Docs"])
 app.include_router(library_blocks.router,  prefix="/api/v1/library-blocks",  tags=["Library Blocks"])
-app.include_router(resources.router,       prefix="/api/v1/resources",       tags=["Resources"])
 
 
 @app.get("/")
