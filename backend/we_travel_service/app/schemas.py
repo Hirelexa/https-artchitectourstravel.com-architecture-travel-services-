@@ -1096,6 +1096,12 @@ class PublicListMeta(BaseModel):
     page: Optional[int] = None
     limit: Optional[int] = None
 
+class PublicTourDeparture(BaseModel):
+    tourId: str
+    date: str  # ISO date, e.g. "2026-11-05"
+    returnDate: Optional[str] = None
+    availableSlots: int
+
 class PublicTourListItem(BaseModel):
     slug: str
     title: str
@@ -1104,6 +1110,9 @@ class PublicTourListItem(BaseModel):
     gallery: List[str] = []
     meta: List[PublicTourMetaOut] = []
     relatedSlugs: List[str] = []
+    # Real bookable departures (we_travel_service.Tour rows) — powers the trip card's
+    # calendar button on /trips as well as the detail page's date picker.
+    departures: List[PublicTourDeparture] = []
 
 class PublicTourProgramDay(BaseModel):
     date: str

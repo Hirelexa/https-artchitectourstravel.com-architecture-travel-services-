@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from typing import List, Optional
@@ -1409,6 +1410,7 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list) -> dict:
         "gallery": gallery,
         "meta": _trip_meta_rows(trip),
         "relatedSlugs": related_slugs,
+        "departures": _trip_departures(trip),
     }
 
 
@@ -1528,6 +1530,37 @@ def _trip_hotels(trip: models.Trip) -> list:
             bits.append(f"{r.quantity} rooms")
         lines.append(" - ".join(bits))
     return lines
+
+
+_BOOKABLE_TOUR_STATUSES = {"scheduled", "confirmed"}
+
+
+def _trip_departures(trip: models.Trip) -> list:
+    """Real Tour rows (Inventory > Tours) with open capacity — this is what the public
+    site's date picker offers, and what a booking actually gets attached to."""
+    now = datetime.now(timezone.utc)
+    departures = []
+    for t in trip.tours:
+        if t.status not in _BOOKABLE_TOUR_STATUSES:
+            continue
+        if not t.departure_date:
+            continue
+        departure_date = t.departure_date
+        if departure_date.tzinfo is None:
+            departure_date = departure_date.replace(tzinfo=timezone.utc)
+        if departure_date < now:
+            continue
+        remaining = (t.available_slots or 0) - (t.booked_slots or 0)
+        if remaining <= 0:
+            continue
+        departures.append({
+            "tourId": t.id,
+            "date": departure_date.date().isoformat(),
+            "returnDate": t.return_date.date().isoformat() if t.return_date else None,
+            "availableSlots": remaining,
+        })
+    departures.sort(key=lambda d: d["date"])
+    return departures
 
 
 def trip_to_public_detail(trip: models.Trip, related_slugs: list) -> dict:
