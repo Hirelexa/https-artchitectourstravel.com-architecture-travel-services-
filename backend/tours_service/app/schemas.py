@@ -50,9 +50,22 @@ class RegionsResponse(BaseModel):
 
 
 class TourPackageOut(BaseModel):
+    id: int | None = None
     duration: str
     title: str
     body: str
+
+
+class TourPackageCreate(BaseModel):
+    duration: str
+    title: str
+    body: str
+
+
+class TourPackageUpdate(BaseModel):
+    duration: str | None = None
+    title: str | None = None
+    body: str | None = None
 
 
 class TourPackagesResponse(BaseModel):
@@ -87,6 +100,18 @@ class TestimonialOut(BaseModel):
     tag: TestimonialTag
     quote: str
     authorName: str
+
+
+class TestimonialCreate(BaseModel):
+    tag: TestimonialTag
+    quote: str
+    authorName: str
+
+
+class TestimonialUpdate(BaseModel):
+    tag: TestimonialTag | None = None
+    quote: str | None = None
+    authorName: str | None = None
 
 
 class TestimonialsResponse(BaseModel):
@@ -140,15 +165,101 @@ class EventCategoryOut(BaseModel):
     body: str
 
 
+# Event Category CRUD
+class EventCategoryBase(BaseModel):
+    title: str
+    body: str
+    sort_order: int = 0
+
+
+class EventCategoryCreate(EventCategoryBase):
+    pass
+
+
+class EventCategoryUpdate(BaseModel):
+    title: str | None = None
+    body: str | None = None
+    sort_order: int | None = None
+
+
+class EventCategoryDetailOut(EventCategoryBase):
+    id: int
+
+    class Config:
+        from_attributes = True
+
+
+class EventCategoryListResponse(BaseModel):
+    data: list[EventCategoryDetailOut]
+
+
 class EventOfferOut(BaseModel):
     title: str
     body: str
+
+
+# Event Offer CRUD
+class EventOfferBase(BaseModel):
+    title: str
+    body: str
+    sort_order: int = 0
+
+
+class EventOfferCreate(EventOfferBase):
+    pass
+
+
+class EventOfferUpdate(BaseModel):
+    title: str | None = None
+    body: str | None = None
+    sort_order: int | None = None
+
+
+class EventOfferDetailOut(EventOfferBase):
+    id: int
+
+    class Config:
+        from_attributes = True
+
+
+class EventOfferListResponse(BaseModel):
+    data: list[EventOfferDetailOut]
 
 
 class EventProcessStepOut(BaseModel):
     step: str
     title: str
     body: str
+
+
+# Event Process Step CRUD
+class EventProcessStepBase(BaseModel):
+    step_number: str
+    title: str
+    body: str
+    sort_order: int = 0
+
+
+class EventProcessStepCreate(EventProcessStepBase):
+    pass
+
+
+class EventProcessStepUpdate(BaseModel):
+    step_number: str | None = None
+    title: str | None = None
+    body: str | None = None
+    sort_order: int | None = None
+
+
+class EventProcessStepDetailOut(EventProcessStepBase):
+    id: int
+
+    class Config:
+        from_attributes = True
+
+
+class EventProcessStepListResponse(BaseModel):
+    data: list[EventProcessStepDetailOut]
 
 
 class EventsInfoResponse(BaseModel):
@@ -163,6 +274,14 @@ class EventsInfoResponse(BaseModel):
 
 
 class StatsResponse(BaseModel):
+    collaborators: int
+    cities: int
+    countries: int
+    personsPerYear: int
+    clients: int
+
+
+class StatsUpdate(BaseModel):
     collaborators: int
     cities: int
     countries: int
@@ -193,6 +312,27 @@ class InquiryResponse(BaseModel):
     id: str
     status: InquiryStatus
     createdAt: datetime.datetime
+
+
+class InquiryDetailOut(BaseModel):
+    id: str
+    formType: str
+    status: InquiryStatus
+    name: str
+    email: EmailStr
+    city: str | None = None
+    date: datetime.date | None = None
+    packageType: str | None = None
+    groupSize: str | None = None
+    duration: str | None = None
+    interests: str | None = None
+    message: str
+    source: str | None = None
+    createdAt: datetime.datetime
+
+
+class InquiriesResponse(BaseModel):
+    data: list[InquiryDetailOut]
 
 
 # ---------------------------------------------------------------------------

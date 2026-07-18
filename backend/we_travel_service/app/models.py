@@ -176,6 +176,7 @@ class Destination(Base):
     region      = Column(String, nullable=True)
     description = Column(Text, nullable=True)
     cover_image = Column(String, nullable=True)
+    is_featured = Column(Boolean, default=False)
 
     trips = relationship("Trip", back_populates="destination_rel")
 

@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     cloudinary_api_key: str
     cloudinary_api_secret: str
 
-    cors_origins: str = "http://localhost:3000,http://localhost:5173"
+    cors_origins: str = "http://localhost:3000,http://localhost:5173,http://localhost:5174,http://localhost:5175"
 
     inquiry_rate_limit_max: int = 5
     inquiry_rate_limit_window_seconds: int = 60

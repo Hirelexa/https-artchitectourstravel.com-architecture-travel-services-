@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from typing import List, Optional
 
@@ -46,6 +47,38 @@ def create_destination(
 @router.get("/destinations", response_model=List[schemas.DestinationResponse], tags=["Destinations"])
 def list_destinations(skip: int = 0, limit: int = 100, db: Session = Depends(get_db)):
     return DestinationCRUD.get_all(db, skip=skip, limit=limit)
+
+
+@router.put("/destinations/{destination_id}", response_model=schemas.DestinationResponse, tags=["Destinations"])
+def update_destination(
+    destination_id: str,
+    data: schemas.DestinationUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    dest = DestinationCRUD.get_by_id(db, destination_id)
+    if not dest:
+        raise HTTPException(status_code=404, detail="Destination not found")
+    return DestinationCRUD.update(db, dest, data.model_dump(exclude_none=True))
+
+
+@router.delete("/destinations/{destination_id}", status_code=204, tags=["Destinations"])
+def delete_destination(
+    destination_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    dest = DestinationCRUD.get_by_id(db, destination_id)
+    if not dest:
+        raise HTTPException(status_code=404, detail="Destination not found")
+    try:
+        DestinationCRUD.delete(db, dest)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot delete: this destination is linked to one or more trips.",
+        )
 
 
 @router.get("/{tour_id}", response_model=schemas.TourResponse)
