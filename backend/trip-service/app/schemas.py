@@ -61,6 +61,7 @@ class TripSummaryResponseSchema(BaseModel):
     duration: Optional[str] = None
     map: Optional[TripMapSchema] = None
     wetravel_uuid: Optional[str] = None
+    we_travel_trip_id: Optional[str] = None
 
 
 class TripListMetaSchema(BaseModel):

@@ -6,7 +6,7 @@ from .db_config import engine, Base
 from .routers.v1 import (
     auth, crm, trips, tours, bookings, payments, guides,
     suppliers, portal, content, ai, analytics, uploads, users, network,
-    itinerary_docs, library_blocks, public_tours, public_destinations,
+    itinerary_docs, library_blocks, public_tours, public_destinations, public_bookings, resources,
 )
 from .config import settings
 from contextlib import asynccontextmanager
@@ -32,6 +32,14 @@ _origins = list({
     # A-T-T (ops admin)
     "http://localhost:5175",
     "http://127.0.0.1:5175",
+    # A-T-T (ops admin) dev server, run on a separate port from architectural-canvas
+    # since both default to 5173.
+    "http://localhost:5180",
+    # artchitectours-grid-journey (public marketing site) dev server — Vite falls back to
+    # 8081+ when 8080 is already taken by another local instance.
+    "http://localhost:8080",
+    "http://localhost:8081",
+    "http://localhost:8082",
 })
 
 app.add_middleware(
@@ -52,6 +60,7 @@ app.include_router(trips.router,     prefix="/api/v1/trips",      tags=["Trips"]
 app.include_router(tours.router,     prefix="/api/v1/tours",      tags=["Tours"])
 app.include_router(public_tours.router, prefix="/api/v1/public/tours", tags=["Public Tours"])
 app.include_router(public_destinations.router, prefix="/api/v1/public/destinations", tags=["Public Destinations"])
+app.include_router(public_bookings.router, prefix="/api/v1/public/bookings", tags=["Public Bookings"])
 app.include_router(bookings.router,  prefix="/api/v1/bookings",   tags=["Bookings"])
 app.include_router(payments.router,  prefix="/api/v1/payments",   tags=["Payments"])
 app.include_router(guides.router,    prefix="/api/v1/guides",     tags=["Guides"])
@@ -65,6 +74,7 @@ app.include_router(users.router,          prefix="/api/v1/users",           tags
 app.include_router(network.router,         prefix="/api/v1/network",         tags=["Network"])
 app.include_router(itinerary_docs.router,  prefix="/api/v1/itinerary-docs",  tags=["Itinerary Docs"])
 app.include_router(library_blocks.router,  prefix="/api/v1/library-blocks",  tags=["Library Blocks"])
+app.include_router(resources.router,       prefix="/api/v1/resources",       tags=["Resources"])
 
 
 @app.get("/")

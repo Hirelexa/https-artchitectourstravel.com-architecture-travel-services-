@@ -208,6 +208,21 @@ class Trip(Base):
     tasks           = relationship("ParticipantTask", back_populates="trip", cascade="all, delete")
     tours           = relationship("Tour", back_populates="trip")
     itineraries     = relationship("Itinerary", back_populates="trip", cascade="all, delete")
+    resources       = relationship("Resource", back_populates="trip")
+
+
+class Resource(Base):
+    __tablename__ = "resources"
+    id            = Column(String, primary_key=True, default=generate_uuid)
+    trip_id       = Column(String, ForeignKey("trips.id"), nullable=True)
+    resource_type = Column(String, default="accommodation")
+    name          = Column(String)
+    quantity      = Column(Integer, default=1)
+    capacity      = Column(Integer, nullable=True)
+    shareable     = Column(Boolean, default=False)
+    created_at    = Column(DateTime(timezone=True), server_default=func.now())
+
+    trip = relationship("Trip", back_populates="resources")
 
 
 class TripPackage(Base):
