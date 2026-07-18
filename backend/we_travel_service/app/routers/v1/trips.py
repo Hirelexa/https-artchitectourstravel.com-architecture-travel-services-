@@ -26,6 +26,13 @@ def list_trips(skip: int = 0, limit: int = 100, db: Session = Depends(get_db)):
     return TripCRUD.get_all(db, skip=skip, limit=limit)
 
 
+@router.get("/categories", response_model=List[str])
+def list_trip_categories(db: Session = Depends(get_db)):
+    from ...models import Trip
+    categories = db.query(Trip.category).filter(Trip.category.isnot(None)).distinct().all()
+    return [c[0] for c in categories if c[0]]
+
+
 @router.get("/{trip_id}", response_model=schemas.TripResponse)
 def get_trip(trip_id: str, db: Session = Depends(get_db)):
     trip = TripCRUD.get_by_id(db, trip_id)

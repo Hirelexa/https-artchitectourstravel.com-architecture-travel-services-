@@ -12,6 +12,14 @@ class UserRegister(BaseModel):
     password: str
     full_name: Optional[str] = None
 
+
+class UserCreate(BaseModel):
+    email: EmailStr
+    password: str
+    full_name: Optional[str] = None
+    role: UserRole = UserRole.CUSTOMER
+    is_active: bool = True
+
 class UserLogin(BaseModel):
     email: EmailStr
     password: str
@@ -340,12 +348,12 @@ class TourUpdate(BaseModel):
 
 class TourResponse(BaseModel):
     id: str
-    trip_id: str
-    departure_date: datetime
-    return_date: datetime
-    status: str
-    available_slots: int
-    booked_slots: int
+    trip_id: Optional[str] = None
+    departure_date: Optional[datetime] = None
+    return_date: Optional[datetime] = None
+    status: Optional[str] = "scheduled"
+    available_slots: Optional[int] = None
+    booked_slots: Optional[int] = 0
     guide_id: Optional[str] = None
 
     class Config:
@@ -615,30 +623,6 @@ class SupplierServiceResponse(SupplierServiceCreate):
 # ════════════════════════════════════════
 #  CONTENT
 # ════════════════════════════════════════
-class PageCreate(BaseModel):
-    title: str
-    slug: str
-    body: str
-    seo_title: Optional[str] = None
-    seo_description: Optional[str] = None
-    is_published: Optional[bool] = False
-
-class PageUpdate(BaseModel):
-    title: Optional[str] = None
-    body: Optional[str] = None
-    seo_title: Optional[str] = None
-    seo_description: Optional[str] = None
-    is_published: Optional[bool] = None
-
-class PageResponse(PageCreate):
-    id: str
-    created_by: str
-    created_at: datetime
-
-    class Config:
-        from_attributes = True
-
-
 class BlogPostCreate(BaseModel):
     title: str
     slug: str
