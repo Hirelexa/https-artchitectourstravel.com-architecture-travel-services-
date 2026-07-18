@@ -271,6 +271,19 @@ class DestinationCRUD:
         db.refresh(dest)
         return dest
 
+    @staticmethod
+    def update(db: Session, dest: models.Destination, data: dict) -> models.Destination:
+        for k, v in data.items():
+            setattr(dest, k, v)
+        db.commit()
+        db.refresh(dest)
+        return dest
+
+    @staticmethod
+    def delete(db: Session, dest: models.Destination):
+        db.delete(dest)
+        db.commit()
+
 
 # ════════════════════════════════════════
 #  TRIP
@@ -1413,6 +1426,7 @@ def destination_to_public_out(dest: models.Destination) -> dict:
         "image": dest.cover_image or _PLACEHOLDER_IMAGE,
         "description": dest.description or "",
         "sourceUrl": None,
+        "is_featured": dest.is_featured or False,
     }
 
 
@@ -1431,6 +1445,7 @@ class PublicDestinationCRUD:
         exclude: Optional[str] = None,
         limit: Optional[int] = None,
         page: Optional[int] = None,
+        is_featured: Optional[bool] = None,
     ):
         query = PublicDestinationCRUD._base_query(db)
         if q:
@@ -1443,6 +1458,8 @@ class PublicDestinationCRUD:
             query = query.filter(models.Destination.slug.in_(slugs))
         if exclude:
             query = query.filter(models.Destination.slug != exclude)
+        if is_featured is not None:
+            query = query.filter(models.Destination.is_featured == is_featured)
         query = query.order_by(models.Destination.name)
 
         total = query.count()

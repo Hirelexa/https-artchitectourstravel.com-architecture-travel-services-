@@ -22,12 +22,16 @@ app = FastAPI(title="Artchitectours API", version="1.0.0", lifespan=lifespan)
 _origins = list({
     settings.FRONTEND_URL,
     os.getenv("FRONTEND_URL", "http://localhost:5173"),
-    "http://localhost:5173",
     "http://localhost:3000",
+    # artchitectours-grid-journey (trips site)
+    "http://localhost:5173",
     "http://127.0.0.1:5173",
-    # A-T-T (ops admin) dev server, run on a separate port from architectural-canvas
-    # since both default to 5173.
-    "http://localhost:5180",
+    # architectural-canvas (tours site)
+    "http://localhost:5174",
+    "http://127.0.0.1:5174",
+    # A-T-T (ops admin)
+    "http://localhost:5175",
+    "http://127.0.0.1:5175",
 })
 
 app.add_middleware(

@@ -106,7 +106,39 @@ def list_tour_packages(db: Session) -> list[models.TourPackage]:
 
 
 def tour_package_to_out(package: models.TourPackage) -> dict:
-    return {"duration": package.duration_code, "title": package.title, "body": package.body}
+    return {"id": package.id, "duration": package.duration_code, "title": package.title, "body": package.body}
+
+
+def create_tour_package(db: Session, package_in: schemas.TourPackageCreate) -> models.TourPackage:
+    max_order = db.query(func.max(models.TourPackage.sort_order)).scalar() or 0
+    package = models.TourPackage(
+        duration_code=package_in.duration,
+        title=package_in.title,
+        body=package_in.body,
+        sort_order=max_order + 1,
+    )
+    db.add(package)
+    db.commit()
+    db.refresh(package)
+    return package
+
+
+def update_tour_package(db: Session, package: models.TourPackage, package_in: schemas.TourPackageUpdate) -> models.TourPackage:
+    data = package_in.model_dump(exclude_unset=True)
+    if "duration" in data:
+        package.duration_code = data["duration"]
+    if "title" in data:
+        package.title = data["title"]
+    if "body" in data:
+        package.body = data["body"]
+    db.commit()
+    db.refresh(package)
+    return package
+
+
+def delete_tour_package(db: Session, package: models.TourPackage) -> None:
+    db.delete(package)
+    db.commit()
 
 
 # ---------------------------------------------------------------------------
@@ -161,6 +193,38 @@ def testimonial_to_out(testimonial: models.Testimonial) -> dict:
         "quote": testimonial.quote,
         "authorName": testimonial.author_name,
     }
+
+
+def create_testimonial(db: Session, testimonial_in: schemas.TestimonialCreate) -> models.Testimonial:
+    max_order = db.query(func.max(models.Testimonial.sort_order)).scalar() or 0
+    testimonial = models.Testimonial(
+        tag=testimonial_in.tag,
+        quote=testimonial_in.quote,
+        author_name=testimonial_in.authorName,
+        sort_order=max_order + 1,
+    )
+    db.add(testimonial)
+    db.commit()
+    db.refresh(testimonial)
+    return testimonial
+
+
+def update_testimonial(db: Session, testimonial: models.Testimonial, testimonial_in: schemas.TestimonialUpdate) -> models.Testimonial:
+    data = testimonial_in.model_dump(exclude_unset=True)
+    if "tag" in data:
+        testimonial.tag = data["tag"]
+    if "quote" in data:
+        testimonial.quote = data["quote"]
+    if "authorName" in data:
+        testimonial.author_name = data["authorName"]
+    db.commit()
+    db.refresh(testimonial)
+    return testimonial
+
+
+def delete_testimonial(db: Session, testimonial: models.Testimonial) -> None:
+    db.delete(testimonial)
+    db.commit()
 
 
 # ---------------------------------------------------------------------------
@@ -252,6 +316,26 @@ def get_stats(db: Session) -> dict:
     return result
 
 
+def update_stats(db: Session, stats_in: schemas.StatsUpdate) -> dict:
+    stats_data = {
+        "collaborators": str(stats_in.collaborators),
+        "cities": str(stats_in.cities),
+        "countries": str(stats_in.countries),
+        "personsperyear": str(stats_in.personsPerYear),
+        "clients": str(stats_in.clients),
+    }
+    rows = db.query(models.CompanyStat).all()
+    rows_by_label = {row.label.strip().lower().replace(" ", ""): row for row in rows}
+    for label, val_str in stats_data.items():
+        if label in rows_by_label:
+            rows_by_label[label].value = val_str
+        else:
+            new_stat = models.CompanyStat(label=label, value=val_str)
+            db.add(new_stat)
+    db.commit()
+    return get_stats(db)
+
+
 # ---------------------------------------------------------------------------
 # Inquiries
 # ---------------------------------------------------------------------------
@@ -280,6 +364,99 @@ def create_inquiry(db: Session, inquiry_in: schemas.InquiryCreate) -> models.Inq
 
 def inquiry_to_out(inquiry: models.Inquiry) -> dict:
     return {"id": str(inquiry.id), "status": inquiry.status, "createdAt": inquiry.created_at}
+
+
+# Event Categories
+def create_event_category(db: Session, cat_in: schemas.EventCategoryCreate) -> models.EventCategory:
+    cat = models.EventCategory(
+        title=cat_in.title,
+        body=cat_in.body,
+        sort_order=cat_in.sort_order,
+    )
+    db.add(cat)
+    db.commit()
+    db.refresh(cat)
+    return cat
+
+
+def update_event_category(db: Session, cat: models.EventCategory, cat_in: schemas.EventCategoryUpdate) -> models.EventCategory:
+    if cat_in.title is not None:
+        cat.title = cat_in.title
+    if cat_in.body is not None:
+        cat.body = cat_in.body
+    if cat_in.sort_order is not None:
+        cat.sort_order = cat_in.sort_order
+    db.commit()
+    db.refresh(cat)
+    return cat
+
+
+def delete_event_category(db: Session, cat: models.EventCategory) -> None:
+    db.delete(cat)
+    db.commit()
+
+
+# Event Offers
+def create_event_offer(db: Session, offer_in: schemas.EventOfferCreate) -> models.EventOffer:
+    offer = models.EventOffer(
+        title=offer_in.title,
+        body=offer_in.body,
+        sort_order=offer_in.sort_order,
+    )
+    db.add(offer)
+    db.commit()
+    db.refresh(offer)
+    return offer
+
+
+def update_event_offer(db: Session, offer: models.EventOffer, offer_in: schemas.EventOfferUpdate) -> models.EventOffer:
+    if offer_in.title is not None:
+        offer.title = offer_in.title
+    if offer_in.body is not None:
+        offer.body = offer_in.body
+    if offer_in.sort_order is not None:
+        offer.sort_order = offer_in.sort_order
+    db.commit()
+    db.refresh(offer)
+    return offer
+
+
+def delete_event_offer(db: Session, offer: models.EventOffer) -> None:
+    db.delete(offer)
+    db.commit()
+
+
+# Event Process Steps
+def create_event_process_step(db: Session, step_in: schemas.EventProcessStepCreate) -> models.EventProcessStep:
+    step = models.EventProcessStep(
+        step_number=step_in.step_number,
+        title=step_in.title,
+        body=step_in.body,
+        sort_order=step_in.sort_order,
+    )
+    db.add(step)
+    db.commit()
+    db.refresh(step)
+    return step
+
+
+def update_event_process_step(db: Session, step: models.EventProcessStep, step_in: schemas.EventProcessStepUpdate) -> models.EventProcessStep:
+    if step_in.step_number is not None:
+        step.step_number = step_in.step_number
+    if step_in.title is not None:
+        step.title = step_in.title
+    if step_in.body is not None:
+        step.body = step_in.body
+    if step_in.sort_order is not None:
+        step.sort_order = step_in.sort_order
+    db.commit()
+    db.refresh(step)
+    return step
+
+
+def delete_event_process_step(db: Session, step: models.EventProcessStep) -> None:
+    db.delete(step)
+    db.commit()
 
 
 # ---------------------------------------------------------------------------

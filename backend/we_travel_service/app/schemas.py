@@ -193,6 +193,15 @@ class DestinationCreate(BaseModel):
     region: Optional[str] = None
     description: Optional[str] = None
     cover_image: Optional[str] = None
+    is_featured: Optional[bool] = False
+
+class DestinationUpdate(BaseModel):
+    name: Optional[str] = None
+    country: Optional[str] = None
+    region: Optional[str] = None
+    description: Optional[str] = None
+    cover_image: Optional[str] = None
+    is_featured: Optional[bool] = None
 
 class DestinationResponse(DestinationCreate):
     id: str
@@ -1105,6 +1114,7 @@ class PublicDestinationOut(BaseModel):
     image: str
     description: str
     sourceUrl: Optional[str] = None
+    is_featured: Optional[bool] = False
 
 class PublicDestinationListResponse(BaseModel):
     data: List[PublicDestinationOut]

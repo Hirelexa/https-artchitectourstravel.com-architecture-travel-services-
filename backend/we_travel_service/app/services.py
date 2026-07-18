@@ -140,6 +140,13 @@ class TripService:
             n += 1
         return slug
 
+    @staticmethod
+    def publish_trip(db: Session, trip_id: str) -> models.Trip:
+        trip = TripCRUD.get_by_id(db, trip_id)
+        if not trip:
+            raise HTTPException(status_code=404, detail="Trip not found")
+        return TripCRUD.update(db, trip, {"status": models.TripStatus.UPCOMING})
+
 
 class DestinationService:
     @staticmethod
@@ -156,13 +163,6 @@ class DestinationService:
             slug = f"{base}-{n}"
             n += 1
         return slug
-
-    @staticmethod
-    def publish_trip(db: Session, trip_id: str) -> models.Trip:
-        trip = TripCRUD.get_by_id(db, trip_id)
-        if not trip:
-            raise HTTPException(status_code=404, detail="Trip not found")
-        return TripCRUD.update(db, trip, {"status": models.TripStatus.UPCOMING})
 
 
 # ════════════════════════════════════════
