@@ -418,19 +418,6 @@ class SupplierService(Base):
 # ════════════════════════════════════════
 #  CONTENT
 # ════════════════════════════════════════
-class Page(Base):
-    __tablename__ = "pages"
-    id              = Column(String, primary_key=True, default=generate_uuid)
-    title           = Column(String)
-    slug            = Column(String, unique=True)
-    body            = Column(Text)
-    seo_title       = Column(String, nullable=True)
-    seo_description = Column(String, nullable=True)
-    is_published    = Column(Boolean, default=False)
-    created_by      = Column(String, ForeignKey("users.id"))
-    created_at      = Column(DateTime(timezone=True), server_default=func.now())
-
-
 class BlogPost(Base):
     __tablename__ = "blog_posts"
     id           = Column(String, primary_key=True, default=generate_uuid)

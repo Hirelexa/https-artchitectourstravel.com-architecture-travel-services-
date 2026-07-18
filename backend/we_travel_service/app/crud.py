@@ -39,6 +39,55 @@ class UserCRUD:
 
     @staticmethod
     def delete(db: Session, user: models.User):
+        # 1. Nullify nullable FK relations
+        db.query(models.ItineraryDoc).filter(models.ItineraryDoc.owner_id == user.id).update({models.ItineraryDoc.owner_id: None})
+        db.query(models.LibraryBlock).filter(models.LibraryBlock.owner_id == user.id).update({models.LibraryBlock.owner_id: None})
+        db.query(models.CRMTask).filter(models.CRMTask.assigned_to == user.id).update({models.CRMTask.assigned_to: None})
+        db.query(models.TeamMember).filter(models.TeamMember.user_id == user.id).update({models.TeamMember.user_id: None})
+
+        # 2. Delete child/dependent rows
+        db.query(models.Session).filter(models.Session.user_id == user.id).delete()
+        db.query(models.PasswordResetToken).filter(models.PasswordResetToken.user_id == user.id).delete()
+        db.query(models.NotificationSettings).filter(models.NotificationSettings.user_id == user.id).delete()
+        db.query(models.WidgetConfig).filter(models.WidgetConfig.user_id == user.id).delete()
+        db.query(models.TrustVerification).filter(models.TrustVerification.user_id == user.id).delete()
+        db.query(models.CRMEmailSettings).filter(models.CRMEmailSettings.user_id == user.id).delete()
+        db.query(models.PaymentMethod).filter(models.PaymentMethod.user_id == user.id).delete()
+
+        # AI Conversations & Messages
+        conversation_ids = [c.id for c in db.query(models.AIConversation).filter(models.AIConversation.user_id == user.id).all()]
+        db.query(models.AIMessage).filter(models.AIMessage.conversation_id.in_(conversation_ids)).delete(synchronize_session=False)
+        db.query(models.AIConversation).filter(models.AIConversation.user_id == user.id).delete()
+
+        db.query(models.TripReview).filter(models.TripReview.reviewer_id == user.id).delete()
+        db.query(models.Reference).filter((models.Reference.from_user_id == user.id) | (models.Reference.to_user_id == user.id)).delete()
+        db.query(models.PartnerHub).filter(models.PartnerHub.user_id == user.id).delete()
+        db.query(models.TeamMember).filter(models.TeamMember.owner_id == user.id).delete()
+
+        # Marketplace Posts & Connection Requests
+        post_ids = [p.id for p in db.query(models.MarketplacePost).filter(models.MarketplacePost.user_id == user.id).all()]
+        db.query(models.ConnectionRequest).filter(models.ConnectionRequest.post_id.in_(post_ids)).delete(synchronize_session=False)
+        db.query(models.MarketplacePost).filter(models.MarketplacePost.user_id == user.id).delete()
+        db.query(models.ConnectionRequest).filter((models.ConnectionRequest.from_user_id == user.id) | (models.ConnectionRequest.to_user_id == user.id)).delete()
+
+        # Bookings & Invoices & Payments & Participants
+        booking_ids = [b.id for b in db.query(models.Booking).filter(models.Booking.customer_id == user.id).all()]
+        db.query(models.BookingParticipant).filter(models.BookingParticipant.booking_id.in_(booking_ids)).delete(synchronize_session=False)
+        db.query(models.Payment).filter(models.Payment.booking_id.in_(booking_ids)).delete(synchronize_session=False)
+        db.query(models.Invoice).filter(models.Invoice.booking_id.in_(booking_ids)).delete(synchronize_session=False)
+        db.query(models.Booking).filter(models.Booking.customer_id == user.id).delete()
+
+        db.query(models.Note).filter(models.Note.created_by == user.id).delete()
+
+        # Guides & Assignments & Tours Nullification
+        guide_ids = [g.id for g in db.query(models.Guide).filter(models.Guide.user_id == user.id).all()]
+        db.query(models.Tour).filter(models.Tour.guide_id.in_(guide_ids)).update({models.Tour.guide_id: None}, synchronize_session=False)
+        db.query(models.GuideAssignment).filter(models.GuideAssignment.guide_id.in_(guide_ids)).delete(synchronize_session=False)
+        db.query(models.Guide).filter(models.Guide.user_id == user.id).delete()
+
+        db.query(models.BlogPost).filter(models.BlogPost.author_id == user.id).delete()
+
+        # 3. Delete user
         db.delete(user)
         db.commit()
 
@@ -107,6 +156,15 @@ class ContactCRUD:
 
     @staticmethod
     def delete(db: Session, contact: models.Contact):
+        # Cascadingly delete children to avoid foreign key constraint issues
+        for note in list(contact.notes):
+            db.delete(note)
+        for task in list(contact.crm_tasks):
+            db.delete(task)
+        for log in list(contact.activity_logs):
+            db.delete(log)
+        for opp in list(contact.opportunities):
+            db.delete(opp)
         db.delete(contact)
         db.commit()
 
@@ -784,32 +842,6 @@ class SupplierCRUD:
 # ════════════════════════════════════════
 #  CONTENT
 # ════════════════════════════════════════
-class PageCRUD:
-    @staticmethod
-    def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.Page]:
-        return db.query(models.Page).offset(skip).limit(limit).all()
-
-    @staticmethod
-    def get_by_slug(db: Session, slug: str) -> Optional[models.Page]:
-        return db.query(models.Page).filter(models.Page.slug == slug).first()
-
-    @staticmethod
-    def create(db: Session, data: dict) -> models.Page:
-        page = models.Page(**data)
-        db.add(page)
-        db.commit()
-        db.refresh(page)
-        return page
-
-    @staticmethod
-    def update(db: Session, page: models.Page, data: dict) -> models.Page:
-        for k, v in data.items():
-            setattr(page, k, v)
-        db.commit()
-        db.refresh(page)
-        return page
-
-
 class BlogPostCRUD:
     @staticmethod
     def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.BlogPost]:
