@@ -1370,6 +1370,17 @@ def _is_public_trip(trip: models.Trip, metadata: dict) -> bool:
     return metadata.get("visibility", "public") != "private"
 
 
+def _matches_site(metadata: dict, site: Optional[str]) -> bool:
+    """`tripType` ('trip' | 'tour' | 'both') marks which public site a Trip should
+    appear on. Unset/'both' shows on either — keeps pre-existing trips visible
+    on both artchitectours-grid-journey and architectural-canvas until an admin
+    narrows them down via the wizard's "Show on" field."""
+    if not site:
+        return True
+    trip_type = (metadata.get("tripType") or "").lower()
+    return trip_type in ("", "both", site.lower())
+
+
 def _trip_meta_rows(trip: models.Trip) -> list:
     rows = []
     if trip.duration_days:
@@ -1592,8 +1603,9 @@ class PublicTourCRUD:
         )
 
     @staticmethod
-    def _is_public(trip: models.Trip) -> bool:
-        return _is_public_trip(trip, _parse_trip_metadata(trip))
+    def _is_public(trip: models.Trip, site: Optional[str] = None) -> bool:
+        metadata = _parse_trip_metadata(trip)
+        return _is_public_trip(trip, metadata) and _matches_site(metadata, site)
 
     @staticmethod
     def list_public_trips(
@@ -1602,6 +1614,7 @@ class PublicTourCRUD:
         city: Optional[str] = None,
         limit: Optional[int] = None,
         page: Optional[int] = None,
+        site: Optional[str] = None,
     ):
         query = PublicTourCRUD._base_query(db)
         if slugs:
@@ -1610,7 +1623,7 @@ class PublicTourCRUD:
             query = query.filter(func.lower(models.Trip.destination) == city.lower())
         query = query.order_by(models.Trip.created_at.desc())
 
-        trips = [t for t in query.all() if PublicTourCRUD._is_public(t)]
+        trips = [t for t in query.all() if PublicTourCRUD._is_public(t, site)]
         total = len(trips)
         if page is not None:
             page = max(page, 1)
@@ -1621,9 +1634,9 @@ class PublicTourCRUD:
         return trips, total, page, limit
 
     @staticmethod
-    def get_public_trip_by_slug(db: Session, slug: str) -> Optional[models.Trip]:
+    def get_public_trip_by_slug(db: Session, slug: str, site: Optional[str] = None) -> Optional[models.Trip]:
         trip = db.query(models.Trip).filter(models.Trip.slug == slug).first()
-        if trip is None or not PublicTourCRUD._is_public(trip):
+        if trip is None or not PublicTourCRUD._is_public(trip, site):
             return None
         return trip
 

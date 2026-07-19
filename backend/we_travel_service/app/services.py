@@ -1,6 +1,9 @@
+import logging
 from datetime import datetime, timedelta
 from typing import Optional, List
 from sqlalchemy.orm import Session
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from fastapi import HTTPException, status
 import re
 import secrets
@@ -12,12 +15,16 @@ from .crud import (
     CRMTaskCRUD, ActivityLogCRUD, TripCRUD, TourCRUD, BookingCRUD,
     PaymentCRUD, DiscountCRUD, InvoiceCRUD, GuideCRUD, SupplierCRUD,
     AIConversationCRUD, KnowledgeDocCRUD, RefundCRUD, PasswordResetCRUD,
-    DestinationCRUD,
+    DestinationCRUD, _is_public_trip, _parse_trip_metadata,
+    _trip_description, _trip_dates, _trip_price,
 )
 from .utils.security import (
     hash_password, verify_password, create_access_token, create_refresh_token, decode_token,
 )
 from .config import settings
+from .db_config import SessionLocal
+
+logger = logging.getLogger(__name__)
 
 
 # ════════════════════════════════════════
@@ -141,11 +148,17 @@ class TripService:
         return slug
 
     @staticmethod
-    def publish_trip(db: Session, trip_id: str) -> models.Trip:
+    def publish_trip(db: Session, trip_id: str) -> tuple[models.Trip, bool]:
+        """Returns (trip, should_notify_subscribers). Notification is intentionally
+        NOT sent here — the caller (FastAPI route) schedules it as a background task
+        so publishing responds immediately instead of waiting on outbound email."""
         trip = TripCRUD.get_by_id(db, trip_id)
         if not trip:
             raise HTTPException(status_code=404, detail="Trip not found")
-        return TripCRUD.update(db, trip, {"status": models.TripStatus.UPCOMING})
+        was_public = _is_public_trip(trip, _parse_trip_metadata(trip))
+        trip = TripCRUD.update(db, trip, {"status": models.TripStatus.UPCOMING})
+        should_notify = (not was_public) and _is_public_trip(trip, _parse_trip_metadata(trip)) and bool(trip.slug)
+        return trip, should_notify
 
 
 class DestinationService:
@@ -388,14 +401,28 @@ class SupplierService:
 # ════════════════════════════════════════
 class EmailService:
     @staticmethod
-    def _send(to: str, subject: str, body: str):
+    def _send(to: str, subject: str, body: str) -> bool:
+        """body may be plain text or HTML — both render fine as an HTML email body.
+        Returns True only if a send attempt completed without raising; failures are
+        logged (never silently swallowed) so delivery problems stay visible."""
+        if settings.SMTP_HOST and settings.SMTP_USER and settings.SMTP_PASS:
+            try:
+                from .integrations.smtp import SMTPClient
+                if SMTPClient.send(to=to, subject=subject, body=body):
+                    return True
+                logger.warning("SMTP send to %s returned falsy without raising", to)
+            except Exception:
+                logger.exception("SMTP send to %s failed", to)
+
         if not settings.BREVO_API_KEY:
-            return
+            return False
         try:
             from .integrations.brevo import BrevoClient
             BrevoClient.send_transactional(to=to, subject=subject, body=body)
+            return True
         except Exception:
-            pass
+            logger.exception("Brevo send to %s failed", to)
+            return False
 
     @staticmethod
     def send_booking_confirmation(db: Session, booking_id: str):
@@ -446,6 +473,193 @@ class EmailService:
         if user:
             reset_url = f"{settings.FRONTEND_URL}/?token={token}"
             EmailService._send(user.email, "Password Reset", f"Reset your password: {reset_url}")
+
+    @staticmethod
+    def _trip_card_html(card_trip: models.Trip) -> str:
+        """One cell of the 2-up 'more trips' grid — table-based so it actually
+        renders as a grid in Outlook/Gmail/Apple Mail, not just modern browsers."""
+        metadata = _parse_trip_metadata(card_trip)
+        image = card_trip.cover_image or next(iter(metadata.get("gallery") or []), None)
+        name = card_trip.title or card_trip.destination or "Trip"
+        teaser = next(iter(_trip_description(card_trip, metadata)), "")
+        if len(teaser) > 70:
+            teaser = teaser[:67].rsplit(" ", 1)[0] + "…"
+        price = _trip_price(card_trip, metadata)
+        url = f"{settings.TRIPS_SITE_URL}/trips/{card_trip.slug}"
+
+        image_html = (
+            f'<img src="{image}" width="220" alt="{name}" style="width:100%; max-width:220px; height:120px; object-fit:cover; display:block; border-radius:8px;">'
+            if image and str(image).startswith("http")
+            else f'<div style="width:100%; max-width:220px; height:120px; border-radius:8px; background:#E5E7EB;"></div>'
+        )
+
+        return f"""
+        <td width="50%" valign="top" style="padding: 0 8px 24px;">
+          <a href="{url}" style="text-decoration:none; color:inherit;">
+            {image_html}
+            <div style="font-size:0.95rem; font-weight:700; color:#1F2937; margin-top:10px;">{name}</div>
+            {f'<div style="font-size:0.8rem; color:#6B7280; margin-top:4px; line-height:1.4;">{teaser}</div>' if teaser else ''}
+            <div style="font-size:0.78rem; color:#0EA5B7; font-weight:700; margin-top:6px;">{price + ' · ' if price else ''}View trip →</div>
+          </a>
+        </td>
+        """
+
+    @staticmethod
+    def _new_trip_email(db: Session, trip: models.Trip) -> tuple[str, str]:
+        metadata = _parse_trip_metadata(trip)
+        trip_name = trip.title or trip.destination or "a new trip"
+        trip_url = f"{settings.TRIPS_SITE_URL}/trips/{trip.slug}"
+
+        short_description = next(iter(_trip_description(trip, metadata)), "").strip()
+        if len(short_description) > 220:
+            short_description = short_description[:217].rsplit(" ", 1)[0] + "…"
+
+        dates_line = _trip_dates(trip) or (
+            f"{trip.duration_days} day{'s' if trip.duration_days != 1 else ''}" if trip.duration_days else None
+        )
+        price = _trip_price(trip, metadata)
+
+        hero_image = trip.cover_image or next(iter(metadata.get("gallery") or []), None)
+        has_hero = bool(hero_image and str(hero_image).startswith("http"))
+
+        price_badge = (
+            f'<span style="background:#0EA5B7; color:#fff; font-size:0.72rem; font-weight:800; padding:6px 12px; border-radius:999px; display:inline-block;">{price}</span>'
+            if price else ""
+        )
+
+        # Table `background` attribute (old-school HTML, honored by Outlook) plus a CSS
+        # background-image (honored by Gmail/Apple Mail) — the two together cover the
+        # email clients that matter without needing a VML fallback.
+        hero_html = f"""
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" background="{hero_image}"
+          style="background-image:url('{hero_image}'); background-size:cover; background-position:center; border-radius:12px; height:260px;">
+          <tr><td style="padding:16px; text-align:right;">{price_badge}</td></tr>
+          <tr><td valign="bottom" style="padding:0;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:rgba(17,24,39,0.55); border-radius:0 0 12px 12px;">
+              <tr><td style="padding:16px 20px;">
+                <div style="font-size:0.68rem; font-weight:700; letter-spacing:0.1em; color:#fff; text-transform:uppercase; opacity:0.9;">New trip</div>
+                <div style="font-size:1.5rem; font-weight:800; color:#fff; line-height:1.2;">{trip_name}</div>
+              </td></tr>
+            </table>
+          </td></tr>
+        </table>
+        """ if has_hero else ""
+
+        # A handful of other live trips to feature underneath, mirroring how
+        # marketing "new arrival" emails cross-sell related listings.
+        other_trips = (
+            db.query(models.Trip)
+            .filter(models.Trip.id != trip.id, models.Trip.status != models.TripStatus.DRAFT, models.Trip.slug.isnot(None))
+            .order_by(models.Trip.created_at.desc())
+            .limit(8)
+            .all()
+        )
+        other_trips = [t for t in other_trips if _is_public_trip(t, _parse_trip_metadata(t))][:4]
+
+        if other_trips:
+            rows_html = ""
+            for i in range(0, len(other_trips), 2):
+                pair = other_trips[i:i + 2]
+                cells = "".join(EmailService._trip_card_html(t) for t in pair)
+                if len(pair) == 1:
+                    cells += '<td width="50%">&nbsp;</td>'
+                rows_html += f'<tr>{cells}</tr>'
+            more_trips_section = f"""
+            <tr><td style="padding: 8px 24px 0;">
+              <div style="border-top:1px solid #E5E7EB; margin: 8px 0 24px;"></div>
+              <div style="font-size:0.7rem; font-weight:700; letter-spacing:0.1em; color:#0EA5B7; text-transform:uppercase; margin-bottom:6px;">More trips</div>
+              <div style="font-size:1.3rem; font-weight:800; color:#1F2937; margin-bottom:18px;">You might also like</div>
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>{rows_html}</tr></table>
+            </td></tr>
+            """
+        else:
+            more_trips_section = ""
+
+        subject = f"New trip published: {trip_name}"
+        body = f"""
+        <div style="background:#F3F4F1; padding: 24px 12px; font-family: Arial, Helvetica, sans-serif;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px; margin:0 auto; background:#fff; border-radius:16px; overflow:hidden;">
+          <tr><td style="background:#1F2937; padding: 18px 24px;">
+            <span style="color:#fff; font-size:1rem; font-weight:800; letter-spacing:0.05em;">🅰 ARTCHITECTOURS</span>
+          </td></tr>
+          <tr><td style="padding: 24px 24px 0;">
+            {hero_html}
+            {'' if has_hero else '<div style="font-size:0.7rem; font-weight:700; letter-spacing:0.1em; color:#0EA5B7; text-transform:uppercase; margin: 0 0 8px;">New trip</div>'}
+            {'' if has_hero else f'<div style="font-size:1.6rem; font-weight:800; color:#1F2937; line-height:1.2; margin-bottom:12px;">{trip_name}</div>'}
+            <div style="height:20px; line-height:20px;">&nbsp;</div>
+            {f'<p style="margin: 0 0 16px; line-height: 1.6; color: #4B5563; font-size:0.9rem;">{short_description}</p>' if short_description else ''}
+            <table role="presentation" cellpadding="0" cellspacing="0" style="margin-bottom:20px;"><tr>
+              {f'<td style="padding-right:24px;"><div style="font-size:0.68rem; color:#9CA3AF; text-transform:uppercase; letter-spacing:0.05em;">Dates</div><div style="font-size:0.85rem; color:#1F2937; font-weight:700;">{dates_line}</div></td>' if dates_line else ''}
+              {f'<td><div style="font-size:0.68rem; color:#9CA3AF; text-transform:uppercase; letter-spacing:0.05em;">Price</div><div style="font-size:0.85rem; color:#1F2937; font-weight:700;">{price}</div></td>' if price else ''}
+            </tr></table>
+            <a href="{trip_url}" style="background: #0EA5B7; color: #fff; padding: 13px 32px; border-radius: 8px; text-decoration: none; font-weight: 700; font-size:0.85rem; display: inline-block; margin-bottom: 8px;">View Trip</a>
+          </td></tr>
+          {more_trips_section}
+          <tr><td style="background:#1F2937; padding: 20px 24px; margin-top: 16px;">
+            <p style="margin:0 0 8px; font-size:0.72rem; color:#9CA3AF; line-height:1.6;">You're receiving this email because you subscribed to Artchitectours trip updates.</p>
+            <p style="margin:0; font-size:0.72rem; color:#6B7280;">Artchitectours · Barcelona, Spain</p>
+          </td></tr>
+        </table>
+        </div>
+        """.strip()
+        return subject, body
+
+    @staticmethod
+    def notify_subscribers_of_new_trip(db: Session, trip: models.Trip):
+        """Trip-service's newsletter subscribers (trip.newsletter_subscriptions) live in the
+        same Postgres instance under a different schema, so we read them directly rather
+        than adding a network hop to trip-service just to fetch a mailing list.
+
+        Never raises — publishing a trip must succeed even if notifying subscribers
+        fails outright (DB unreachable, SMTP down, etc). Each send is deduped per
+        (trip, subscriber) via TripPublishNotification so retries/re-publishes never
+        double-email someone who was already notified about this trip.
+        """
+        try:
+            rows = db.execute(text("SELECT email FROM trip.newsletter_subscriptions")).fetchall()
+        except Exception:
+            logger.exception("Failed to load newsletter subscribers for trip %s", trip.id)
+            return
+        if not rows:
+            return
+
+        subject, body = EmailService._new_trip_email(db, trip)
+
+        for (email,) in rows:
+            try:
+                already_sent = db.query(models.TripPublishNotification).filter_by(
+                    trip_id=trip.id, subscriber_email=email
+                ).first()
+                if already_sent:
+                    continue
+
+                if not EmailService._send(email, subject, body):
+                    logger.warning("New-trip email to %s for trip %s did not send; will retry next publish", email, trip.id)
+                    continue
+
+                db.add(models.TripPublishNotification(trip_id=trip.id, subscriber_email=email))
+                db.commit()
+            except IntegrityError:
+                # Concurrent send already recorded this (trip, email) pair — not a duplicate send, just a race on the ledger.
+                db.rollback()
+            except Exception:
+                db.rollback()
+                logger.exception("Failed to notify subscriber %s about trip %s", email, trip.id)
+
+    @staticmethod
+    def notify_new_trip_background(trip_id: str):
+        """Entry point for FastAPI BackgroundTasks. Background tasks run after the
+        request's DB session has already been closed, so this opens its own
+        short-lived session rather than reusing the request-scoped one."""
+        db = SessionLocal()
+        try:
+            trip = TripCRUD.get_by_id(db, trip_id)
+            if trip:
+                EmailService.notify_subscribers_of_new_trip(db, trip)
+        except Exception:
+            logger.exception("New-trip notification background task failed for trip %s", trip_id)
+        finally:
+            db.close()
 
 
 # ════════════════════════════════════════
