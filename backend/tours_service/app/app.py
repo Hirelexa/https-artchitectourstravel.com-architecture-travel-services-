@@ -2,7 +2,7 @@ import time
 from collections import defaultdict
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, File, Request, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Request, Response, UploadFile, BackgroundTasks
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from . import crud, schemas, models
 from .config import settings
 from .db_config import Base, engine, get_db
+from .services.email import send_inquiry_confirmation_email
 
 
 @asynccontextmanager
@@ -351,8 +352,19 @@ def update_stats(stats_in: schemas.StatsUpdate, db: Session = Depends(get_db)):
     responses={400: {"model": schemas.ValidationErrorResponse}, 429: {"model": schemas.ErrorResponse}},
     dependencies=[Depends(rate_limit_inquiries)],
 )
-def create_inquiry(inquiry_in: schemas.InquiryCreate, db: Session = Depends(get_db)):
+def create_inquiry(
+    inquiry_in: schemas.InquiryCreate,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
     inquiry = crud.create_inquiry(db, inquiry_in)
+    
+    # Dispatch confirmation email in the background asynchronously
+    background_tasks.add_task(
+        send_inquiry_confirmation_email,
+        inquiry_in.model_dump()
+    )
+    
     return crud.inquiry_to_out(inquiry)
 
 
@@ -386,13 +398,12 @@ def list_inquiries(status: str | None = None, db: Session = Depends(get_db)):
 
 @app.put("/api/inquiries/{inquiry_id}", response_model=schemas.InquiryResponse)
 def update_inquiry(inquiry_id: str, status: str, db: Session = Depends(get_db)):
-    import uuid
     try:
-        inquiry_uuid = uuid.UUID(inquiry_id)
+        inquiry_int_id = int(inquiry_id)
     except ValueError:
         return JSONResponse(status_code=400, content={"error": "Invalid inquiry ID"})
 
-    inquiry = db.query(models.Inquiry).filter(models.Inquiry.id == inquiry_uuid).first()
+    inquiry = db.query(models.Inquiry).filter(models.Inquiry.id == inquiry_int_id).first()
     if inquiry is None:
         return JSONResponse(status_code=404, content={"error": "Inquiry not found"})
     inquiry.status = status
@@ -403,13 +414,12 @@ def update_inquiry(inquiry_id: str, status: str, db: Session = Depends(get_db)):
 
 @app.delete("/api/inquiries/{inquiry_id}", status_code=204)
 def delete_inquiry(inquiry_id: str, db: Session = Depends(get_db)):
-    import uuid
     try:
-        inquiry_uuid = uuid.UUID(inquiry_id)
+        inquiry_int_id = int(inquiry_id)
     except ValueError:
         return JSONResponse(status_code=400, content={"error": "Invalid inquiry ID"})
 
-    inquiry = db.query(models.Inquiry).filter(models.Inquiry.id == inquiry_uuid).first()
+    inquiry = db.query(models.Inquiry).filter(models.Inquiry.id == inquiry_int_id).first()
     if inquiry is None:
         return JSONResponse(status_code=404, content={"error": "Inquiry not found"})
     db.delete(inquiry)

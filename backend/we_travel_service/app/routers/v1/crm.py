@@ -1,4 +1,9 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
+from pydantic import BaseModel, EmailStr
+import smtplib
+from email.mime.text import MIMEText
+from email.mime.multipart import MIMEMultipart
+from ...config import settings
 from sqlalchemy.orm import Session
 from typing import List
 
@@ -282,3 +287,67 @@ def list_contact_trips(
             seen.add(b.tour.trip.id)
             trips.append(schemas.TripBriefResponse.model_validate(b.tour.trip))
     return trips
+
+
+def dispatch_inquiry_reply_email(to_email: str, subject: str, body: str):
+    try:
+        msg = MIMEMultipart("alternative")
+        msg["Subject"] = subject
+        msg["From"] = settings.SMTP_USER
+        msg["To"] = to_email
+
+        # Format body to HTML (preserving newlines as <br>)
+        html_content = f"""<!DOCTYPE html>
+<html>
+<body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
+  <div style="max-width: 600px; margin: 20px auto; padding: 20px; border: 1px solid #ddd; border-radius: 8px; background-color: #fff;">
+    <div style="background-color: #0EA5B7; color: white; padding: 15px; text-align: center; border-radius: 6px 6px 0 0;">
+      <h2 style="margin: 0; font-size: 1.4rem;">We Travel Support</h2>
+    </div>
+    <div style="padding: 24px; min-height: 150px; font-size: 1rem; color: #4B5563;">
+      {body.replace(chr(10), '<br>')}
+    </div>
+    <div style="background-color: #f9f9f9; padding: 15px; text-align: center; font-size: 0.8rem; color: #777; border-top: 1px solid #eee; border-radius: 0 0 6px 6px;">
+      This email was sent by We Travel Admin. If you have questions, please contact us.<br>
+      © 2026 We Travel. All rights reserved. | <a href="mailto:{settings.SMTP_USER}">{settings.SMTP_USER}</a>
+    </div>
+  </div>
+</body>
+</html>
+"""
+        part = MIMEText(html_content, "html")
+        msg.attach(part)
+
+        server = smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=15)
+        if settings.SMTP_PORT == 587 or not settings.SMTP_SECURE:
+            server.starttls()
+        if settings.SMTP_USER and settings.SMTP_PASS:
+            server.login(settings.SMTP_USER, settings.SMTP_PASS)
+        
+        server.sendmail(settings.SMTP_USER, to_email, msg.as_string())
+        server.quit()
+        print(f"[CRM Reply] Successfully sent reply email to {to_email}")
+    except Exception as e:
+        print(f"[CRM Reply Error] Failed to send reply email to {to_email}: {e}")
+
+
+class InquiryReplyRequest(BaseModel):
+    email: EmailStr
+    subject: str
+    body: str
+
+
+@router.post("/inquiries/reply")
+def send_inquiry_reply(
+    data: InquiryReplyRequest,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+):
+    background_tasks.add_task(
+        dispatch_inquiry_reply_email,
+        data.email,
+        data.subject,
+        data.body
+    )
+    return {"status": "ok", "message": "Reply email queued successfully"}
+
