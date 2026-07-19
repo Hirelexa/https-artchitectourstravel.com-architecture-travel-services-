@@ -1,11 +1,11 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.orm import Session
 from typing import List
 
 from ...db_config import get_db
 from ... import schemas
 from ...crud import TripCRUD, ItineraryCRUD
-from ...services import TripService
+from ...services import TripService, EmailService
 from ...middleware.auth import get_current_user
 from ...models import User
 
@@ -69,10 +69,14 @@ def delete_trip(
 @router.post("/{trip_id}/publish", response_model=schemas.TripResponse)
 def publish_trip(
     trip_id: str,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return TripService.publish_trip(db, trip_id)
+    trip, should_notify = TripService.publish_trip(db, trip_id)
+    if should_notify:
+        background_tasks.add_task(EmailService.notify_new_trip_background, trip.id)
+    return trip
 
 
 @router.post("/{trip_id}/packages", response_model=schemas.TripPackageResponse, status_code=201)

@@ -31,7 +31,7 @@ class BrevoClient:
                     to=to_list,
                     sender=sender,
                     subject=subject,
-                    html_content=f"<p>{body}</p>",
+                    html_content=body,
                 )
 
             api_instance.send_transac_email(email)

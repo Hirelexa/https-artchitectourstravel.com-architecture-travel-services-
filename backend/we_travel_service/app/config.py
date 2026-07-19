@@ -31,6 +31,14 @@ class Settings(BaseSettings):
     BREVO_FROM_EMAIL: str = "hello@artchitectours.com"
     BREVO_FROM_NAME: str = "Artchitectours"
 
+    # SMTP (used in preference to Brevo when configured)
+    SMTP_HOST: Optional[str] = None
+    SMTP_PORT: int = 587
+    SMTP_SECURE: bool = False
+    SMTP_USER: Optional[str] = None
+    SMTP_PASS: Optional[str] = None
+    SMTP_FROM: Optional[str] = None
+
     # OpenAI
     OPENAI_API_KEY: Optional[str] = None
     OPENAI_MODEL: str = "gpt-4o"
@@ -42,6 +50,9 @@ class Settings(BaseSettings):
     APP_ENV: str = "development"
     APP_URL: str = "http://localhost:8000"
     FRONTEND_URL: str = "http://localhost:3000"
+    # Public trips site (artchitectours-grid-journey) — used to link back to a trip
+    # from the "new trip" newsletter email.
+    TRIPS_SITE_URL: str = "http://localhost:8080"
 
     # Uploads
     UPLOAD_DIR: str = "uploads"

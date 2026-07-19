@@ -249,6 +249,22 @@ def get_inquiries(db: Session) -> List[models.TripInquiry]:
     return db.query(models.TripInquiry).order_by(models.TripInquiry.created_at.desc()).all()
 
 
+def get_inquiry_by_id(db: Session, inquiry_id) -> Optional[models.TripInquiry]:
+    return db.query(models.TripInquiry).filter(models.TripInquiry.id == inquiry_id).first()
+
+
+def update_inquiry_status(db: Session, inquiry: models.TripInquiry, status: str) -> models.TripInquiry:
+    inquiry.status = status
+    db.commit()
+    db.refresh(inquiry)
+    return inquiry
+
+
+def delete_inquiry(db: Session, inquiry: models.TripInquiry) -> None:
+    db.delete(inquiry)
+    db.commit()
+
+
 def serialize_inquiry(inquiry: models.TripInquiry) -> dict:
     return {
         "id": inquiry.id,
@@ -262,6 +278,7 @@ def serialize_inquiry(inquiry: models.TripInquiry) -> dict:
         "message": inquiry.message,
         "language": inquiry.language,
         "subscribeNewsletter": inquiry.subscribe_newsletter,
+        "status": inquiry.status,
         "createdAt": inquiry.created_at,
     }
 
@@ -278,12 +295,14 @@ def get_newsletter_subscription(db: Session, email: str) -> Optional[models.News
     return db.query(models.NewsletterSubscription).filter(models.NewsletterSubscription.email == email).first()
 
 
-def create_newsletter_subscription(db: Session, email: str) -> models.NewsletterSubscription:
+def create_newsletter_subscription(db: Session, email: str) -> tuple[models.NewsletterSubscription, bool]:
+    """Returns (subscription, created) — created is False for an already-subscribed
+    email so callers can avoid re-sending a welcome email on every re-submit."""
     existing = get_newsletter_subscription(db, email)
     if existing:
-        return existing
+        return existing, False
     db_sub = models.NewsletterSubscription(email=email)
     db.add(db_sub)
     db.commit()
     db.refresh(db_sub)
-    return db_sub
+    return db_sub, True
