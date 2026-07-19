@@ -20,6 +20,13 @@ class Settings(BaseSettings):
     inquiry_rate_limit_max: int = 5
     inquiry_rate_limit_window_seconds: int = 60
 
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_secure: bool = False
+    smtp_user: str | None = None
+    smtp_pass: str | None = None
+    smtp_from: str | None = None
+
     @property
     def cors_origin_list(self) -> list[str]:
         return [origin.strip() for origin in self.cors_origins.split(",") if origin.strip()]
