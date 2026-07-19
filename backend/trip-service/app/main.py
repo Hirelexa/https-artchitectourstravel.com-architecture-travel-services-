@@ -1,11 +1,21 @@
 from dotenv import load_dotenv
 load_dotenv()
+import logging
+import os
+logging.basicConfig(level=logging.INFO)
 from typing import List, Optional
-from fastapi import FastAPI, Depends, HTTPException, Header, status
+from fastapi import BackgroundTasks, FastAPI, Depends, HTTPException, Header, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from backend.database import init_db, get_db, SessionLocal
 from . import schemas, crud, wetravel
+from .email_service import send_welcome_email
+
+logger = logging.getLogger(__name__)
+logger.info(
+    "SMTP config at startup: host=%r user=%r pass_set=%s",
+    os.getenv("SMTP_HOST"), os.getenv("SMTP_USER"), bool(os.getenv("SMTP_PASS")),
+)
 
 app = FastAPI(title="Trip Service", version="1.0.0")
 
@@ -133,10 +143,45 @@ def create_booking(booking_in: schemas.BookingCreateSchema, db: Session = Depend
 @app.post("/api/v1/trip/inquiries", response_model=schemas.InquiryResponseSchema, status_code=status.HTTP_201_CREATED)
 def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, db: Session = Depends(get_db)):
     inquiry = crud.create_inquiry(db, inquiry_in)
-    return {"id": f"inq_{inquiry.id.hex[:10]}", "status": "received"}
+    return {"id": f"inq_{inquiry.id.hex[:10]}", "status": inquiry.status}
+
+
+@app.put("/api/v1/trip/inquiries/{inquiry_id}", response_model=schemas.InquiryListItemSchema)
+def update_inquiry_status(
+    inquiry_id: str,
+    data: schemas.InquiryStatusUpdateSchema,
+    db: Session = Depends(get_db),
+    _=Depends(require_admin),
+):
+    inquiry = crud.get_inquiry_by_id(db, inquiry_id)
+    if not inquiry:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Inquiry not found")
+    inquiry = crud.update_inquiry_status(db, inquiry, data.status)
+    return crud.serialize_inquiry(inquiry)
+
+
+@app.delete("/api/v1/trip/inquiries/{inquiry_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_inquiry(
+    inquiry_id: str,
+    db: Session = Depends(get_db),
+    _=Depends(require_admin),
+):
+    inquiry = crud.get_inquiry_by_id(db, inquiry_id)
+    if not inquiry:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Inquiry not found")
+    crud.delete_inquiry(db, inquiry)
+    return None
 
 
 @app.post("/api/v1/trip/newsletter", response_model=schemas.NewsletterResponseSchema, status_code=status.HTTP_201_CREATED)
-def subscribe_newsletter(newsletter_in: schemas.NewsletterCreateSchema, db: Session = Depends(get_db)):
-    crud.create_newsletter_subscription(db, newsletter_in.email)
+def subscribe_newsletter(
+    newsletter_in: schemas.NewsletterCreateSchema,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    _, created = crud.create_newsletter_subscription(db, newsletter_in.email)
+    if created:
+        # Sent in the background so the request doesn't wait on outbound SMTP;
+        # failures are logged inside send_welcome_email and never surface here.
+        background_tasks.add_task(send_welcome_email, newsletter_in.email)
     return {"status": "subscribed"}

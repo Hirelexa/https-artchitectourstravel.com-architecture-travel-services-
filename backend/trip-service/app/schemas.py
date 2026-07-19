@@ -187,6 +187,17 @@ class InquiryResponseSchema(BaseModel):
     status: str
 
 
+class InquiryStatusUpdateSchema(BaseModel):
+    status: str
+
+    @field_validator("status")
+    @classmethod
+    def validate_status(cls, v: str) -> str:
+        if v not in ("received", "in_review", "responded", "closed"):
+            raise ValueError("status must be one of 'received', 'in_review', 'responded', 'closed'")
+        return v
+
+
 class InquiryListItemSchema(BaseModel):
     id: UUID
     firstName: str
@@ -199,6 +210,7 @@ class InquiryListItemSchema(BaseModel):
     message: str
     language: str
     subscribeNewsletter: bool
+    status: str
     createdAt: datetime
 
 

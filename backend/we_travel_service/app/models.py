@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Integer, Float, Boolean, ForeignKey, DateTime, Text, Enum
+from sqlalchemy import Column, String, Integer, Float, Boolean, ForeignKey, DateTime, Text, Enum, UniqueConstraint
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 import uuid
@@ -209,6 +209,19 @@ class Trip(Base):
     tours           = relationship("Tour", back_populates="trip")
     itineraries     = relationship("Itinerary", back_populates="trip", cascade="all, delete")
     resources       = relationship("Resource", back_populates="trip")
+
+
+class TripPublishNotification(Base):
+    """Ledger of which subscribers were already emailed about which trip, so a trip
+    that gets unpublished/republished (or a background task retried) never sends
+    the same subscriber a duplicate 'new trip' email."""
+    __tablename__ = "trip_publish_notifications"
+    __table_args__ = (UniqueConstraint("trip_id", "subscriber_email", name="uq_trip_notification_trip_email"),)
+
+    id               = Column(String, primary_key=True, default=generate_uuid)
+    trip_id          = Column(String, ForeignKey("trips.id"), nullable=False)
+    subscriber_email = Column(String, nullable=False)
+    sent_at          = Column(DateTime(timezone=True), server_default=func.now())
 
 
 class Resource(Base):

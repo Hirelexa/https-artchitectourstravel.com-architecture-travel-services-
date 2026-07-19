@@ -22,10 +22,11 @@ def list_public_tours(
     city: Optional[str] = None,
     limit: Optional[int] = None,
     page: Optional[int] = None,
+    site: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
     trips, total, page, limit = PublicTourCRUD.list_public_trips(
-        db, slugs=_split_csv(slugs), city=city, limit=limit, page=page
+        db, slugs=_split_csv(slugs), city=city, limit=limit, page=page, site=site
     )
     data = [
         trip_to_public_list_item(t, PublicTourCRUD.related_slugs(db, t))
@@ -39,8 +40,8 @@ def list_public_tours(
     response_model=schemas.PublicTourDetail,
     responses={404: {"description": "Tour not found"}},
 )
-def get_public_tour(slug: str, db: Session = Depends(get_db)):
-    trip = PublicTourCRUD.get_public_trip_by_slug(db, slug)
+def get_public_tour(slug: str, site: Optional[str] = None, db: Session = Depends(get_db)):
+    trip = PublicTourCRUD.get_public_trip_by_slug(db, slug, site=site)
     if trip is None:
         return JSONResponse(status_code=404, content={"error": "Tour not found"})
     return trip_to_public_detail(trip, PublicTourCRUD.related_slugs(db, trip))

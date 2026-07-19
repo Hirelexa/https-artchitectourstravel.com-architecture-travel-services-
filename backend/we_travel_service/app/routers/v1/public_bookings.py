@@ -25,6 +25,11 @@ class PublicBookingCreate(BaseModel):
     travelers: int = Field(..., gt=0)
     paymentMethod: str
     paymentToken: str | None = None
+    # Selected from the trip page's date picker (PublicTourDeparture.tourId / .date).
+    # Either can identify the exact departure; when neither matches, we fall back to
+    # "first available with capacity" (or auto-create one) so booking never hard-fails.
+    tourId: str | None = None
+    departureDate: str | None = None  # ISO date, e.g. "2026-11-05"
 
 
 class PublicBookingResponse(BaseModel):
@@ -33,7 +38,16 @@ class PublicBookingResponse(BaseModel):
     message: str
 
 
-def _get_or_create_tour(db: Session, trip: models.Trip, travelers: int) -> models.Tour:
+def _get_or_create_tour(db: Session, trip: models.Trip, travelers: int, tour_id: str | None, departure_date: str | None) -> models.Tour:
+    if tour_id:
+        for tour in trip.tours:
+            if tour.id == tour_id:
+                return tour
+    if departure_date:
+        for tour in trip.tours:
+            if tour.departure_date and tour.departure_date.date().isoformat() == departure_date:
+                return tour
+
     for tour in trip.tours:
         if tour.status == "scheduled" and (tour.available_slots - tour.booked_slots) >= travelers:
             return tour
@@ -78,7 +92,7 @@ def create_public_booking(data: PublicBookingCreate, db: Session = Depends(get_d
     if not trip or trip.status == models.TripStatus.DRAFT:
         raise HTTPException(status_code=404, detail="Trip not found")
 
-    tour = _get_or_create_tour(db, trip, data.travelers)
+    tour = _get_or_create_tour(db, trip, data.travelers, data.tourId, data.departureDate)
     if (tour.available_slots - tour.booked_slots) < data.travelers:
         raise HTTPException(status_code=400, detail="Not enough slots available for this departure")
 

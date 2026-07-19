@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from typing import List, Optional
@@ -1369,6 +1370,17 @@ def _is_public_trip(trip: models.Trip, metadata: dict) -> bool:
     return metadata.get("visibility", "public") != "private"
 
 
+def _matches_site(metadata: dict, site: Optional[str]) -> bool:
+    """`tripType` ('trip' | 'tour' | 'both') marks which public site a Trip should
+    appear on. Unset/'both' shows on either — keeps pre-existing trips visible
+    on both artchitectours-grid-journey and architectural-canvas until an admin
+    narrows them down via the wizard's "Show on" field."""
+    if not site:
+        return True
+    trip_type = (metadata.get("tripType") or "").lower()
+    return trip_type in ("", "both", site.lower())
+
+
 def _trip_meta_rows(trip: models.Trip) -> list:
     rows = []
     if trip.duration_days:
@@ -1409,6 +1421,7 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list) -> dict:
         "gallery": gallery,
         "meta": _trip_meta_rows(trip),
         "relatedSlugs": related_slugs,
+        "departures": _trip_departures(trip),
     }
 
 
@@ -1530,6 +1543,37 @@ def _trip_hotels(trip: models.Trip) -> list:
     return lines
 
 
+_BOOKABLE_TOUR_STATUSES = {"scheduled", "confirmed"}
+
+
+def _trip_departures(trip: models.Trip) -> list:
+    """Real Tour rows (Inventory > Tours) with open capacity — this is what the public
+    site's date picker offers, and what a booking actually gets attached to."""
+    now = datetime.now(timezone.utc)
+    departures = []
+    for t in trip.tours:
+        if t.status not in _BOOKABLE_TOUR_STATUSES:
+            continue
+        if not t.departure_date:
+            continue
+        departure_date = t.departure_date
+        if departure_date.tzinfo is None:
+            departure_date = departure_date.replace(tzinfo=timezone.utc)
+        if departure_date < now:
+            continue
+        remaining = (t.available_slots or 0) - (t.booked_slots or 0)
+        if remaining <= 0:
+            continue
+        departures.append({
+            "tourId": t.id,
+            "date": departure_date.date().isoformat(),
+            "returnDate": t.return_date.date().isoformat() if t.return_date else None,
+            "availableSlots": remaining,
+        })
+    departures.sort(key=lambda d: d["date"])
+    return departures
+
+
 def trip_to_public_detail(trip: models.Trip, related_slugs: list) -> dict:
     metadata = _parse_trip_metadata(trip)
     item = trip_to_public_list_item(trip, related_slugs)
@@ -1559,8 +1603,9 @@ class PublicTourCRUD:
         )
 
     @staticmethod
-    def _is_public(trip: models.Trip) -> bool:
-        return _is_public_trip(trip, _parse_trip_metadata(trip))
+    def _is_public(trip: models.Trip, site: Optional[str] = None) -> bool:
+        metadata = _parse_trip_metadata(trip)
+        return _is_public_trip(trip, metadata) and _matches_site(metadata, site)
 
     @staticmethod
     def list_public_trips(
@@ -1569,6 +1614,7 @@ class PublicTourCRUD:
         city: Optional[str] = None,
         limit: Optional[int] = None,
         page: Optional[int] = None,
+        site: Optional[str] = None,
     ):
         query = PublicTourCRUD._base_query(db)
         if slugs:
@@ -1577,7 +1623,7 @@ class PublicTourCRUD:
             query = query.filter(func.lower(models.Trip.destination) == city.lower())
         query = query.order_by(models.Trip.created_at.desc())
 
-        trips = [t for t in query.all() if PublicTourCRUD._is_public(t)]
+        trips = [t for t in query.all() if PublicTourCRUD._is_public(t, site)]
         total = len(trips)
         if page is not None:
             page = max(page, 1)
@@ -1588,9 +1634,9 @@ class PublicTourCRUD:
         return trips, total, page, limit
 
     @staticmethod
-    def get_public_trip_by_slug(db: Session, slug: str) -> Optional[models.Trip]:
+    def get_public_trip_by_slug(db: Session, slug: str, site: Optional[str] = None) -> Optional[models.Trip]:
         trip = db.query(models.Trip).filter(models.Trip.slug == slug).first()
-        if trip is None or not PublicTourCRUD._is_public(trip):
+        if trip is None or not PublicTourCRUD._is_public(trip, site):
             return None
         return trip
 
