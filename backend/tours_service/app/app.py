@@ -171,6 +171,30 @@ def list_reviews(context: str | None = None, limit: int | None = None, db: Sessi
     return {"data": [crud.review_to_out(item) for item in items], "meta": {"total": total}}
 
 
+@app.post("/api/reviews", response_model=schemas.ReviewOut, status_code=201)
+def create_review(review_in: schemas.ReviewCreate, db: Session = Depends(get_db)):
+    r = crud.create_review(db, review_in)
+    return crud.review_to_out(r)
+
+
+@app.put("/api/reviews/{review_id}", response_model=schemas.ReviewOut)
+def update_review(review_id: int, review_in: schemas.ReviewUpdate, db: Session = Depends(get_db)):
+    r = db.query(models.Review).filter(models.Review.id == review_id).first()
+    if r is None:
+        return JSONResponse(status_code=404, content={"error": "Review not found"})
+    updated = crud.update_review(db, r, review_in)
+    return crud.review_to_out(updated)
+
+
+@app.delete("/api/reviews/{review_id}", status_code=204)
+def delete_review(review_id: int, db: Session = Depends(get_db)):
+    r = db.query(models.Review).filter(models.Review.id == review_id).first()
+    if r is None:
+        return JSONResponse(status_code=404, content={"error": "Review not found"})
+    crud.delete_review(db, r)
+    return Response(status_code=204)
+
+
 # ---------------------------------------------------------------------------
 # Testimonials
 # ---------------------------------------------------------------------------
@@ -217,6 +241,30 @@ def list_blog_posts(limit: int | None = None, tag: str | None = None, db: Sessio
     return {"data": [crud.blog_post_to_out(item) for item in items], "meta": {"total": total}}
 
 
+@app.post("/api/blog-posts", response_model=schemas.BlogPostOut, status_code=201)
+def create_blog_post(post_in: schemas.BlogPostCreate, db: Session = Depends(get_db)):
+    post = crud.create_blog_post(db, post_in)
+    return crud.blog_post_to_out(post)
+
+
+@app.put("/api/blog-posts/{post_id}", response_model=schemas.BlogPostOut)
+def update_blog_post(post_id: int, post_in: schemas.BlogPostUpdate, db: Session = Depends(get_db)):
+    post = db.query(models.BlogPost).filter(models.BlogPost.id == post_id).first()
+    if post is None:
+        return JSONResponse(status_code=404, content={"error": "Blog post not found"})
+    updated = crud.update_blog_post(db, post, post_in)
+    return crud.blog_post_to_out(updated)
+
+
+@app.delete("/api/blog-posts/{post_id}", status_code=204)
+def delete_blog_post(post_id: int, db: Session = Depends(get_db)):
+    post = db.query(models.BlogPost).filter(models.BlogPost.id == post_id).first()
+    if post is None:
+        return JSONResponse(status_code=404, content={"error": "Blog post not found"})
+    crud.delete_blog_post(db, post)
+    return Response(status_code=204)
+
+
 # ---------------------------------------------------------------------------
 # News
 # ---------------------------------------------------------------------------
@@ -226,6 +274,30 @@ def list_blog_posts(limit: int | None = None, tag: str | None = None, db: Sessio
 def list_news(limit: int | None = None, db: Session = Depends(get_db)):
     items = crud.list_news(db, limit=limit)
     return {"data": [crud.news_article_to_out(item) for item in items]}
+
+
+@app.post("/api/news", response_model=schemas.NewsArticleOut, status_code=201)
+def create_news(news_in: schemas.NewsArticleCreate, db: Session = Depends(get_db)):
+    article = crud.create_news_article(db, news_in)
+    return crud.news_article_to_out(article)
+
+
+@app.put("/api/news/{news_id}", response_model=schemas.NewsArticleOut)
+def update_news(news_id: int, news_in: schemas.NewsArticleUpdate, db: Session = Depends(get_db)):
+    article = db.query(models.NewsArticle).filter(models.NewsArticle.id == news_id).first()
+    if article is None:
+        return JSONResponse(status_code=404, content={"error": "News article not found"})
+    updated = crud.update_news_article(db, article, news_in)
+    return crud.news_article_to_out(updated)
+
+
+@app.delete("/api/news/{news_id}", status_code=204)
+def delete_news(news_id: int, db: Session = Depends(get_db)):
+    article = db.query(models.NewsArticle).filter(models.NewsArticle.id == news_id).first()
+    if article is None:
+        return JSONResponse(status_code=404, content={"error": "News article not found"})
+    crud.delete_news_article(db, article)
+    return Response(status_code=204)
 
 
 # ---------------------------------------------------------------------------

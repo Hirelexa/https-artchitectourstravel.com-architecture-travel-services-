@@ -1,4 +1,5 @@
 import io
+import datetime
 
 import cloudinary
 import cloudinary.uploader
@@ -171,6 +172,36 @@ def review_to_out(review: models.Review) -> dict:
     }
 
 
+def create_review(db: Session, review_in: schemas.ReviewCreate) -> models.Review:
+    db_obj = models.Review(
+        context_type=review_in.context,
+        author_name=review_in.authorName,
+        body=review_in.body,
+        created_at=datetime.datetime.now(datetime.timezone.utc)
+    )
+    db.add(db_obj)
+    db.commit()
+    db.refresh(db_obj)
+    return db_obj
+
+
+def update_review(db: Session, review: models.Review, review_in: schemas.ReviewUpdate) -> models.Review:
+    if review_in.context is not None:
+        review.context_type = review_in.context
+    if review_in.authorName is not None:
+        review.author_name = review_in.authorName
+    if review_in.body is not None:
+        review.body = review_in.body
+    db.commit()
+    db.refresh(review)
+    return review
+
+
+def delete_review(db: Session, review: models.Review):
+    db.delete(review)
+    db.commit()
+
+
 # ---------------------------------------------------------------------------
 # Testimonials
 # ---------------------------------------------------------------------------
@@ -254,6 +285,39 @@ def blog_post_to_out(post: models.BlogPost) -> dict:
     }
 
 
+def create_blog_post(db: Session, post_in: schemas.BlogPostCreate) -> models.BlogPost:
+    db_obj = models.BlogPost(
+        title=post_in.title,
+        image_url=post_in.image_url,
+        tag=post_in.tag,
+        url=post_in.url,
+        published_at=datetime.datetime.now(datetime.timezone.utc)
+    )
+    db.add(db_obj)
+    db.commit()
+    db.refresh(db_obj)
+    return db_obj
+
+
+def update_blog_post(db: Session, post: models.BlogPost, post_in: schemas.BlogPostUpdate) -> models.BlogPost:
+    if post_in.title is not None:
+        post.title = post_in.title
+    if post_in.image_url is not None:
+        post.image_url = post_in.image_url
+    if post_in.tag is not None:
+        post.tag = post_in.tag
+    if post_in.url is not None:
+        post.url = post_in.url
+    db.commit()
+    db.refresh(post)
+    return post
+
+
+def delete_blog_post(db: Session, post: models.BlogPost):
+    db.delete(post)
+    db.commit()
+
+
 # ---------------------------------------------------------------------------
 # News
 # ---------------------------------------------------------------------------
@@ -275,6 +339,39 @@ def news_article_to_out(article: models.NewsArticle) -> dict:
         "url": article.url,
         "publishedAt": article.published_at,
     }
+
+
+def create_news_article(db: Session, news_in: schemas.NewsArticleCreate) -> models.NewsArticle:
+    db_obj = models.NewsArticle(
+        title=news_in.title,
+        body=news_in.body,
+        image_url=news_in.image_url,
+        url=news_in.url,
+        published_at=datetime.datetime.now(datetime.timezone.utc)
+    )
+    db.add(db_obj)
+    db.commit()
+    db.refresh(db_obj)
+    return db_obj
+
+
+def update_news_article(db: Session, article: models.NewsArticle, news_in: schemas.NewsArticleUpdate) -> models.NewsArticle:
+    if news_in.title is not None:
+        article.title = news_in.title
+    if news_in.body is not None:
+        article.body = news_in.body
+    if news_in.image_url is not None:
+        article.image_url = news_in.image_url
+    if news_in.url is not None:
+        article.url = news_in.url
+    db.commit()
+    db.refresh(article)
+    return article
+
+
+def delete_news_article(db: Session, article: models.NewsArticle):
+    db.delete(article)
+    db.commit()
 
 
 # ---------------------------------------------------------------------------
