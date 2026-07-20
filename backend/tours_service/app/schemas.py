@@ -90,6 +90,18 @@ class ReviewsResponse(BaseModel):
     meta: ListMeta
 
 
+class ReviewCreate(BaseModel):
+    context: str
+    authorName: str
+    body: str
+
+
+class ReviewUpdate(BaseModel):
+    context: str | None = None
+    authorName: str | None = None
+    body: str | None = None
+
+
 # ---------------------------------------------------------------------------
 # Testimonials
 # ---------------------------------------------------------------------------
@@ -137,6 +149,20 @@ class BlogPostsResponse(BaseModel):
     meta: ListMeta
 
 
+class BlogPostCreate(BaseModel):
+    title: str
+    image_url: str
+    tag: str = "Guide"
+    url: str
+
+
+class BlogPostUpdate(BaseModel):
+    title: str | None = None
+    image_url: str | None = None
+    tag: str | None = None
+    url: str | None = None
+
+
 # ---------------------------------------------------------------------------
 # News
 # ---------------------------------------------------------------------------
@@ -153,6 +179,20 @@ class NewsArticleOut(BaseModel):
 
 class NewsResponse(BaseModel):
     data: list[NewsArticleOut]
+
+
+class NewsArticleCreate(BaseModel):
+    title: str
+    body: str
+    image_url: str
+    url: str
+
+
+class NewsArticleUpdate(BaseModel):
+    title: str | None = None
+    body: str | None = None
+    image_url: str | None = None
+    url: str | None = None
 
 
 # ---------------------------------------------------------------------------

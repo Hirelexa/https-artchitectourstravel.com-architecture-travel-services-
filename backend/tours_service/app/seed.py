@@ -173,20 +173,20 @@ BLOG_POSTS = [
 # src/routes/tours.tsx — NEWS (feeds GET /api/news)
 TOUR_NEWS = [
     (
-        "/src/assets/tour-news/barcelona-news.jpg",
+        "https://images.unsplash.com/photo-1539037116277-4db20889f2d4?w=800&auto=format&fit=crop",
         "New booking tool for tours in Barcelona",
         "Try it and explore Barcelona's architecture with our architect guide.",
         "https://www.artchitectours.com/tours-in-barcelona-discover-city/",
     ),
     (
-        "/src/assets/tour-news/tokyo-news.jpg",
+        "https://images.unsplash.com/photo-1503899036084-c55cdd92da26?w=800&auto=format&fit=crop",
         "Architectural tours in Tokyo, a success",
         "In 6 months we ran more than 70 architecture tours guided by expert architects in Tokyo — "
         "over 1,300 people in June alone.",
         "https://www.artchitectours.com/architectural-tours-in-tokyo-a-success/",
     ),
     (
-        "/src/assets/tour-news/global-news.jpg",
+        "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=800&auto=format&fit=crop",
         "Over 2,000 people worldwide in a single month",
         "A look back at one of our busiest months running architecture tours across our network of cities.",
         "https://www.artchitectours.com/in-september-we-host-over-2000-people-worldwide/",

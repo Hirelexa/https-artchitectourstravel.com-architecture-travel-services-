@@ -8,9 +8,11 @@ def send_smtp_email(to_email: str, subject: str, html_body: str):
     Sends an email using standard library smtplib with TLS.
     """
     try:
+        from_sender = settings.smtp_from or settings.smtp_user or "info@hirelexa.com"
+        
         msg = MIMEMultipart("alternative")
         msg["Subject"] = subject
-        msg["From"] = settings.smtp_from
+        msg["From"] = from_sender
         msg["To"] = to_email
 
         # Attach HTML content
@@ -18,17 +20,19 @@ def send_smtp_email(to_email: str, subject: str, html_body: str):
         msg.attach(part)
 
         # Connect to server
-        server = smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=15)
+        host = settings.smtp_host or "smtp.gmail.com"
+        port = settings.smtp_port or 587
+        server = smtplib.SMTP(host, port, timeout=15)
         
         # Start TLS if required/supported
-        if settings.smtp_port == 587 or not settings.smtp_secure:
+        if port == 587 or not settings.smtp_secure:
             server.starttls()
             
         # Log in if user/pass are provided
         if settings.smtp_user and settings.smtp_pass:
             server.login(settings.smtp_user, settings.smtp_pass)
             
-        server.sendmail(settings.smtp_from, to_email, msg.as_string())
+        server.sendmail(from_sender, to_email, msg.as_string())
         server.quit()
         print(f"[Email Service] Successfully sent email to {to_email}")
         return True
