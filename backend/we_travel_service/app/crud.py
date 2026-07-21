@@ -427,6 +427,12 @@ class TripCRUD:
 
     @staticmethod
     def delete(db: Session, trip: models.Trip):
+        # These reference trips.id with ON DELETE NO ACTION and aren't covered by an
+        # ORM cascade on Trip, so they must be cleared manually or the FK blocks the delete.
+        db.query(models.TripPublishNotification).filter(models.TripPublishNotification.trip_id == trip.id).delete()
+        db.query(models.TripReview).filter(models.TripReview.trip_id == trip.id).delete()
+        db.query(models.Resource).filter(models.Resource.trip_id == trip.id).delete()
+        db.query(models.Tour).filter(models.Tour.trip_id == trip.id).delete()
         db.delete(trip)
         db.commit()
 
