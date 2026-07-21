@@ -1106,6 +1106,7 @@ class PublicTourListItem(BaseModel):
     slug: str
     title: str
     city: str
+    country: Optional[str] = None
     heroImage: str
     gallery: List[str] = []
     meta: List[PublicTourMetaOut] = []
@@ -1119,6 +1120,12 @@ class PublicTourProgramDay(BaseModel):
     title: str
     body: str
 
+class PublicHotelItem(BaseModel):
+    image: Optional[str] = None
+    title: str
+    location: Optional[str] = None
+    price: Optional[str] = None
+
 class PublicTourDetail(PublicTourListItem):
     description: List[str] = []
     sourceUrl: Optional[str] = None
@@ -1130,7 +1137,7 @@ class PublicTourDetail(PublicTourListItem):
     status: Optional[str] = None
     program: List[PublicTourProgramDay] = []
     highlights: List[str] = []
-    hotels: List[str] = []
+    hotels: List[PublicHotelItem] = []
     bookingConditions: List[str] = []
     cancellation: List[str] = []
     included: List[str] = []
