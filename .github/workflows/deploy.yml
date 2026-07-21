@@ -46,7 +46,7 @@ jobs:
           echo "image=$IMAGE_URI" >> "$GITHUB_OUTPUT"
 
           TRIP_IMAGE_URI=$ECR_REGISTRY/$TRIP_ECR_REPOSITORY:${{ github.sha }}
-          docker build -t $TRIP_IMAGE_URI ./backend/trip-service
+          docker build -t $TRIP_IMAGE_URI -f backend/trip-service/Dockerfile .
           docker tag $TRIP_IMAGE_URI $ECR_REGISTRY/$TRIP_ECR_REPOSITORY:latest
           docker push $TRIP_IMAGE_URI
           docker push $ECR_REGISTRY/$TRIP_ECR_REPOSITORY:latest
