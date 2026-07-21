@@ -386,12 +386,28 @@ class ResourceCRUD:
 # ════════════════════════════════════════
 class TripCRUD:
     @staticmethod
+    def _complete_if_past(db: Session, trip: models.Trip) -> models.Trip:
+        if (
+            trip.end_date
+            and trip.status in (models.TripStatus.UPCOMING, models.TripStatus.ACTIVE)
+            and trip.end_date.replace(tzinfo=trip.end_date.tzinfo or timezone.utc) < datetime.now(timezone.utc)
+        ):
+            trip.status = models.TripStatus.PAST
+            db.commit()
+            db.refresh(trip)
+        return trip
+
+    @staticmethod
     def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.Trip]:
-        return db.query(models.Trip).offset(skip).limit(limit).all()
+        trips = db.query(models.Trip).offset(skip).limit(limit).all()
+        return [TripCRUD._complete_if_past(db, t) for t in trips]
 
     @staticmethod
     def get_by_id(db: Session, trip_id: str) -> Optional[models.Trip]:
-        return db.query(models.Trip).filter(models.Trip.id == trip_id).first()
+        trip = db.query(models.Trip).filter(models.Trip.id == trip_id).first()
+        if trip:
+            trip = TripCRUD._complete_if_past(db, trip)
+        return trip
 
     @staticmethod
     def create(db: Session, trip: schemas.TripCreate) -> models.Trip:
@@ -1408,7 +1424,18 @@ def _trip_description(trip: models.Trip, metadata: dict) -> list:
     return paragraphs
 
 
-def trip_to_public_list_item(trip: models.Trip, related_slugs: list) -> dict:
+def _trip_country(db: Optional[Session], trip: models.Trip) -> Optional[str]:
+    if db is None or not trip.destination:
+        return None
+    dest = (
+        db.query(models.Destination)
+        .filter(func.lower(models.Destination.name) == trip.destination.lower())
+        .first()
+    )
+    return dest.country if dest else None
+
+
+def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optional[Session] = None) -> dict:
     metadata = _parse_trip_metadata(trip)
     gallery = [url for url in (metadata.get("gallery") or []) if url] or (
         [trip.cover_image] if trip.cover_image else []
@@ -1417,6 +1444,7 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list) -> dict:
         "slug": trip.slug,
         "title": trip.title,
         "city": trip.destination,
+        "country": _trip_country(db, trip),
         "heroImage": trip.cover_image or (gallery[0] if gallery else _PLACEHOLDER_IMAGE),
         "gallery": gallery,
         "meta": _trip_meta_rows(trip),
@@ -1529,8 +1557,9 @@ def _trip_booking_conditions(trip: models.Trip, metadata: dict) -> list:
 
 def _trip_hotels(trip: models.Trip) -> list:
     """Prefer real Resource rows (Inventory > Resource List, linked via trip_id) over the
-    old trip_metadata.hotels JSON fallback."""
-    lines = []
+    old trip_metadata.hotels JSON fallback. Resources have no image/location/price of
+    their own, so they only ever populate the title."""
+    hotels = []
     for r in trip.resources:
         if r.resource_type != "accommodation":
             continue
@@ -1539,8 +1568,31 @@ def _trip_hotels(trip: models.Trip) -> list:
             bits.append(f"{r.capacity} pax/room")
         if r.quantity and r.quantity > 1:
             bits.append(f"{r.quantity} rooms")
-        lines.append(" - ".join(bits))
-    return lines
+        hotels.append({"image": None, "title": " - ".join(bits), "location": None, "price": None})
+    return hotels
+
+
+def _metadata_hotel_list(items) -> list:
+    """trip_metadata.hotels comes from A-T-T's HotelCard editor: {id, image, title,
+    location, price}. Older trips may still have the plain ItemList shape ({id, label})
+    or a bare string — normalize all of these into the structured public hotel shape."""
+    if not items:
+        return []
+    out = []
+    for item in items:
+        if isinstance(item, str):
+            if item.strip():
+                out.append({"image": None, "title": item.strip(), "location": None, "price": None})
+        elif isinstance(item, dict):
+            title = item.get("title") or item.get("label") or item.get("name")
+            if title:
+                out.append({
+                    "image": item.get("image") or None,
+                    "title": title,
+                    "location": item.get("location") or None,
+                    "price": item.get("price") or None,
+                })
+    return out
 
 
 _BOOKABLE_TOUR_STATUSES = {"scheduled", "confirmed"}
@@ -1574,9 +1626,9 @@ def _trip_departures(trip: models.Trip) -> list:
     return departures
 
 
-def trip_to_public_detail(trip: models.Trip, related_slugs: list) -> dict:
+def trip_to_public_detail(trip: models.Trip, related_slugs: list, db: Optional[Session] = None) -> dict:
     metadata = _parse_trip_metadata(trip)
-    item = trip_to_public_list_item(trip, related_slugs)
+    item = trip_to_public_list_item(trip, related_slugs, db)
     item["description"] = _trip_description(trip, metadata)
     item["sourceUrl"] = None
     item["price"] = _trip_price(trip, metadata)
@@ -1585,7 +1637,7 @@ def trip_to_public_detail(trip: models.Trip, related_slugs: list) -> dict:
     item["status"] = _PUBLIC_STATUS_MAP.get(trip.status)
     item["program"] = _trip_program(trip)
     item["highlights"] = _metadata_string_list(metadata.get("highlights"))
-    item["hotels"] = _trip_hotels(trip) or _metadata_string_list(metadata.get("hotels"))
+    item["hotels"] = _metadata_hotel_list(metadata.get("hotels")) or _trip_hotels(trip)
     item["bookingConditions"] = _trip_booking_conditions(trip, metadata)
     item["cancellation"] = _metadata_string_list(metadata.get("cancellation"))
     item["included"] = _split_lines(trip.includes) or _metadata_string_list(metadata.get("includedItems"))
