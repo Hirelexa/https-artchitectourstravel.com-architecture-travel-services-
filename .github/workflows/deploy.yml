@@ -82,6 +82,7 @@ jobs:
           key: ${{ secrets.EC2_SSH_KEY }}
           envs: ECR_IMAGE,TRIP_IMAGE
           script: |
+            set -e
             cd ~/ATAT_backend1
             git fetch origin main
             git reset --hard origin/main
