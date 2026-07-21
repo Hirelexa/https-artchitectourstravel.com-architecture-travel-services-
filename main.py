@@ -68,10 +68,13 @@ async def lifespan(app: FastAPI):
     # 2. Tours Service Initialization & Seeding
     try:
         from backend.tours_service.app.db_config import Base as ToursBase, engine as tours_engine
-        from backend.tours_service.app.seed import run as run_tours_seed
         ToursBase.metadata.create_all(bind=tours_engine)
         print("Tours database tables initialized.")
-        # Only seed if db has 0 destinations
+    except Exception as e:
+        print(f"[Warning] Failed to initialize tours database tables: {e}")
+
+    try:
+        from backend.tours_service.app.seed import run as run_tours_seed
         from backend.tours_service.app.db_config import SessionLocal as ToursSessionLocal
         from backend.tours_service.app.models import Destination
         tours_db = ToursSessionLocal()
@@ -84,15 +87,18 @@ async def lifespan(app: FastAPI):
         finally:
             tours_db.close()
     except Exception as e:
-        print(f"[Warning] Failed to initialize/seed tours database: {e}")
+        print(f"[Warning] Failed to seed tours database: {e}")
 
     # 3. We Travel Service Initialization & Seeding
     try:
         from backend.we_travel_service.app.db_config import Base as WeTravelBase, engine as wetravel_engine
-        from backend.we_travel_service.seed import seed_db as seed_wetravel_db
         WeTravelBase.metadata.create_all(bind=wetravel_engine)
         print("We Travel database tables initialized.")
-        # Only seed if database has 0 contacts
+    except Exception as e:
+        print(f"[Warning] Failed to initialize we_travel database tables: {e}")
+
+    try:
+        from backend.we_travel_service.seed import seed_db as seed_wetravel_db
         from backend.we_travel_service.app.db_config import SessionLocal as WeTravelSessionLocal
         from backend.we_travel_service.app.models import Contact
         wetravel_db = WeTravelSessionLocal()
@@ -105,7 +111,7 @@ async def lifespan(app: FastAPI):
         finally:
             wetravel_db.close()
     except Exception as e:
-        print(f"[Warning] Failed to initialize/seed we_travel database: {e}")
+        print(f"[Warning] Failed to seed we_travel database: {e}")
 
     yield
 
