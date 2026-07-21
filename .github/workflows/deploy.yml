@@ -8,6 +8,7 @@ on:
 env:
   AWS_REGION: ap-south-1
   ECR_REPOSITORY: travel-os-app
+  TRIP_ECR_REPOSITORY: travel-os-trip
   EC2_SG_ID: sg-0afa0dbcea17cbd1f
 
 jobs:
@@ -15,6 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       image: ${{ steps.build.outputs.image }}
+      trip_image: ${{ steps.build.outputs.trip_image }}
       registry: ${{ steps.ecr-login.outputs.registry }}
     steps:
       - name: Checkout code
@@ -31,7 +33,7 @@ jobs:
         id: ecr-login
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Build, tag, and push image
+      - name: Build, tag, and push images
         id: build
         env:
           ECR_REGISTRY: ${{ steps.ecr-login.outputs.registry }}
@@ -42,6 +44,13 @@ jobs:
           docker push $IMAGE_URI
           docker push $ECR_REGISTRY/$ECR_REPOSITORY:latest
           echo "image=$IMAGE_URI" >> "$GITHUB_OUTPUT"
+
+          TRIP_IMAGE_URI=$ECR_REGISTRY/$TRIP_ECR_REPOSITORY:${{ github.sha }}
+          docker build -t $TRIP_IMAGE_URI ./backend/trip-service
+          docker tag $TRIP_IMAGE_URI $ECR_REGISTRY/$TRIP_ECR_REPOSITORY:latest
+          docker push $TRIP_IMAGE_URI
+          docker push $ECR_REGISTRY/$TRIP_ECR_REPOSITORY:latest
+          echo "trip_image=$TRIP_IMAGE_URI" >> "$GITHUB_OUTPUT"
 
   deploy:
     needs: build-and-push
@@ -71,15 +80,16 @@ jobs:
           host: ${{ secrets.EC2_HOST }}
           username: ubuntu
           key: ${{ secrets.EC2_SSH_KEY }}
-          envs: ECR_IMAGE
+          envs: ECR_IMAGE,TRIP_IMAGE
           script: |
             cd ~/ATAT_backend1
             git fetch origin main
             git reset --hard origin/main
             aws ecr get-login-password --region ap-south-1 | docker login --username AWS --password-stdin ${{ needs.build-and-push.outputs.registry }}
             export ECR_IMAGE=${{ needs.build-and-push.outputs.image }}
-            echo "ECR_IMAGE=$ECR_IMAGE" > .ecr_image.env
-            sudo -E docker compose --env-file .env --env-file .ecr_image.env pull app
+            export TRIP_IMAGE=${{ needs.build-and-push.outputs.trip_image }}
+            printf 'ECR_IMAGE=%s\nTRIP_IMAGE=%s\n' "$ECR_IMAGE" "$TRIP_IMAGE" > .ecr_image.env
+            sudo -E docker compose --env-file .env --env-file .ecr_image.env pull app trip-service
             sudo -E docker compose --env-file .env --env-file .ecr_image.env up -d
             sudo docker image prune -f
 
