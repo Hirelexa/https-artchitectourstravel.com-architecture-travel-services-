@@ -1,0 +1,129 @@
+import secrets
+from datetime import datetime, timedelta
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, EmailStr, Field
+from sqlalchemy.orm import Session
+
+from ...db_config import get_db
+from ... import models
+from ...crud import TourCRUD, BookingCRUD, PaymentCRUD, InvoiceCRUD
+from ...utils.security import hash_password
+
+router = APIRouter()
+
+# Fallback price used only when a trip has no packages configured yet —
+# keeps the public booking flow usable while pricing is being set up.
+_FALLBACK_PRICE_PER_TRAVELER = 0.0
+
+
+class PublicBookingCreate(BaseModel):
+    tripSlug: str
+    name: str
+    email: EmailStr
+    phone: str
+    travelers: int = Field(..., gt=0)
+    paymentMethod: str
+    paymentToken: str | None = None
+    # Selected from the trip page's date picker (PublicTourDeparture.tourId / .date).
+    # Either can identify the exact departure; when neither matches, we fall back to
+    # "first available with capacity" (or auto-create one) so booking never hard-fails.
+    tourId: str | None = None
+    departureDate: str | None = None  # ISO date, e.g. "2026-11-05"
+
+
+class PublicBookingResponse(BaseModel):
+    id: str
+    status: str
+    message: str
+
+
+def _get_or_create_tour(db: Session, trip: models.Trip, travelers: int, tour_id: str | None, departure_date: str | None) -> models.Tour:
+    if tour_id:
+        for tour in trip.tours:
+            if tour.id == tour_id:
+                return tour
+    if departure_date:
+        for tour in trip.tours:
+            if tour.departure_date and tour.departure_date.date().isoformat() == departure_date:
+                return tour
+
+    for tour in trip.tours:
+        if tour.status == "scheduled" and (tour.available_slots - tour.booked_slots) >= travelers:
+            return tour
+
+    departure = trip.start_date or (datetime.utcnow() + timedelta(days=30))
+    ret = trip.end_date or (departure + timedelta(days=trip.duration_days or 7))
+    return TourCRUD.create(db, {
+        "trip_id": trip.id,
+        "departure_date": departure,
+        "return_date": ret,
+        "status": "scheduled",
+        "available_slots": trip.max_pax or 20,
+        "booked_slots": 0,
+    })
+
+
+def _get_or_create_guest(db: Session, name: str, email: str) -> models.User:
+    user = db.query(models.User).filter(models.User.email == email).first()
+    if user:
+        return user
+    user = models.User(
+        email=email,
+        hashed_password=hash_password(secrets.token_urlsafe(24)),
+        full_name=name,
+        role=models.UserRole.CUSTOMER,
+        is_active=True,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def _price_per_traveler(trip: models.Trip) -> float:
+    prices = [p.price for p in trip.packages if p.price is not None]
+    return min(prices) if prices else _FALLBACK_PRICE_PER_TRAVELER
+
+
+@router.post("", response_model=PublicBookingResponse, status_code=201)
+def create_public_booking(data: PublicBookingCreate, db: Session = Depends(get_db)):
+    trip = db.query(models.Trip).filter(models.Trip.slug == data.tripSlug).first()
+    if not trip or trip.status == models.TripStatus.DRAFT:
+        raise HTTPException(status_code=404, detail="Trip not found")
+
+    tour = _get_or_create_tour(db, trip, data.travelers, data.tourId, data.departureDate)
+    if (tour.available_slots - tour.booked_slots) < data.travelers:
+        raise HTTPException(status_code=400, detail="Not enough slots available for this departure")
+
+    guest = _get_or_create_guest(db, data.name, data.email)
+    total_price = round(_price_per_traveler(trip) * data.travelers, 2)
+
+    booking = BookingCRUD.create(db, {
+        "tour_id": tour.id,
+        "customer_id": guest.id,
+        "total_price": total_price,
+        "deposit_paid": 0.0,
+        "balance_due": total_price,
+        "notes": f"Public site booking · {data.phone} · {data.travelers} traveler(s)",
+    })
+
+    PaymentCRUD.create(db, {
+        "booking_id": booking.id,
+        "amount": total_price,
+        "currency": "EUR",
+        "method": data.paymentMethod,
+        "status": "pending",
+        "provider_ref": data.paymentToken,
+    })
+
+    InvoiceCRUD.create(db, booking.id, number=f"INV-{booking.id[:8].upper()}")
+
+    tour.booked_slots += data.travelers
+    db.commit()
+
+    return {
+        "id": booking.id,
+        "status": "received",
+        "message": "Booking request received.",
+    }

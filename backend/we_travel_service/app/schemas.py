@@ -1,0 +1,1174 @@
+from pydantic import BaseModel, EmailStr
+from typing import List, Optional
+from datetime import datetime
+from .models import ContactStatus, TripStatus, PackageType, UserRole, BookingStatus, TeamMemberRole, ItineraryDocStatus
+
+
+# ════════════════════════════════════════
+#  IDENTITY
+# ════════════════════════════════════════
+class UserRegister(BaseModel):
+    email: EmailStr
+    password: str
+    full_name: Optional[str] = None
+
+
+class UserCreate(BaseModel):
+    email: EmailStr
+    password: str
+    full_name: Optional[str] = None
+    role: UserRole = UserRole.CUSTOMER
+    is_active: bool = True
+
+class UserLogin(BaseModel):
+    email: EmailStr
+    password: str
+
+class RefreshTokenRequest(BaseModel):
+    refresh_token: str
+
+class TokenResponse(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+
+class UserResponse(BaseModel):
+    id: str
+    email: str
+    full_name: Optional[str] = None
+    role: UserRole
+    is_active: bool
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+class UserUpdate(BaseModel):
+    email: Optional[EmailStr] = None
+    full_name: Optional[str] = None
+    is_active: Optional[bool] = None
+    role: Optional[UserRole] = None
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+class ResetPasswordRequest(BaseModel):
+    token: str
+    new_password: str
+
+
+# ════════════════════════════════════════
+#  CRM
+# ════════════════════════════════════════
+class ContactBase(BaseModel):
+    first_name: str
+    last_name: str
+    email: EmailStr
+    phone: Optional[str] = None
+    status: Optional[ContactStatus] = ContactStatus.LEAD
+    source: Optional[str] = None
+
+class ContactCreate(ContactBase):
+    pass
+
+class ContactUpdate(BaseModel):
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    email: Optional[EmailStr] = None
+    phone: Optional[str] = None
+    status: Optional[ContactStatus] = None
+    source: Optional[str] = None
+
+class ContactResponse(ContactBase):
+    id: str
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+    trips_count: int = 0
+    total_booked: float = 0.0
+    last_booked_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+class PipelineStageBase(BaseModel):
+    name: str
+    description: Optional[str] = None
+    color_code: Optional[str] = None
+    order_index: Optional[int] = 0
+
+class PipelineStageCreate(PipelineStageBase):
+    pass
+
+class PipelineStageResponse(PipelineStageBase):
+    id: str
+
+    class Config:
+        from_attributes = True
+
+
+class OpportunityBase(BaseModel):
+    title: str
+    contact_id: str
+    stage_id: str
+    source: Optional[str] = None
+    value: Optional[float] = None
+
+class OpportunityCreate(OpportunityBase):
+    pass
+
+class OpportunityUpdate(BaseModel):
+    title: Optional[str] = None
+    stage_id: Optional[str] = None
+    source: Optional[str] = None
+    value: Optional[float] = None
+
+class TripBriefResponse(BaseModel):
+    id: str
+    title: str
+    destination: str
+    cover_image: Optional[str] = None
+    start_date: Optional[datetime] = None
+    end_date: Optional[datetime] = None
+    status: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+class OpportunityResponse(OpportunityBase):
+    id: str
+    last_activity_at: datetime
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+    contact: Optional[ContactResponse] = None
+    stage: Optional[PipelineStageResponse] = None
+    email: Optional[str] = None
+    trips: List[TripBriefResponse] = []
+
+    class Config:
+        from_attributes = True
+
+
+class NoteCreate(BaseModel):
+    body: str
+
+class NoteResponse(BaseModel):
+    id: str
+    contact_id: str
+    body: str
+    created_by: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class CRMTaskCreate(BaseModel):
+    title: str
+    due_date: Optional[datetime] = None
+    assigned_to: Optional[str] = None
+
+class CRMTaskResponse(BaseModel):
+    id: str
+    contact_id: str
+    title: str
+    due_date: Optional[datetime] = None
+    completed: bool
+    assigned_to: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+class ActivityLogResponse(BaseModel):
+    id: str
+    contact_id: str
+    type: str
+    description: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# ════════════════════════════════════════
+#  CATALOGUE
+# ════════════════════════════════════════
+class DestinationCreate(BaseModel):
+    name: str
+    country: str
+    region: Optional[str] = None
+    description: Optional[str] = None
+    cover_image: Optional[str] = None
+    is_featured: Optional[bool] = False
+
+class DestinationUpdate(BaseModel):
+    name: Optional[str] = None
+    country: Optional[str] = None
+    region: Optional[str] = None
+    description: Optional[str] = None
+    cover_image: Optional[str] = None
+    is_featured: Optional[bool] = None
+
+class DestinationResponse(DestinationCreate):
+    id: str
+    slug: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+class ResourceBase(BaseModel):
+    trip_id: Optional[str] = None
+    resource_type: Optional[str] = "accommodation"
+    name: str
+    quantity: Optional[int] = 1
+    capacity: Optional[int] = None
+    shareable: Optional[bool] = False
+
+class ResourceCreate(ResourceBase):
+    pass
+
+class ResourceUpdate(BaseModel):
+    trip_id: Optional[str] = None
+    resource_type: Optional[str] = None
+    name: Optional[str] = None
+    quantity: Optional[int] = None
+    capacity: Optional[int] = None
+    shareable: Optional[bool] = None
+
+class ResourceResponse(ResourceBase):
+    id: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class TripPackageBase(BaseModel):
+    name: str
+    price: float
+    type: Optional[PackageType] = PackageType.SHARED
+    min_pax: Optional[int] = None
+    max_pax: Optional[int] = None
+    description: Optional[str] = None
+
+class TripPackageCreate(TripPackageBase):
+    pass
+
+class TripPackageResponse(TripPackageBase):
+    id: str
+    trip_id: str
+
+    class Config:
+        from_attributes = True
+
+
+class ParticipantTaskBase(BaseModel):
+    title: str
+    description: Optional[str] = None
+    is_mandatory: Optional[bool] = False
+
+class ParticipantTaskCreate(ParticipantTaskBase):
+    pass
+
+class ParticipantTaskResponse(ParticipantTaskBase):
+    id: str
+    trip_id: str
+
+    class Config:
+        from_attributes = True
+
+
+class TripBase(BaseModel):
+    title: str
+    destination: str
+    destination_id: Optional[str] = None
+    description: Optional[str] = None
+    duration_days: Optional[int] = None
+    min_pax: Optional[int] = None
+    max_pax: Optional[int] = None
+    cover_image: Optional[str] = None
+    includes: Optional[str] = None
+    excludes: Optional[str] = None
+    category: Optional[str] = None
+    slug: Optional[str] = None
+    start_date: Optional[datetime] = None
+    end_date: Optional[datetime] = None
+    status: Optional[TripStatus] = TripStatus.DRAFT
+    trip_metadata: Optional[str] = None
+
+class TripCreate(TripBase):
+    pass
+
+class TripUpdate(BaseModel):
+    title: Optional[str] = None
+    destination: Optional[str] = None
+    destination_id: Optional[str] = None
+    description: Optional[str] = None
+    duration_days: Optional[int] = None
+    min_pax: Optional[int] = None
+    max_pax: Optional[int] = None
+    cover_image: Optional[str] = None
+    includes: Optional[str] = None
+    excludes: Optional[str] = None
+    category: Optional[str] = None
+    slug: Optional[str] = None
+    start_date: Optional[datetime] = None
+    end_date: Optional[datetime] = None
+    status: Optional[TripStatus] = None
+    trip_metadata: Optional[str] = None
+
+class TripResponse(TripBase):
+    id: str
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+    packages: List[TripPackageResponse] = []
+    tasks: List[ParticipantTaskResponse] = []
+
+    class Config:
+        from_attributes = True
+
+
+class TourCreate(BaseModel):
+    trip_id: str
+    departure_date: datetime
+    return_date: datetime
+    available_slots: int
+    status: Optional[str] = "scheduled"
+    guide_id: Optional[str] = None
+
+class TourUpdate(BaseModel):
+    departure_date: Optional[datetime] = None
+    return_date: Optional[datetime] = None
+    available_slots: Optional[int] = None
+    status: Optional[str] = None
+    guide_id: Optional[str] = None
+
+class TourResponse(BaseModel):
+    id: str
+    trip_id: Optional[str] = None
+    departure_date: Optional[datetime] = None
+    return_date: Optional[datetime] = None
+    status: Optional[str] = "scheduled"
+    available_slots: Optional[int] = None
+    booked_slots: Optional[int] = 0
+    guide_id: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+class LibraryBlockCreate(BaseModel):
+    name: str
+    block_type: str = "custom"
+    content: Optional[str] = None
+
+class LibraryBlockUpdate(BaseModel):
+    name: Optional[str] = None
+    block_type: Optional[str] = None
+    content: Optional[str] = None
+
+class LibraryBlockResponse(BaseModel):
+    id: str
+    name: str
+    block_type: str
+    content: Optional[str] = None
+    owner_id: Optional[str] = None
+    owner_name: Optional[str] = None
+    owner_initial: Optional[str] = None
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+class ItineraryDocCreate(BaseModel):
+    name: str = "Untitled Itinerary"
+    customer_name: Optional[str] = None
+    status: ItineraryDocStatus = ItineraryDocStatus.DRAFT
+    start_date: Optional[datetime] = None
+    end_date: Optional[datetime] = None
+    category: str = "itinerary"
+
+class ItineraryDocUpdate(BaseModel):
+    name: Optional[str] = None
+    customer_name: Optional[str] = None
+    status: Optional[ItineraryDocStatus] = None
+    start_date: Optional[datetime] = None
+    end_date: Optional[datetime] = None
+    category: Optional[str] = None
+
+class ItineraryDocResponse(BaseModel):
+    id: str
+    name: str
+    customer_name: Optional[str] = None
+    status: str
+    owner_id: Optional[str] = None
+    owner_name: Optional[str] = None
+    owner_initial: Optional[str] = None
+    start_date: Optional[datetime] = None
+    end_date: Optional[datetime] = None
+    category: str
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+class ItineraryCreate(BaseModel):
+    day_number: int
+    title: str
+    description: Optional[str] = None
+    overnight_city: Optional[str] = None
+
+class ItineraryResponse(ItineraryCreate):
+    id: str
+    trip_id: str
+
+    class Config:
+        from_attributes = True
+
+
+# ════════════════════════════════════════
+#  COMMERCE
+# ════════════════════════════════════════
+class BookingCreate(BaseModel):
+    tour_id: str
+    total_price: float
+    notes: Optional[str] = None
+    discount_code: Optional[str] = None
+
+class BookingStatusUpdate(BaseModel):
+    status: BookingStatus
+
+class BookingResponse(BaseModel):
+    id: str
+    tour_id: str
+    customer_id: str
+    status: BookingStatus
+    total_price: float
+    deposit_paid: float
+    balance_due: float
+    notes: Optional[str] = None
+    discount_id: Optional[str] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class BookingParticipantCreate(BaseModel):
+    first_name: str
+    last_name: str
+    passport_number: Optional[str] = None
+    dob: Optional[datetime] = None
+    nationality: Optional[str] = None
+
+class BookingParticipantResponse(BookingParticipantCreate):
+    id: str
+    booking_id: str
+
+    class Config:
+        from_attributes = True
+
+
+class PaymentResponse(BaseModel):
+    id: str
+    booking_id: str
+    amount: float
+    currency: str
+    method: str
+    status: str
+    provider_ref: Optional[str] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class RefundResponse(BaseModel):
+    id: str
+    payment_id: str
+    amount: float
+    reason: Optional[str] = None
+    status: str
+
+    class Config:
+        from_attributes = True
+
+
+class InvoiceResponse(BaseModel):
+    id: str
+    booking_id: str
+    number: str
+    pdf_url: Optional[str] = None
+    issued_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class DiscountCreate(BaseModel):
+    code: str
+    type: str
+    value: float
+    max_uses: Optional[int] = None
+    expires_at: Optional[datetime] = None
+
+class DiscountValidate(BaseModel):
+    code: str
+
+class DiscountResponse(BaseModel):
+    id: str
+    code: str
+    type: str
+    value: float
+    max_uses: Optional[int] = None
+    used_count: int
+    expires_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+class StripeIntentRequest(BaseModel):
+    booking_id: str
+    amount: float
+    currency: str = "usd"
+
+class StripeRefundRequest(BaseModel):
+    payment_id: str
+    amount: float
+    reason: Optional[str] = None
+
+class PayPalOrderRequest(BaseModel):
+    booking_id: str
+    amount: float
+    currency: str = "USD"
+
+class PayPalCaptureRequest(BaseModel):
+    order_id: str
+
+
+# ════════════════════════════════════════
+#  OPERATIONS
+# ════════════════════════════════════════
+class GuideCreate(BaseModel):
+    user_id: str
+    bio: Optional[str] = None
+    languages: Optional[str] = None
+    specializations: Optional[str] = None
+
+class GuideResponse(BaseModel):
+    id: str
+    user_id: str
+    bio: Optional[str] = None
+    languages: Optional[str] = None
+    specializations: Optional[str] = None
+    rating: float
+
+    class Config:
+        from_attributes = True
+
+
+class AssignGuideRequest(BaseModel):
+    guide_id: str
+
+class AssignmentStatusUpdate(BaseModel):
+    status: str
+
+class GuideAssignmentResponse(BaseModel):
+    id: str
+    guide_id: str
+    tour_id: str
+    status: str
+    confirmed_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+class SupplierCreate(BaseModel):
+    name: str
+    type: str
+    contact_email: Optional[str] = None
+    contact_phone: Optional[str] = None
+    country: Optional[str] = None
+
+class SupplierResponse(SupplierCreate):
+    id: str
+
+    class Config:
+        from_attributes = True
+
+
+class SupplierServiceCreate(BaseModel):
+    name: str
+    description: Optional[str] = None
+    unit_price: float
+    currency: str = "USD"
+
+class SupplierServiceResponse(SupplierServiceCreate):
+    id: str
+    supplier_id: str
+
+    class Config:
+        from_attributes = True
+
+
+# ════════════════════════════════════════
+#  CONTENT
+# ════════════════════════════════════════
+class BlogPostCreate(BaseModel):
+    title: str
+    slug: str
+    body: str
+    excerpt: Optional[str] = None
+    cover_image: Optional[str] = None
+    is_published: Optional[bool] = False
+    tags: Optional[str] = None
+
+class BlogPostUpdate(BaseModel):
+    title: Optional[str] = None
+    body: Optional[str] = None
+    excerpt: Optional[str] = None
+    cover_image: Optional[str] = None
+    is_published: Optional[bool] = None
+    tags: Optional[str] = None
+
+class BlogPostResponse(BlogPostCreate):
+    id: str
+    author_id: str
+    published_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+# ════════════════════════════════════════
+#  AI
+# ════════════════════════════════════════
+class ChatRequest(BaseModel):
+    message: str
+    conversation_id: Optional[str] = None
+
+class ChatResponse(BaseModel):
+    conversation_id: str
+    reply: str
+
+class AIMessageResponse(BaseModel):
+    id: str
+    conversation_id: str
+    role: str
+    content: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+class AIConversationResponse(BaseModel):
+    id: str
+    user_id: str
+    context: Optional[str] = None
+    created_at: datetime
+    messages: List[AIMessageResponse] = []
+
+    class Config:
+        from_attributes = True
+
+class KnowledgeDocCreate(BaseModel):
+    title: str
+    content: str
+    source: Optional[str] = None
+
+class KnowledgeDocResponse(KnowledgeDocCreate):
+    id: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# ════════════════════════════════════════
+#  ANALYTICS
+# ════════════════════════════════════════
+class DashboardStats(BaseModel):
+    total_bookings: int
+    confirmed_bookings: int
+    pending_bookings: int
+    cancelled_bookings: int
+    total_revenue: float
+    total_contacts: int
+    total_tours: int
+    total_trips: int
+
+class RevenueStats(BaseModel):
+    period: str
+    total: float
+    stripe_total: float
+    paypal_total: float
+    payment_count: int
+
+class BookingStats(BaseModel):
+    total: int
+    confirmed: int
+    pending: int
+    cancelled: int
+    completed: int
+
+
+# ════════════════════════════════════════
+#  FILE UPLOAD
+# ════════════════════════════════════════
+class FileUploadResponse(BaseModel):
+    filename: str
+    url: str
+    size: int
+
+
+# ════════════════════════════════════════
+#  ACCOUNT — TEAM MEMBERS
+# ════════════════════════════════════════
+class TeamMemberCreate(BaseModel):
+    email: EmailStr
+    full_name: str
+    role: Optional[TeamMemberRole] = TeamMemberRole.VIEWER
+    permissions: Optional[str] = None
+
+class TeamMemberUpdate(BaseModel):
+    full_name: Optional[str] = None
+    role: Optional[TeamMemberRole] = None
+    permissions: Optional[str] = None
+    is_active: Optional[bool] = None
+
+class TeamMemberResponse(BaseModel):
+    id: str
+    owner_id: str
+    email: str
+    full_name: str
+    role: TeamMemberRole
+    permissions: Optional[str] = None
+    is_active: bool
+    invited_at: datetime
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# ════════════════════════════════════════
+#  ACCOUNT — REVIEWS
+# ════════════════════════════════════════
+class TripReviewCreate(BaseModel):
+    trip_id: str
+    booking_id: Optional[str] = None
+    rating: float
+    title: Optional[str] = None
+    body: str
+
+class TripReviewReply(BaseModel):
+    reply: str
+
+class TripReviewUpdate(BaseModel):
+    rating: Optional[float] = None
+    title: Optional[str] = None
+    body: Optional[str] = None
+
+class TripReviewResponse(BaseModel):
+    id: str
+    trip_id: str
+    booking_id: Optional[str] = None
+    reviewer_id: str
+    rating: float
+    title: Optional[str] = None
+    body: str
+    is_featured: bool
+    reply: Optional[str] = None
+    replied_at: Optional[datetime] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# ════════════════════════════════════════
+#  ACCOUNT — REFERENCES
+# ════════════════════════════════════════
+class ReferenceCreate(BaseModel):
+    to_user_id: str
+    body: str
+    rating: Optional[float] = None
+
+class ReferenceUpdate(BaseModel):
+    body: Optional[str] = None
+    rating: Optional[float] = None
+
+class ReferenceResponse(BaseModel):
+    id: str
+    from_user_id: str
+    to_user_id: str
+    body: str
+    rating: Optional[float] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# ════════════════════════════════════════
+#  ACCOUNT — PAYMENT METHODS
+# ════════════════════════════════════════
+class PaymentMethodCreate(BaseModel):
+    type: str
+    provider: str
+    provider_id: str
+    last4: Optional[str] = None
+    brand: Optional[str] = None
+    exp_month: Optional[int] = None
+    exp_year: Optional[int] = None
+    bank_name: Optional[str] = None
+
+class PaymentMethodResponse(BaseModel):
+    id: str
+    user_id: str
+    type: str
+    provider: str
+    provider_id: str
+    last4: Optional[str] = None
+    brand: Optional[str] = None
+    exp_month: Optional[int] = None
+    exp_year: Optional[int] = None
+    bank_name: Optional[str] = None
+    is_default: bool
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# ════════════════════════════════════════
+#  ACCOUNT — PARTNER HUB
+# ════════════════════════════════════════
+class PartnerHubUpdate(BaseModel):
+    is_visible: Optional[bool] = None
+    business_name: Optional[str] = None
+    business_description: Optional[str] = None
+    travel_types: Optional[str] = None
+    countries: Optional[str] = None
+    regions: Optional[str] = None
+    website_url: Optional[str] = None
+    logo_url: Optional[str] = None
+
+class PartnerHubResponse(BaseModel):
+    id: str
+    user_id: str
+    is_visible: bool
+    business_name: Optional[str] = None
+    business_description: Optional[str] = None
+    travel_types: Optional[str] = None
+    countries: Optional[str] = None
+    regions: Optional[str] = None
+    website_url: Optional[str] = None
+    logo_url: Optional[str] = None
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+# ════════════════════════════════════════
+#  ACCOUNT — TRUST & VERIFICATION
+# ════════════════════════════════════════
+class TrustVerificationUpdate(BaseModel):
+    identity_verified: Optional[bool] = None
+    email_verified: Optional[bool] = None
+    phone_verified: Optional[bool] = None
+    business_verified: Optional[bool] = None
+    id_document_url: Optional[str] = None
+    business_doc_url: Optional[str] = None
+
+class TrustVerificationResponse(BaseModel):
+    id: str
+    user_id: str
+    identity_verified: bool
+    email_verified: bool
+    phone_verified: bool
+    business_verified: bool
+    id_document_url: Optional[str] = None
+    business_doc_url: Optional[str] = None
+    trust_level: int
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+# ════════════════════════════════════════
+#  ACCOUNT — NOTIFICATION SETTINGS
+# ════════════════════════════════════════
+class NotificationSettingsUpdate(BaseModel):
+    booking_confirmed: Optional[bool] = None
+    booking_cancelled: Optional[bool] = None
+    payment_received: Optional[bool] = None
+    new_review: Optional[bool] = None
+    new_enquiry: Optional[bool] = None
+    team_updates: Optional[bool] = None
+    marketing_emails: Optional[bool] = None
+    weekly_summary: Optional[bool] = None
+
+class NotificationSettingsResponse(BaseModel):
+    id: str
+    user_id: str
+    booking_confirmed: bool
+    booking_cancelled: bool
+    payment_received: bool
+    new_review: bool
+    new_enquiry: bool
+    team_updates: bool
+    marketing_emails: bool
+    weekly_summary: bool
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+# ════════════════════════════════════════
+#  ACCOUNT — WIDGET CONFIG
+# ════════════════════════════════════════
+class WidgetConfigUpdate(BaseModel):
+    trips_widget_enabled: Optional[bool] = None
+    reviews_widget_enabled: Optional[bool] = None
+    contact_widget_enabled: Optional[bool] = None
+    widget_theme: Optional[str] = None
+    primary_color: Optional[str] = None
+
+class WidgetConfigResponse(BaseModel):
+    id: str
+    user_id: str
+    trips_widget_enabled: bool
+    reviews_widget_enabled: bool
+    contact_widget_enabled: bool
+    widget_theme: str
+    primary_color: Optional[str] = None
+    api_key: Optional[str] = None
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+# ════════════════════════════════════════
+#  ACCOUNT — CRM EMAIL SETTINGS
+# ════════════════════════════════════════
+class CRMEmailSettingsUpdate(BaseModel):
+    provider: Optional[str] = None
+    email_address: Optional[str] = None
+    access_token: Optional[str] = None
+    refresh_token: Optional[str] = None
+    is_connected: Optional[bool] = None
+    sync_enabled: Optional[bool] = None
+
+class CRMEmailSettingsResponse(BaseModel):
+    id: str
+    user_id: str
+    provider: Optional[str] = None
+    email_address: Optional[str] = None
+    is_connected: bool
+    sync_enabled: bool
+    last_synced_at: Optional[datetime] = None
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+# ════════════════════════════════════════
+#  ACCOUNT — CHANGE PASSWORD
+# ════════════════════════════════════════
+class ChangePasswordRequest(BaseModel):
+    current_password: str
+    new_password: str
+
+
+# ════════════════════════════════════════
+#  ACCOUNT — PORTAL DISCOUNTS
+# ════════════════════════════════════════
+class PortalDiscountCreate(BaseModel):
+    code: str
+    type: str
+    value: float
+    max_uses: Optional[int] = None
+    expires_at: Optional[datetime] = None
+
+
+# ════════════════════════════════════════
+#  NETWORK — PARTNER DIRECTORY
+# ════════════════════════════════════════
+class PartnerDirectoryResponse(BaseModel):
+    id: str
+    user_id: str
+    business_name: Optional[str] = None
+    business_description: Optional[str] = None
+    travel_types: Optional[str] = None
+    countries: Optional[str] = None
+    regions: Optional[str] = None
+    website_url: Optional[str] = None
+    logo_url: Optional[str] = None
+    trust_level: int = 0
+    review_count: int = 0
+    avg_rating: float = 0.0
+
+    class Config:
+        from_attributes = True
+
+
+# ════════════════════════════════════════
+#  NETWORK — MARKETPLACE POSTS
+# ════════════════════════════════════════
+class MarketplacePostCreate(BaseModel):
+    type: str
+    title: str
+    description: str
+    tags: Optional[str] = None
+
+class MarketplacePostUpdate(BaseModel):
+    title: Optional[str] = None
+    description: Optional[str] = None
+    tags: Optional[str] = None
+
+class MarketplacePostResponse(BaseModel):
+    id: str
+    user_id: str
+    type: str
+    title: str
+    description: str
+    tags: Optional[str] = None
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+# ════════════════════════════════════════
+#  NETWORK — CONNECTION REQUESTS
+# ════════════════════════════════════════
+class ConnectionRequestCreate(BaseModel):
+    to_user_id: str
+    post_id: Optional[str] = None
+    message: Optional[str] = None
+
+class ConnectionRequestResponse(BaseModel):
+    id: str
+    from_user_id: str
+    to_user_id: str
+    post_id: Optional[str] = None
+    message: Optional[str] = None
+    status: str
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+    from_partner_name: Optional[str] = None
+    to_partner_name: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+# ════════════════════════════════════════
+#  PUBLIC TOURS (architectural-canvas contract)
+# ════════════════════════════════════════
+class PublicTourMetaOut(BaseModel):
+    label: str
+    value: str
+
+class PublicListMeta(BaseModel):
+    total: int
+    page: Optional[int] = None
+    limit: Optional[int] = None
+
+class PublicTourDeparture(BaseModel):
+    tourId: str
+    date: str  # ISO date, e.g. "2026-11-05"
+    returnDate: Optional[str] = None
+    availableSlots: int
+
+class PublicTourListItem(BaseModel):
+    slug: str
+    title: str
+    city: str
+    country: Optional[str] = None
+    heroImage: str
+    gallery: List[str] = []
+    meta: List[PublicTourMetaOut] = []
+    relatedSlugs: List[str] = []
+    # Real bookable departures (we_travel_service.Tour rows) — powers the trip card's
+    # calendar button on /trips as well as the detail page's date picker.
+    departures: List[PublicTourDeparture] = []
+
+class PublicTourProgramDay(BaseModel):
+    date: str
+    title: str
+    body: str
+
+class PublicHotelItem(BaseModel):
+    image: Optional[str] = None
+    title: str
+    location: Optional[str] = None
+    price: Optional[str] = None
+
+class PublicTourDetail(PublicTourListItem):
+    description: List[str] = []
+    sourceUrl: Optional[str] = None
+    # Extra fields consumed by artchitectours-grid-journey's trip detail page —
+    # additive only, architectural-canvas ignores fields it doesn't read.
+    price: Optional[str] = None
+    duration: Optional[str] = None
+    dates: Optional[str] = None
+    status: Optional[str] = None
+    program: List[PublicTourProgramDay] = []
+    highlights: List[str] = []
+    hotels: List[PublicHotelItem] = []
+    bookingConditions: List[str] = []
+    cancellation: List[str] = []
+    included: List[str] = []
+    notIncluded: List[str] = []
+    addons: List[str] = []
+
+class PublicTourListResponse(BaseModel):
+    data: List[PublicTourListItem]
+    meta: PublicListMeta
+
+
+# ════════════════════════════════════════
+#  PUBLIC DESTINATIONS (architectural-canvas contract)
+# ════════════════════════════════════════
+class PublicDestinationOut(BaseModel):
+    slug: str
+    name: str
+    country: str
+    continent: str
+    image: str
+    description: str
+    sourceUrl: Optional[str] = None
+    is_featured: Optional[bool] = False
+
+class PublicDestinationListResponse(BaseModel):
+    data: List[PublicDestinationOut]
+    meta: PublicListMeta
+
+class PublicRegionCount(BaseModel):
+    region: str
+    count: int
+
+class PublicRegionsResponse(BaseModel):
+    data: List[PublicRegionCount]

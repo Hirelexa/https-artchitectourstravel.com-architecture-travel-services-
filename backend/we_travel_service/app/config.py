@@ -1,0 +1,71 @@
+from pydantic_settings import BaseSettings
+from typing import Optional
+
+
+class Settings(BaseSettings):
+    # Database
+    DB_HOST: str = "localhost"
+    DB_PORT: str = "5432"
+    DB_NAME: str = "artchitectours"
+    DB_USER: str = "postgres"
+    DB_PASSWORD: str = "hirelexa"
+    DB_SSL: str = "false"
+
+    # Auth
+    SECRET_KEY: str = "your-super-secret-key-replace-this"
+    ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
+    REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+
+    # Stripe
+    STRIPE_SECRET_KEY: Optional[str] = None
+    STRIPE_WEBHOOK_SECRET: Optional[str] = None
+
+    # PayPal
+    PAYPAL_CLIENT_ID: Optional[str] = None
+    PAYPAL_CLIENT_SECRET: Optional[str] = None
+    PAYPAL_MODE: str = "sandbox"
+
+    # Brevo
+    BREVO_API_KEY: Optional[str] = None
+    BREVO_FROM_EMAIL: str = "hello@artchitectours.com"
+    BREVO_FROM_NAME: str = "Artchitectours"
+
+    # SMTP (used in preference to Brevo when configured)
+    SMTP_HOST: Optional[str] = None
+    SMTP_PORT: int = 587
+    SMTP_SECURE: bool = False
+    SMTP_USER: Optional[str] = None
+    SMTP_PASS: Optional[str] = None
+    SMTP_FROM: Optional[str] = None
+
+    # OpenAI
+    OPENAI_API_KEY: Optional[str] = None
+    OPENAI_MODEL: str = "gpt-4o"
+
+    # Redis
+    REDIS_URL: str = "redis://localhost:6379/0"
+
+    # App
+    APP_ENV: str = "development"
+    APP_URL: str = "http://localhost:8000"
+    FRONTEND_URL: str = "http://localhost:3000"
+    # Public trips site (artchitectours-grid-journey) — used to link back to a trip
+    # from the "new trip" newsletter email.
+    TRIPS_SITE_URL: str = "http://localhost:8080"
+
+    # Uploads
+    UPLOAD_DIR: str = "uploads"
+    MAX_UPLOAD_SIZE_MB: int = 20
+
+    # Cloudinary
+    CLOUDINARY_CLOUD_NAME: Optional[str] = None
+    CLOUDINARY_API_KEY: Optional[str] = None
+    CLOUDINARY_API_SECRET: Optional[str] = None
+
+    class Config:
+        env_file = ".env"
+        extra = "ignore"
+
+
+settings = Settings()

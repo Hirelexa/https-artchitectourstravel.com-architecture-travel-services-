@@ -1,0 +1,232 @@
+from datetime import datetime
+from typing import List, Optional
+from uuid import UUID
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
+
+
+# ---------------------------------------------------------------------------
+# Trip (list + detail) — field names match the frontend JSON contract exactly
+# ---------------------------------------------------------------------------
+
+class TripMapSchema(BaseModel):
+    x: float
+    y: float
+
+
+class TripCreateSchema(BaseModel):
+    slug: str
+    destination: str
+    country: str
+    region: Optional[str] = None
+    image: str
+    month: str
+    dates: str
+    price: str
+    status: str
+    duration: Optional[str] = None
+    map: Optional[TripMapSchema] = None
+
+    intro: str
+    participants: str
+    highlightsTag: str
+
+    program: List["TripProgramDaySchema"] = []
+    highlights: List[str] = []
+    hotels: List[str] = []
+    bookingConditions: List[str] = []
+    cancellation: List[str] = []
+    included: List[str] = []
+    notIncluded: List[str] = []
+    addons: List[str] = []
+
+
+class TripProgramDaySchema(BaseModel):
+    date: str
+    title: str
+    body: str
+
+
+TripCreateSchema.model_rebuild()
+
+
+class TripSummaryResponseSchema(BaseModel):
+    slug: str
+    destination: str
+    country: str
+    image: str
+    month: str
+    dates: str
+    price: str
+    status: str
+    duration: Optional[str] = None
+    map: Optional[TripMapSchema] = None
+    wetravel_uuid: Optional[str] = None
+    we_travel_trip_id: Optional[str] = None
+
+
+class TripListMetaSchema(BaseModel):
+    total: int
+    page: int
+    limit: int
+
+
+class TripListResponseSchema(BaseModel):
+    data: List[TripSummaryResponseSchema]
+    meta: TripListMetaSchema
+
+
+class TripDetailResponseSchema(TripSummaryResponseSchema):
+    intro: str
+    participants: str
+    highlightsTag: str
+    program: List[TripProgramDaySchema]
+    highlights: List[str]
+    hotels: List[str]
+    bookingConditions: List[str]
+    cancellation: List[str]
+    included: List[str]
+    notIncluded: List[str]
+    addons: List[str]
+
+
+class TripUpdateSchema(BaseModel):
+    """Partial update: only fields explicitly provided are changed.
+    A provided list (including an empty one) fully replaces the existing list."""
+    destination: Optional[str] = None
+    country: Optional[str] = None
+    region: Optional[str] = None
+    image: Optional[str] = None
+    month: Optional[str] = None
+    dates: Optional[str] = None
+    price: Optional[str] = None
+    status: Optional[str] = None
+    duration: Optional[str] = None
+    map: Optional[TripMapSchema] = None
+    wetravel_uuid: Optional[str] = None
+
+    intro: Optional[str] = None
+    participants: Optional[str] = None
+    highlightsTag: Optional[str] = None
+
+    program: Optional[List[TripProgramDaySchema]] = None
+    highlights: Optional[List[str]] = None
+    hotels: Optional[List[str]] = None
+    bookingConditions: Optional[List[str]] = None
+    cancellation: Optional[List[str]] = None
+    included: Optional[List[str]] = None
+    notIncluded: Optional[List[str]] = None
+    addons: Optional[List[str]] = None
+
+    @model_validator(mode="after")
+    def validate_status(self) -> "TripUpdateSchema":
+        if self.status is not None and self.status not in ("Open", "Sold out", "Completed"):
+            raise ValueError("status must be one of 'Open', 'Sold out', 'Completed'")
+        return self
+
+
+# ---------------------------------------------------------------------------
+# Booking
+# ---------------------------------------------------------------------------
+
+class BookingCreateSchema(BaseModel):
+    tripSlug: str
+    name: str
+    email: EmailStr
+    phone: str
+    travelers: int = Field(..., gt=0)
+    paymentMethod: str
+    paymentToken: Optional[str] = None
+
+    @field_validator("paymentMethod")
+    @classmethod
+    def validate_payment_method(cls, v: str) -> str:
+        if v not in ("card", "bank"):
+            raise ValueError("paymentMethod must be 'card' or 'bank'")
+        return v
+
+
+class BookingResponseSchema(BaseModel):
+    id: str
+    status: str
+    message: str
+
+
+class BookingListItemSchema(BaseModel):
+    id: UUID
+    tripSlug: str
+    name: str
+    email: EmailStr
+    phone: str
+    travelers: int
+    paymentMethod: str
+    createdAt: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# ---------------------------------------------------------------------------
+# Inquiry (contact form)
+# ---------------------------------------------------------------------------
+
+class InquiryCreateSchema(BaseModel):
+    firstName: str
+    lastName: str
+    email: EmailStr
+    phone: str
+    destination: Optional[str] = None
+    groupSize: Optional[int] = None
+    inquiryType: str
+    message: str
+    language: str
+    subscribeNewsletter: bool = False
+
+
+class InquiryResponseSchema(BaseModel):
+    id: str
+    status: str
+
+
+class InquiryStatusUpdateSchema(BaseModel):
+    status: str
+
+    @field_validator("status")
+    @classmethod
+    def validate_status(cls, v: str) -> str:
+        if v not in ("received", "in_review", "responded", "closed"):
+            raise ValueError("status must be one of 'received', 'in_review', 'responded', 'closed'")
+        return v
+
+
+class InquiryListItemSchema(BaseModel):
+    id: UUID
+    firstName: str
+    lastName: str
+    email: EmailStr
+    phone: str
+    destination: Optional[str] = None
+    groupSize: Optional[int] = None
+    inquiryType: str
+    message: str
+    language: str
+    subscribeNewsletter: bool
+    status: str
+    createdAt: datetime
+
+
+# ---------------------------------------------------------------------------
+# Newsletter
+# ---------------------------------------------------------------------------
+
+class NewsletterCreateSchema(BaseModel):
+    email: EmailStr
+
+
+class NewsletterResponseSchema(BaseModel):
+    status: str
+
+
+class NewsletterListItemSchema(BaseModel):
+    id: UUID
+    email: EmailStr
+    createdAt: datetime

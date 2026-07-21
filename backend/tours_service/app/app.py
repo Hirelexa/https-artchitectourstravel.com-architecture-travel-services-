@@ -1,0 +1,511 @@
+import time
+from collections import defaultdict
+from contextlib import asynccontextmanager
+
+from fastapi import Depends, FastAPI, File, Request, Response, UploadFile, BackgroundTasks
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy.orm import Session
+
+from . import crud, schemas, models
+from .config import settings
+from .db_config import Base, engine, get_db
+from .services.email import send_inquiry_confirmation_email
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    Base.metadata.create_all(bind=engine)
+    yield
+
+
+app = FastAPI(title="Artchitectours API", version="1.0.0", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    fields: dict[str, str] = {}
+    for error in exc.errors():
+        loc = [part for part in error["loc"] if part != "body"]
+        field_name = str(loc[-1]) if loc else "body"
+        fields[field_name] = error["msg"]
+    return JSONResponse(status_code=400, content={"error": "Validation failed", "fields": fields})
+
+
+class RateLimitExceeded(Exception):
+    pass
+
+
+@app.exception_handler(RateLimitExceeded)
+async def rate_limit_exception_handler(request: Request, exc: RateLimitExceeded):
+    return JSONResponse(status_code=429, content={"error": "Too many requests, please try again later"})
+
+
+_inquiry_hits: dict[str, list[float]] = defaultdict(list)
+
+
+def rate_limit_inquiries(request: Request) -> None:
+    client_ip = request.client.host if request.client else "unknown"
+    now = time.time()
+    window = settings.inquiry_rate_limit_window_seconds
+    max_hits = settings.inquiry_rate_limit_max
+    hits = _inquiry_hits[client_ip]
+    hits[:] = [t for t in hits if now - t < window]
+    if len(hits) >= max_hits:
+        raise RateLimitExceeded()
+    hits.append(now)
+
+
+def _split_csv(value: str | None) -> list[str] | None:
+    if not value:
+        return None
+    return [item.strip() for item in value.split(",") if item.strip()]
+
+
+@app.get("/health")
+def health_check():
+    return {"status": "ok"}
+
+
+# ---------------------------------------------------------------------------
+# Destinations
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/destinations", response_model=schemas.DestinationListResponse)
+def list_destinations(
+    q: str | None = None,
+    country: str | None = None,
+    region: str | None = None,
+    slugs: str | None = None,
+    exclude: str | None = None,
+    limit: int | None = None,
+    page: int | None = None,
+    db: Session = Depends(get_db),
+):
+    items, total, page, limit = crud.list_destinations(
+        db,
+        q=q,
+        country=country,
+        region=region,
+        slugs=_split_csv(slugs),
+        exclude=exclude,
+        limit=limit,
+        page=page,
+    )
+    return {
+        "data": [crud.destination_to_out(item) for item in items],
+        "meta": {"total": total, "page": page, "limit": limit},
+    }
+
+
+@app.get("/api/destinations/regions", response_model=schemas.RegionsResponse)
+def list_regions(db: Session = Depends(get_db)):
+    return {"data": crud.list_regions_with_counts(db)}
+
+
+@app.get(
+    "/api/destinations/{slug}",
+    response_model=schemas.DestinationOut,
+    responses={404: {"model": schemas.ErrorResponse}},
+)
+def get_destination(slug: str, db: Session = Depends(get_db)):
+    destination = crud.get_destination_by_slug(db, slug)
+    if destination is None:
+        return JSONResponse(status_code=404, content={"error": "Destination not found"})
+    return crud.destination_to_out(destination)
+
+
+# ---------------------------------------------------------------------------
+# Tour packages
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/tour-packages", response_model=schemas.TourPackagesResponse)
+def list_tour_packages(db: Session = Depends(get_db)):
+    packages = crud.list_tour_packages(db)
+    return {"data": [crud.tour_package_to_out(p) for p in packages]}
+
+
+@app.post("/api/tour-packages", response_model=schemas.TourPackageOut, status_code=201)
+def create_tour_package(package_in: schemas.TourPackageCreate, db: Session = Depends(get_db)):
+    p = crud.create_tour_package(db, package_in)
+    return crud.tour_package_to_out(p)
+
+
+@app.put("/api/tour-packages/{package_id}", response_model=schemas.TourPackageOut)
+def update_tour_package(package_id: int, package_in: schemas.TourPackageUpdate, db: Session = Depends(get_db)):
+    p = db.query(models.TourPackage).filter(models.TourPackage.id == package_id).first()
+    if p is None:
+        return JSONResponse(status_code=404, content={"error": "Tour package not found"})
+    updated = crud.update_tour_package(db, p, package_in)
+    return crud.tour_package_to_out(updated)
+
+
+@app.delete("/api/tour-packages/{package_id}", status_code=204)
+def delete_tour_package(package_id: int, db: Session = Depends(get_db)):
+    p = db.query(models.TourPackage).filter(models.TourPackage.id == package_id).first()
+    if p is None:
+        return JSONResponse(status_code=404, content={"error": "Tour package not found"})
+    crud.delete_tour_package(db, p)
+    return Response(status_code=204)
+
+
+# ---------------------------------------------------------------------------
+# Reviews
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/reviews", response_model=schemas.ReviewsResponse)
+def list_reviews(context: str | None = None, limit: int | None = None, db: Session = Depends(get_db)):
+    items, total = crud.list_reviews(db, context=context, limit=limit)
+    return {"data": [crud.review_to_out(item) for item in items], "meta": {"total": total}}
+
+
+@app.post("/api/reviews", response_model=schemas.ReviewOut, status_code=201)
+def create_review(review_in: schemas.ReviewCreate, db: Session = Depends(get_db)):
+    r = crud.create_review(db, review_in)
+    return crud.review_to_out(r)
+
+
+@app.put("/api/reviews/{review_id}", response_model=schemas.ReviewOut)
+def update_review(review_id: int, review_in: schemas.ReviewUpdate, db: Session = Depends(get_db)):
+    r = db.query(models.Review).filter(models.Review.id == review_id).first()
+    if r is None:
+        return JSONResponse(status_code=404, content={"error": "Review not found"})
+    updated = crud.update_review(db, r, review_in)
+    return crud.review_to_out(updated)
+
+
+@app.delete("/api/reviews/{review_id}", status_code=204)
+def delete_review(review_id: int, db: Session = Depends(get_db)):
+    r = db.query(models.Review).filter(models.Review.id == review_id).first()
+    if r is None:
+        return JSONResponse(status_code=404, content={"error": "Review not found"})
+    crud.delete_review(db, r)
+    return Response(status_code=204)
+
+
+# ---------------------------------------------------------------------------
+# Testimonials
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/testimonials", response_model=schemas.TestimonialsResponse)
+def list_testimonials(tag: str | None = None, limit: int | None = None, db: Session = Depends(get_db)):
+    items = crud.list_testimonials(db, tag=tag, limit=limit)
+    return {"data": [crud.testimonial_to_out(item) for item in items]}
+
+
+@app.post("/api/testimonials", response_model=schemas.TestimonialOut, status_code=201)
+def create_testimonial(testimonial_in: schemas.TestimonialCreate, db: Session = Depends(get_db)):
+    t = crud.create_testimonial(db, testimonial_in)
+    return crud.testimonial_to_out(t)
+
+
+@app.put("/api/testimonials/{testimonial_id}", response_model=schemas.TestimonialOut)
+def update_testimonial(testimonial_id: int, testimonial_in: schemas.TestimonialUpdate, db: Session = Depends(get_db)):
+    t = db.query(models.Testimonial).filter(models.Testimonial.id == testimonial_id).first()
+    if t is None:
+        return JSONResponse(status_code=404, content={"error": "Testimonial not found"})
+    updated = crud.update_testimonial(db, t, testimonial_in)
+    return crud.testimonial_to_out(updated)
+
+
+@app.delete("/api/testimonials/{testimonial_id}", status_code=204)
+def delete_testimonial(testimonial_id: int, db: Session = Depends(get_db)):
+    t = db.query(models.Testimonial).filter(models.Testimonial.id == testimonial_id).first()
+    if t is None:
+        return JSONResponse(status_code=404, content={"error": "Testimonial not found"})
+    crud.delete_testimonial(db, t)
+    return Response(status_code=204)
+
+
+# ---------------------------------------------------------------------------
+# Blog posts
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/blog-posts", response_model=schemas.BlogPostsResponse)
+def list_blog_posts(limit: int | None = None, tag: str | None = None, db: Session = Depends(get_db)):
+    items, total = crud.list_blog_posts(db, tag=tag, limit=limit)
+    return {"data": [crud.blog_post_to_out(item) for item in items], "meta": {"total": total}}
+
+
+@app.post("/api/blog-posts", response_model=schemas.BlogPostOut, status_code=201)
+def create_blog_post(post_in: schemas.BlogPostCreate, db: Session = Depends(get_db)):
+    post = crud.create_blog_post(db, post_in)
+    return crud.blog_post_to_out(post)
+
+
+@app.put("/api/blog-posts/{post_id}", response_model=schemas.BlogPostOut)
+def update_blog_post(post_id: int, post_in: schemas.BlogPostUpdate, db: Session = Depends(get_db)):
+    post = db.query(models.BlogPost).filter(models.BlogPost.id == post_id).first()
+    if post is None:
+        return JSONResponse(status_code=404, content={"error": "Blog post not found"})
+    updated = crud.update_blog_post(db, post, post_in)
+    return crud.blog_post_to_out(updated)
+
+
+@app.delete("/api/blog-posts/{post_id}", status_code=204)
+def delete_blog_post(post_id: int, db: Session = Depends(get_db)):
+    post = db.query(models.BlogPost).filter(models.BlogPost.id == post_id).first()
+    if post is None:
+        return JSONResponse(status_code=404, content={"error": "Blog post not found"})
+    crud.delete_blog_post(db, post)
+    return Response(status_code=204)
+
+
+# ---------------------------------------------------------------------------
+# News
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/news", response_model=schemas.NewsResponse)
+def list_news(limit: int | None = None, db: Session = Depends(get_db)):
+    items = crud.list_news(db, limit=limit)
+    return {"data": [crud.news_article_to_out(item) for item in items]}
+
+
+@app.post("/api/news", response_model=schemas.NewsArticleOut, status_code=201)
+def create_news(news_in: schemas.NewsArticleCreate, db: Session = Depends(get_db)):
+    article = crud.create_news_article(db, news_in)
+    return crud.news_article_to_out(article)
+
+
+@app.put("/api/news/{news_id}", response_model=schemas.NewsArticleOut)
+def update_news(news_id: int, news_in: schemas.NewsArticleUpdate, db: Session = Depends(get_db)):
+    article = db.query(models.NewsArticle).filter(models.NewsArticle.id == news_id).first()
+    if article is None:
+        return JSONResponse(status_code=404, content={"error": "News article not found"})
+    updated = crud.update_news_article(db, article, news_in)
+    return crud.news_article_to_out(updated)
+
+
+@app.delete("/api/news/{news_id}", status_code=204)
+def delete_news(news_id: int, db: Session = Depends(get_db)):
+    article = db.query(models.NewsArticle).filter(models.NewsArticle.id == news_id).first()
+    if article is None:
+        return JSONResponse(status_code=404, content={"error": "News article not found"})
+    crud.delete_news_article(db, article)
+    return Response(status_code=204)
+
+
+# ---------------------------------------------------------------------------
+# Events info
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/events-info", response_model=schemas.EventsInfoResponse)
+def get_events_info(db: Session = Depends(get_db)):
+    return crud.get_events_info(db)
+
+
+# Event Categories CRUD
+@app.get("/api/event-categories", response_model=schemas.EventCategoryListResponse)
+def list_event_categories(db: Session = Depends(get_db)):
+    items = db.query(models.EventCategory).order_by(models.EventCategory.sort_order).all()
+    return {"data": items}
+
+
+@app.post("/api/event-categories", response_model=schemas.EventCategoryDetailOut, status_code=201)
+def create_event_category(cat_in: schemas.EventCategoryCreate, db: Session = Depends(get_db)):
+    return crud.create_event_category(db, cat_in)
+
+
+@app.put("/api/event-categories/{category_id}", response_model=schemas.EventCategoryDetailOut)
+def update_event_category(category_id: int, cat_in: schemas.EventCategoryUpdate, db: Session = Depends(get_db)):
+    cat = db.query(models.EventCategory).filter(models.EventCategory.id == category_id).first()
+    if cat is None:
+        return JSONResponse(status_code=404, content={"error": "Event category not found"})
+    return crud.update_event_category(db, cat, cat_in)
+
+
+@app.delete("/api/event-categories/{category_id}", status_code=204)
+def delete_event_category(category_id: int, db: Session = Depends(get_db)):
+    cat = db.query(models.EventCategory).filter(models.EventCategory.id == category_id).first()
+    if cat is None:
+        return JSONResponse(status_code=404, content={"error": "Event category not found"})
+    crud.delete_event_category(db, cat)
+    return Response(status_code=204)
+
+
+# Event Offers CRUD
+@app.get("/api/event-offers", response_model=schemas.EventOfferListResponse)
+def list_event_offers(db: Session = Depends(get_db)):
+    items = db.query(models.EventOffer).order_by(models.EventOffer.sort_order).all()
+    return {"data": items}
+
+
+@app.post("/api/event-offers", response_model=schemas.EventOfferDetailOut, status_code=201)
+def create_event_offer(offer_in: schemas.EventOfferCreate, db: Session = Depends(get_db)):
+    return crud.create_event_offer(db, offer_in)
+
+
+@app.put("/api/event-offers/{offer_id}", response_model=schemas.EventOfferDetailOut)
+def update_event_offer(offer_id: int, offer_in: schemas.EventOfferUpdate, db: Session = Depends(get_db)):
+    offer = db.query(models.EventOffer).filter(models.EventOffer.id == offer_id).first()
+    if offer is None:
+        return JSONResponse(status_code=404, content={"error": "Event offer not found"})
+    return crud.update_event_offer(db, offer, offer_in)
+
+
+@app.delete("/api/event-offers/{offer_id}", status_code=204)
+def delete_event_offer(offer_id: int, db: Session = Depends(get_db)):
+    offer = db.query(models.EventOffer).filter(models.EventOffer.id == offer_id).first()
+    if offer is None:
+        return JSONResponse(status_code=404, content={"error": "Event offer not found"})
+    crud.delete_event_offer(db, offer)
+    return Response(status_code=204)
+
+
+# Event Process Steps CRUD
+@app.get("/api/event-process-steps", response_model=schemas.EventProcessStepListResponse)
+def list_event_process_steps(db: Session = Depends(get_db)):
+    items = db.query(models.EventProcessStep).order_by(models.EventProcessStep.sort_order).all()
+    return {"data": items}
+
+
+@app.post("/api/event-process-steps", response_model=schemas.EventProcessStepDetailOut, status_code=201)
+def create_event_process_step(step_in: schemas.EventProcessStepCreate, db: Session = Depends(get_db)):
+    return crud.create_event_process_step(db, step_in)
+
+
+@app.put("/api/event-process-steps/{step_id}", response_model=schemas.EventProcessStepDetailOut)
+def update_event_process_step(step_id: int, step_in: schemas.EventProcessStepUpdate, db: Session = Depends(get_db)):
+    step = db.query(models.EventProcessStep).filter(models.EventProcessStep.id == step_id).first()
+    if step is None:
+        return JSONResponse(status_code=404, content={"error": "Event process step not found"})
+    return crud.update_event_process_step(db, step, step_in)
+
+
+@app.delete("/api/event-process-steps/{step_id}", status_code=204)
+def delete_event_process_step(step_id: int, db: Session = Depends(get_db)):
+    step = db.query(models.EventProcessStep).filter(models.EventProcessStep.id == step_id).first()
+    if step is None:
+        return JSONResponse(status_code=404, content={"error": "Event process step not found"})
+    crud.delete_event_process_step(db, step)
+    return Response(status_code=204)
+
+
+# ---------------------------------------------------------------------------
+# Stats
+# ---------------------------------------------------------------------------
+
+
+@app.get("/api/stats", response_model=schemas.StatsResponse)
+def get_stats(db: Session = Depends(get_db)):
+    return crud.get_stats(db)
+
+
+@app.put("/api/stats", response_model=schemas.StatsResponse)
+def update_stats(stats_in: schemas.StatsUpdate, db: Session = Depends(get_db)):
+    return crud.update_stats(db, stats_in)
+
+
+# ---------------------------------------------------------------------------
+# Inquiries
+# ---------------------------------------------------------------------------
+
+
+@app.post(
+    "/api/inquiries",
+    response_model=schemas.InquiryResponse,
+    status_code=201,
+    responses={400: {"model": schemas.ValidationErrorResponse}, 429: {"model": schemas.ErrorResponse}},
+    dependencies=[Depends(rate_limit_inquiries)],
+)
+def create_inquiry(
+    inquiry_in: schemas.InquiryCreate,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    inquiry = crud.create_inquiry(db, inquiry_in)
+    
+    # Dispatch confirmation email in the background asynchronously
+    background_tasks.add_task(
+        send_inquiry_confirmation_email,
+        inquiry_in.model_dump()
+    )
+    
+    return crud.inquiry_to_out(inquiry)
+
+
+@app.get("/api/inquiries", response_model=schemas.InquiriesResponse)
+def list_inquiries(status: str | None = None, db: Session = Depends(get_db)):
+    query = db.query(models.Inquiry)
+    if status:
+        query = query.filter(models.Inquiry.status == status)
+    inquiries = query.order_by(models.Inquiry.created_at.desc()).all()
+
+    data_list = []
+    for i in inquiries:
+        data_list.append({
+            "id": str(i.id),
+            "formType": i.form_type,
+            "status": i.status,
+            "name": i.name,
+            "email": i.email,
+            "city": i.city,
+            "date": i.date.isoformat() if i.date else None,
+            "packageType": i.package_type,
+            "groupSize": i.group_size,
+            "duration": i.duration,
+            "interests": i.interests,
+            "message": i.message,
+            "source": i.source,
+            "createdAt": i.created_at,
+        })
+    return {"data": data_list}
+
+
+@app.put("/api/inquiries/{inquiry_id}", response_model=schemas.InquiryResponse)
+def update_inquiry(inquiry_id: str, status: str, db: Session = Depends(get_db)):
+    try:
+        inquiry_int_id = int(inquiry_id)
+    except ValueError:
+        return JSONResponse(status_code=400, content={"error": "Invalid inquiry ID"})
+
+    inquiry = db.query(models.Inquiry).filter(models.Inquiry.id == inquiry_int_id).first()
+    if inquiry is None:
+        return JSONResponse(status_code=404, content={"error": "Inquiry not found"})
+    inquiry.status = status
+    db.commit()
+    db.refresh(inquiry)
+    return crud.inquiry_to_out(inquiry)
+
+
+@app.delete("/api/inquiries/{inquiry_id}", status_code=204)
+def delete_inquiry(inquiry_id: str, db: Session = Depends(get_db)):
+    try:
+        inquiry_int_id = int(inquiry_id)
+    except ValueError:
+        return JSONResponse(status_code=400, content={"error": "Invalid inquiry ID"})
+
+    inquiry = db.query(models.Inquiry).filter(models.Inquiry.id == inquiry_int_id).first()
+    if inquiry is None:
+        return JSONResponse(status_code=404, content={"error": "Inquiry not found"})
+    db.delete(inquiry)
+    db.commit()
+    return Response(status_code=204)
+
+
+# ---------------------------------------------------------------------------
+# Image uploads (Cloudinary)
+# ---------------------------------------------------------------------------
+
+
+@app.post("/api/uploads/image", response_model=schemas.ImageUploadResponse)
+async def upload_image(file: UploadFile = File(...)):
+    content = await file.read()
+    url = crud.upload_image(content, file.filename or "upload")
+    return {"url": url}
