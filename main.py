@@ -99,17 +99,7 @@ async def lifespan(app: FastAPI):
 
     try:
         from backend.we_travel_service.seed import seed_db as seed_wetravel_db
-        from backend.we_travel_service.app.db_config import SessionLocal as WeTravelSessionLocal
-        from backend.we_travel_service.app.models import Contact
-        wetravel_db = WeTravelSessionLocal()
-        try:
-            if wetravel_db.query(Contact).count() == 0:
-                print("Seeding We Travel database...")
-                seed_wetravel_db()
-            else:
-                print("We Travel database already seeded. Skipping.")
-        finally:
-            wetravel_db.close()
+        seed_wetravel_db()
     except Exception as e:
         print(f"[Warning] Failed to seed we_travel database: {e}")
 
