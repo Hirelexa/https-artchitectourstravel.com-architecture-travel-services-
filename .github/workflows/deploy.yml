@@ -8,6 +8,7 @@ on:
 env:
   AWS_REGION: ap-south-1
   ECR_REPOSITORY: travel-os-app
+  EC2_SG_ID: sg-0afa0dbcea17cbd1f
 
 jobs:
   build-and-push:
@@ -46,6 +47,24 @@ jobs:
     needs: build-and-push
     runs-on: ubuntu-latest
     steps:
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Get runner public IP
+        id: ip
+        run: echo "ip=$(curl -s https://api.ipify.org)" >> "$GITHUB_OUTPUT"
+
+      - name: Whitelist runner IP for SSH
+        run: |
+          aws ec2 authorize-security-group-ingress \
+            --group-id ${{ env.EC2_SG_ID }} \
+            --protocol tcp --port 22 \
+            --cidr ${{ steps.ip.outputs.ip }}/32
+
       - name: Deploy to EC2 over SSH
         uses: appleboy/ssh-action@v1.0.3
         with:
@@ -61,3 +80,11 @@ jobs:
             sudo -E docker compose --env-file .ecr_image.env pull app
             sudo -E docker compose --env-file .ecr_image.env up -d
             sudo docker image prune -f
+
+      - name: Revoke runner IP from SSH
+        if: always()
+        run: |
+          aws ec2 revoke-security-group-ingress \
+            --group-id ${{ env.EC2_SG_ID }} \
+            --protocol tcp --port 22 \
+            --cidr ${{ steps.ip.outputs.ip }}/32
