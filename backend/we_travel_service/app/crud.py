@@ -344,6 +344,31 @@ class DestinationCRUD:
         db.commit()
 
 
+class SiteStatsCRUD:
+    """Single-row settings table — there is exactly one SiteStats record, created
+    on first read/write, holding the manually-entered marketing numbers shown on
+    the public trips site."""
+
+    @staticmethod
+    def get(db: Session) -> models.SiteStats:
+        stats = db.query(models.SiteStats).first()
+        if not stats:
+            stats = models.SiteStats()
+            db.add(stats)
+            db.commit()
+            db.refresh(stats)
+        return stats
+
+    @staticmethod
+    def update(db: Session, data: dict) -> models.SiteStats:
+        stats = SiteStatsCRUD.get(db)
+        for k, v in data.items():
+            setattr(stats, k, v)
+        db.commit()
+        db.refresh(stats)
+        return stats
+
+
 # ════════════════════════════════════════
 #  RESOURCES (Inventory)
 # ════════════════════════════════════════
@@ -459,11 +484,14 @@ class TripCRUD:
 class TourCRUD:
     @staticmethod
     def get_all(
-        db: Session, skip: int = 0, limit: int = 100, status: Optional[str] = None
+        db: Session, skip: int = 0, limit: int = 100, status: Optional[str] = None,
+        trip_id: Optional[str] = None,
     ) -> List[models.Tour]:
         query = db.query(models.Tour)
         if status:
             query = query.filter(models.Tour.status == status)
+        if trip_id:
+            query = query.filter(models.Tour.trip_id == trip_id)
         return query.offset(skip).limit(limit).all()
 
     @staticmethod
@@ -1430,15 +1458,37 @@ def _trip_description(trip: models.Trip, metadata: dict) -> list:
     return paragraphs
 
 
-def _trip_country(db: Optional[Session], trip: models.Trip) -> Optional[str]:
-    if db is None or not trip.destination:
+def _trip_destination_record(db: Optional[Session], trip: models.Trip) -> Optional["models.Destination"]:
+    """Resolve the Destination row a trip belongs to.
+
+    Prefers the trip.destination_id FK (set when the trip is created/edited by
+    picking a destination from the dropdown) since that's an unambiguous link.
+    Falls back to a case-insensitive name match on trip.destination (free-text
+    city name) for older trips created before destination_id was wired up.
+    """
+    if db is None:
         return None
-    dest = (
+    if trip.destination_id:
+        dest = db.query(models.Destination).filter(models.Destination.id == trip.destination_id).first()
+        if dest:
+            return dest
+    if not trip.destination:
+        return None
+    return (
         db.query(models.Destination)
         .filter(func.lower(models.Destination.name) == trip.destination.lower())
         .first()
     )
+
+
+def _trip_country(db: Optional[Session], trip: models.Trip) -> Optional[str]:
+    dest = _trip_destination_record(db, trip)
     return dest.country if dest else None
+
+
+def _trip_continent(db: Optional[Session], trip: models.Trip) -> Optional[str]:
+    dest = _trip_destination_record(db, trip)
+    return dest.region if dest else None
 
 
 def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optional[Session] = None) -> dict:
@@ -1451,11 +1501,14 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
         "title": trip.title,
         "city": trip.destination,
         "country": _trip_country(db, trip),
+        "continent": _trip_continent(db, trip),
         "heroImage": trip.cover_image or (gallery[0] if gallery else _PLACEHOLDER_IMAGE),
         "gallery": gallery,
         "meta": _trip_meta_rows(trip),
         "relatedSlugs": related_slugs,
         "departures": _trip_departures(trip),
+        "status": _PUBLIC_STATUS_MAP.get(trip.status),
+        "price": _trip_price(trip, metadata),
     }
 
 
@@ -1605,9 +1658,14 @@ _BOOKABLE_TOUR_STATUSES = {"scheduled", "confirmed"}
 
 
 def _trip_departures(trip: models.Trip) -> list:
-    """Real Tour rows (Inventory > Tours) with open capacity — this is what the public
-    site's date picker offers, and what a booking actually gets attached to."""
-    now = datetime.now(timezone.utc)
+    """Real Tour rows (Inventory > Tours) with open capacity — this powers both the
+    homepage's "Scheduled Open Travel Packages" calendar and the trip detail page's
+    booking date picker. Deliberately NOT filtered to future-only dates here: the
+    CRM's Calendar page (/crm/calendar) lets an admin assign a trip to any month,
+    and that assignment should show up on the calendar regardless of whether the
+    date has since passed. The booking date picker (TripCard.tsx's
+    DatePickerButton) is responsible for hiding past dates from customers itself,
+    since letting someone book an already-departed date would be a real bug."""
     departures = []
     for t in trip.tours:
         if t.status not in _BOOKABLE_TOUR_STATUSES:
@@ -1617,8 +1675,6 @@ def _trip_departures(trip: models.Trip) -> list:
         departure_date = t.departure_date
         if departure_date.tzinfo is None:
             departure_date = departure_date.replace(tzinfo=timezone.utc)
-        if departure_date < now:
-            continue
         remaining = (t.available_slots or 0) - (t.booked_slots or 0)
         if remaining <= 0:
             continue

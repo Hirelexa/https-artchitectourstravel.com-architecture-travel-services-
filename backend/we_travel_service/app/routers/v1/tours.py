@@ -27,9 +27,10 @@ def list_tours(
     skip: int = 0,
     limit: int = 100,
     status: Optional[str] = None,
+    trip_id: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
-    return TourCRUD.get_all(db, skip=skip, limit=limit, status=status)
+    return TourCRUD.get_all(db, skip=skip, limit=limit, status=status, trip_id=trip_id)
 
 
 # ─── Destinations ────────────────────────────────────────

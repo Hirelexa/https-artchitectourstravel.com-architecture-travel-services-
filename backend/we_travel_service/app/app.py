@@ -7,6 +7,7 @@ from .routers.v1 import (
     auth, crm, trips, tours, bookings, payments,
     portal, content, ai, analytics, uploads, users, network,
     itinerary_docs, library_blocks, public_tours, public_destinations, public_bookings,
+    site_stats,
 )
 from .config import settings
 from contextlib import asynccontextmanager
@@ -72,6 +73,7 @@ app.include_router(users.router,          prefix="/api/v1/users",           tags
 app.include_router(network.router,         prefix="/api/v1/network",         tags=["Network"])
 app.include_router(itinerary_docs.router,  prefix="/api/v1/itinerary-docs",  tags=["Itinerary Docs"])
 app.include_router(library_blocks.router,  prefix="/api/v1/library-blocks",  tags=["Library Blocks"])
+app.include_router(site_stats.router,      prefix="/api/v1/site-stats",      tags=["Site Stats"])
 
 
 @app.get("/")

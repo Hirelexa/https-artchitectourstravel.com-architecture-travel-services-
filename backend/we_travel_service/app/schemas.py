@@ -992,6 +992,20 @@ class CRMEmailSettingsResponse(BaseModel):
         from_attributes = True
 
 
+# Site-wide marketing stats (manually entered from the CRM, not derived from
+# trip/booking data) shown on the public trips site.
+class SiteStatsUpdate(BaseModel):
+    countries_visited: Optional[str] = None
+    clients_per_year: Optional[str] = None
+
+class SiteStatsResponse(BaseModel):
+    countries_visited: Optional[str] = None
+    clients_per_year: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
 # ════════════════════════════════════════
 #  ACCOUNT — CHANGE PASSWORD
 # ════════════════════════════════════════
@@ -1107,6 +1121,7 @@ class PublicTourListItem(BaseModel):
     title: str
     city: str
     country: Optional[str] = None
+    continent: Optional[str] = None
     heroImage: str
     gallery: List[str] = []
     meta: List[PublicTourMetaOut] = []
@@ -1114,6 +1129,8 @@ class PublicTourListItem(BaseModel):
     # Real bookable departures (we_travel_service.Tour rows) — powers the trip card's
     # calendar button on /trips as well as the detail page's date picker.
     departures: List[PublicTourDeparture] = []
+    status: Optional[str] = None
+    price: Optional[str] = None
 
 class PublicTourProgramDay(BaseModel):
     date: str
