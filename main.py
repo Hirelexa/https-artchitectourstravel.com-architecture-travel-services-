@@ -18,6 +18,22 @@ crm_service = importlib.import_module("backend.crm-service.app.main")
 operations_service = importlib.import_module("backend.operations-service.app.main")
 tours_service = importlib.import_module("backend.tours_service.app.app")
 we_travel_service = importlib.import_module("backend.we_travel_service.app.app")
+trip_service = importlib.import_module("backend.trip-service.app.main")
+
+
+class PrefixRestorerMiddleware:
+    """Restores the prefix Starlette strips on mount so the sub-app's own
+    hardcoded absolute paths (e.g. "/api/v1/trip/inquiries") still match."""
+    def __init__(self, app, prefix: str):
+        self.app = app
+        self.prefix = prefix
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            scope["path"] = self.prefix + scope["path"]
+            if "raw_path" in scope:
+                scope["raw_path"] = self.prefix.encode("utf-8") + scope["raw_path"]
+        await self.app(scope, receive, send)
 
 
 def ensure_postgres_db_exists(db_name: str):
@@ -132,6 +148,10 @@ app.include_router(operations_service.router, tags=["Operations"])
 # Mount Tours & We Travel Sub-apps
 app.mount("/tours", tours_service.app)
 app.mount("/we-travel", we_travel_service.app)
+
+# Trip service defines its own routes with an absolute "/api/v1/trip/..." prefix
+# already baked in, so restore that prefix after Starlette strips it on mount.
+app.mount("/api/v1/trip", PrefixRestorerMiddleware(trip_service.app, "/api/v1/trip"))
 
 
 @app.get("/health")
