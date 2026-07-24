@@ -120,6 +120,38 @@ def create_public_booking(data: PublicBookingCreate, db: Session = Depends(get_d
     InvoiceCRUD.create(db, booking.id, number=f"INV-{booking.id[:8].upper()}")
 
     tour.booked_slots += data.travelers
+
+    # ── CRM Contact Integration ──
+    # Upsert the customer in we_travel.contacts as a CUSTOMER
+    try:
+        # Split name into first and last
+        name_parts = data.name.strip().split(None, 1)
+        first_name = name_parts[0] if name_parts else "Guest"
+        last_name = name_parts[1] if len(name_parts) > 1 else ""
+        
+        # Check if contact exists
+        contact = db.query(models.Contact).filter(models.Contact.email == data.email).first()
+        if contact:
+            # Update status to CUSTOMER (since booking is completed!)
+            contact.status = models.ContactStatus.CUSTOMER
+            contact.first_name = first_name
+            contact.last_name = last_name
+            contact.phone = data.phone
+        else:
+            import uuid
+            new_contact = models.Contact(
+                id=str(uuid.uuid4()),
+                first_name=first_name,
+                last_name=last_name,
+                email=data.email,
+                phone=data.phone,
+                status=models.ContactStatus.CUSTOMER,
+                source="Website Booking"
+            )
+            db.add(new_contact)
+    except Exception as contact_err:
+        print("CRM Contact Integration Error (Booking):", contact_err)
+
     db.commit()
 
     return {
