@@ -18,6 +18,22 @@ crm_service = importlib.import_module("backend.crm-service.app.main")
 operations_service = importlib.import_module("backend.operations-service.app.main")
 tours_service = importlib.import_module("backend.tours_service.app.app")
 we_travel_service = importlib.import_module("backend.we_travel_service.app.app")
+trip_service = importlib.import_module("backend.trip-service.app.main")
+
+
+class PrefixRestorerMiddleware:
+    """Restores the prefix Starlette strips on mount so the sub-app's own
+    hardcoded absolute paths (e.g. "/api/v1/trip/inquiries") still match."""
+    def __init__(self, app, prefix: str):
+        self.app = app
+        self.prefix = prefix
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            scope["path"] = self.prefix + scope["path"]
+            if "raw_path" in scope:
+                scope["raw_path"] = self.prefix.encode("utf-8") + scope["raw_path"]
+        await self.app(scope, receive, send)
 
 
 def ensure_postgres_db_exists(db_name: str):
@@ -68,10 +84,13 @@ async def lifespan(app: FastAPI):
     # 2. Tours Service Initialization & Seeding
     try:
         from backend.tours_service.app.db_config import Base as ToursBase, engine as tours_engine
-        from backend.tours_service.app.seed import run as run_tours_seed
         ToursBase.metadata.create_all(bind=tours_engine)
         print("Tours database tables initialized.")
-        # Only seed if db has 0 destinations
+    except Exception as e:
+        print(f"[Warning] Failed to initialize tours database tables: {e}")
+
+    try:
+        from backend.tours_service.app.seed import run as run_tours_seed
         from backend.tours_service.app.db_config import SessionLocal as ToursSessionLocal
         from backend.tours_service.app.models import Destination
         tours_db = ToursSessionLocal()
@@ -84,28 +103,21 @@ async def lifespan(app: FastAPI):
         finally:
             tours_db.close()
     except Exception as e:
-        print(f"[Warning] Failed to initialize/seed tours database: {e}")
+        print(f"[Warning] Failed to seed tours database: {e}")
 
     # 3. We Travel Service Initialization & Seeding
     try:
         from backend.we_travel_service.app.db_config import Base as WeTravelBase, engine as wetravel_engine
-        from backend.we_travel_service.seed import seed_db as seed_wetravel_db
         WeTravelBase.metadata.create_all(bind=wetravel_engine)
         print("We Travel database tables initialized.")
-        # Only seed if database has 0 contacts
-        from backend.we_travel_service.app.db_config import SessionLocal as WeTravelSessionLocal
-        from backend.we_travel_service.app.models import Contact
-        wetravel_db = WeTravelSessionLocal()
-        try:
-            if wetravel_db.query(Contact).count() == 0:
-                print("Seeding We Travel database...")
-                seed_wetravel_db()
-            else:
-                print("We Travel database already seeded. Skipping.")
-        finally:
-            wetravel_db.close()
     except Exception as e:
-        print(f"[Warning] Failed to initialize/seed we_travel database: {e}")
+        print(f"[Warning] Failed to initialize we_travel database tables: {e}")
+
+    try:
+        from backend.we_travel_service.seed import seed_db as seed_wetravel_db
+        seed_wetravel_db()
+    except Exception as e:
+        print(f"[Warning] Failed to seed we_travel database: {e}")
 
     yield
 
@@ -136,6 +148,10 @@ app.include_router(operations_service.router, tags=["Operations"])
 # Mount Tours & We Travel Sub-apps
 app.mount("/tours", tours_service.app)
 app.mount("/we-travel", we_travel_service.app)
+
+# Trip service defines its own routes with an absolute "/api/v1/trip/..." prefix
+# already baked in, so restore that prefix after Starlette strips it on mount.
+app.mount("/api/v1/trip", PrefixRestorerMiddleware(trip_service.app, "/api/v1/trip"))
 
 
 @app.get("/health")

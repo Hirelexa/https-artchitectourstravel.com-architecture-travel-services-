@@ -21,5 +21,16 @@ services:
         condition: service_started
     restart: unless-stopped
 
+  trip-service:
+    image: ${TRIP_IMAGE}
+    container_name: travel_os_trip_service
+    ports:
+      - "8007:8007"
+    env_file:
+      - .env
+    environment:
+      - PORT=8007
+    restart: unless-stopped
+
 volumes:
   redisdata:

@@ -688,6 +688,19 @@ class CRMEmailSettings(Base):
     updated_at     = Column(DateTime(timezone=True), onupdate=func.now())
 
 
+# Site-wide marketing stats shown on the public trips site (e.g. "Countries
+# visited", "Clients per year"). A single row, manually edited from the CRM —
+# deliberately NOT derived from trip/booking counts (business decision: these
+# numbers include off-platform history the database doesn't have).
+class SiteStats(Base):
+    __tablename__ = "site_stats"
+    id                 = Column(String, primary_key=True, default=generate_uuid)
+    countries_visited  = Column(String, nullable=True)
+    clients_per_year   = Column(String, nullable=True)
+    created_at         = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at         = Column(DateTime(timezone=True), onupdate=func.now())
+
+
 # ════════════════════════════════════════
 #  NETWORK MODULE
 # ════════════════════════════════════════
