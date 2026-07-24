@@ -143,6 +143,53 @@ def create_booking(booking_in: schemas.BookingCreateSchema, db: Session = Depend
 @app.post("/api/v1/trip/inquiries", response_model=schemas.InquiryResponseSchema, status_code=status.HTTP_201_CREATED)
 def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, db: Session = Depends(get_db)):
     inquiry = crud.create_inquiry(db, inquiry_in)
+    
+    # 1. Opt-in to newsletter if checked
+    if inquiry_in.subscribeNewsletter:
+        try:
+            crud.create_newsletter_subscription(db, inquiry_in.email)
+        except Exception as newsletter_err:
+            print("Newsletter subscription from inquiry opt-in failed:", newsletter_err)
+            
+    # 2. CRM Lead Integration: upsert into we_travel.contacts
+    try:
+        from sqlalchemy import text
+        res = db.execute(
+            text("SELECT id, status FROM we_travel.contacts WHERE email = :email"),
+            {"email": inquiry_in.email}
+        ).fetchone()
+        
+        if res:
+            if res[1] != 'CUSTOMER':
+                db.execute(
+                    text("UPDATE we_travel.contacts SET status = 'LEAD', first_name = :first_name, last_name = :last_name, phone = :phone WHERE id = :id"),
+                    {
+                        "id": res[0],
+                        "first_name": inquiry_in.firstName,
+                        "last_name": inquiry_in.lastName,
+                        "phone": inquiry_in.phone
+                    }
+                )
+        else:
+            import uuid
+            contact_id = str(uuid.uuid4())
+            db.execute(
+                text("""
+                    INSERT INTO we_travel.contacts (id, first_name, last_name, email, phone, status, source)
+                    VALUES (:id, :first_name, :last_name, :email, :phone, 'LEAD', 'Trips Portal Inquiry')
+                """),
+                {
+                    "id": contact_id,
+                    "first_name": inquiry_in.firstName,
+                    "last_name": inquiry_in.lastName,
+                    "email": inquiry_in.email,
+                    "phone": inquiry_in.phone
+                }
+            )
+        db.commit()
+    except Exception as crm_err:
+        print("CRM Lead integration failed in trip-service:", crm_err)
+        
     return {"id": f"inq_{inquiry.id.hex[:10]}", "status": inquiry.status}
 
 

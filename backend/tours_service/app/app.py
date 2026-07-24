@@ -431,6 +431,47 @@ def create_inquiry(
 ):
     inquiry = crud.create_inquiry(db, inquiry_in)
     
+    # ── CRM Contact Integration ──
+    # Upsert the inquirer as a LEAD in the we_travel.contacts table
+    try:
+        from sqlalchemy import text
+        # Split name into first and last
+        name_parts = inquiry_in.name.strip().split(None, 1)
+        first_name = name_parts[0] if name_parts else "Inquirer"
+        last_name = name_parts[1] if len(name_parts) > 1 else ""
+        
+        # Check if contact exists
+        res = db.execute(
+            text("SELECT id, status FROM we_travel.contacts WHERE email = :email"),
+            {"email": inquiry_in.email}
+        ).fetchone()
+        
+        if res:
+            if res[1] != 'CUSTOMER':
+                db.execute(
+                    text("UPDATE we_travel.contacts SET status = 'LEAD', first_name = :first_name, last_name = :last_name WHERE id = :id"),
+                    {"id": res[0], "first_name": first_name, "last_name": last_name}
+                )
+        else:
+            import uuid
+            contact_id = str(uuid.uuid4())
+            db.execute(
+                text("""
+                    INSERT INTO we_travel.contacts (id, first_name, last_name, email, phone, status, source)
+                    VALUES (:id, :first_name, :last_name, :email, '-', 'LEAD', :source)
+                """),
+                {
+                    "id": contact_id,
+                    "first_name": first_name,
+                    "last_name": last_name,
+                    "email": inquiry_in.email,
+                    "source": f"Tours Portal ({inquiry_in.formType.value if hasattr(inquiry_in.formType, 'value') else inquiry_in.formType})"
+                }
+            )
+        db.commit()
+    except Exception as crm_err:
+        print("CRM Lead Integration Error (Tours Portal):", crm_err)
+
     # Dispatch confirmation email in the background asynchronously
     background_tasks.add_task(
         send_inquiry_confirmation_email,
