@@ -1,14 +1,14 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from typing import List, Optional
 
 from ...db_config import get_db
 from ... import schemas
-from ...crud import TourCRUD, DestinationCRUD
-from ...services import GuideService, DestinationService
+from ...crud import TourCRUD, DestinationCRUD, TripCRUD
+from ...services import GuideService, DestinationService, TripService, EmailService
 from ...middleware.auth import get_current_user
-from ...models import User
+from ...models import User, TripStatus
 
 router = APIRouter()
 
@@ -16,9 +16,18 @@ router = APIRouter()
 @router.post("", response_model=schemas.TourResponse, status_code=201)
 def create_tour(
     data: schemas.TourCreate,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    # Scheduling a real departure from the CRM calendar means the trip is meant
+    # to go live — otherwise it stays DRAFT and the public /tours listing (which
+    # excludes drafts) silently drops the trip and every departure just added.
+    trip = TripCRUD.get_by_id(db, data.trip_id)
+    if trip and trip.status == TripStatus.DRAFT:
+        trip, should_notify = TripService.publish_trip(db, trip.id)
+        if should_notify:
+            background_tasks.add_task(EmailService.notify_new_trip_background, trip.id)
     return TourCRUD.create(db, data.model_dump())
 
 

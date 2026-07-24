@@ -1131,6 +1131,11 @@ class PublicTourListItem(BaseModel):
     departures: List[PublicTourDeparture] = []
     status: Optional[str] = None
     price: Optional[str] = None
+    # Derived from the trip's soonest real Tour departure (falls back to the
+    # wizard's manual start_date/end_date range when no departure is scheduled
+    # yet) — see crud._trip_calendar_info. Never hardcoded/static.
+    dates: Optional[str] = None
+    month: Optional[str] = None
 
 class PublicTourProgramDay(BaseModel):
     date: str
@@ -1141,6 +1146,12 @@ class PublicHotelItem(BaseModel):
     image: Optional[str] = None
     title: str
     location: Optional[str] = None
+    price: Optional[str] = None
+    rating: Optional[str] = None
+
+class PublicTransportOption(BaseModel):
+    mode: str
+    departureCity: str
     price: Optional[str] = None
 
 class PublicTourDetail(PublicTourListItem):
@@ -1155,6 +1166,7 @@ class PublicTourDetail(PublicTourListItem):
     program: List[PublicTourProgramDay] = []
     highlights: List[str] = []
     hotels: List[PublicHotelItem] = []
+    transport: List[PublicTransportOption] = []
     bookingConditions: List[str] = []
     cancellation: List[str] = []
     included: List[str] = []

@@ -1496,6 +1496,7 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
     gallery = [url for url in (metadata.get("gallery") or []) if url] or (
         [trip.cover_image] if trip.cover_image else []
     )
+    dates, month = _trip_calendar_info(trip)
     return {
         "slug": trip.slug,
         "title": trip.title,
@@ -1509,6 +1510,8 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
         "departures": _trip_departures(trip),
         "status": _PUBLIC_STATUS_MAP.get(trip.status),
         "price": _trip_price(trip, metadata),
+        "dates": dates,
+        "month": month,
     }
 
 
@@ -1582,6 +1585,34 @@ def _trip_dates(trip: models.Trip) -> Optional[str]:
     return None
 
 
+def _trip_calendar_info(trip: models.Trip) -> tuple:
+    """(dates_display, month) for the trip's soonest real bookable departure —
+    a Tour row (Inventory > Tours / CRM "Manage Calendar"), the same record that
+    powers the public site's booking date picker. This is the actual scheduled
+    calendar, so it takes priority over the wizard's manually-entered
+    start_date/end_date range, which is only ever a marketing placeholder used
+    before any real departure has been scheduled. `month` has no equivalent in
+    the manual range and is only ever populated when a real departure exists."""
+    upcoming = sorted(
+        (
+            t for t in trip.tours
+            if t.status in _BOOKABLE_TOUR_STATUSES
+            and t.departure_date
+            and (t.available_slots or 0) - (t.booked_slots or 0) > 0
+        ),
+        key=lambda t: t.departure_date,
+    )
+    if upcoming:
+        t = upcoming[0]
+        start = t.departure_date
+        dates = (
+            f"{start.strftime('%d %b')} - {t.return_date.strftime('%d %b %Y')}"
+            if t.return_date else start.strftime("%d %b %Y")
+        )
+        return dates, start.strftime("%B")
+    return _trip_dates(trip), None
+
+
 def _trip_program(trip: models.Trip) -> list:
     return [
         {"date": f"Day {it.day_number}", "title": it.title, "body": it.description or ""}
@@ -1627,21 +1658,22 @@ def _trip_hotels(trip: models.Trip) -> list:
             bits.append(f"{r.capacity} pax/room")
         if r.quantity and r.quantity > 1:
             bits.append(f"{r.quantity} rooms")
-        hotels.append({"image": None, "title": " - ".join(bits), "location": None, "price": None})
+        hotels.append({"image": None, "title": " - ".join(bits), "location": None, "price": None, "rating": None})
     return hotels
 
 
 def _metadata_hotel_list(items) -> list:
     """trip_metadata.hotels comes from A-T-T's HotelCard editor: {id, image, title,
-    location, price}. Older trips may still have the plain ItemList shape ({id, label})
-    or a bare string — normalize all of these into the structured public hotel shape."""
+    location, price, rating}. Older trips may still have the plain ItemList shape
+    ({id, label}) or a bare string — normalize all of these into the structured
+    public hotel shape."""
     if not items:
         return []
     out = []
     for item in items:
         if isinstance(item, str):
             if item.strip():
-                out.append({"image": None, "title": item.strip(), "location": None, "price": None})
+                out.append({"image": None, "title": item.strip(), "location": None, "price": None, "rating": None})
         elif isinstance(item, dict):
             title = item.get("title") or item.get("label") or item.get("name")
             if title:
@@ -1650,7 +1682,31 @@ def _metadata_hotel_list(items) -> list:
                     "title": title,
                     "location": item.get("location") or None,
                     "price": item.get("price") or None,
+                    "rating": item.get("rating") or None,
                 })
+    return out
+
+
+def _metadata_transport_list(items) -> list:
+    """trip_metadata.transport comes from A-T-T's TransportList editor:
+    [{id, mode, departureCity, price}], mode being one of FLIGHTS/TRAIN/CAR.
+    Entries missing a mode or departure city are dropped — they're not usable
+    on the public trip page's transport selector."""
+    if not items:
+        return []
+    out = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        mode = (item.get("mode") or "").strip()
+        city = (item.get("departureCity") or "").strip()
+        if not mode or not city:
+            continue
+        out.append({
+            "mode": mode,
+            "departureCity": city,
+            "price": item.get("price") or None,
+        })
     return out
 
 
@@ -1695,11 +1751,11 @@ def trip_to_public_detail(trip: models.Trip, related_slugs: list, db: Optional[S
     item["sourceUrl"] = None
     item["price"] = _trip_price(trip, metadata)
     item["duration"] = f"{trip.duration_days} day" + ("s" if trip.duration_days != 1 else "") if trip.duration_days else None
-    item["dates"] = _trip_dates(trip)
     item["status"] = _PUBLIC_STATUS_MAP.get(trip.status)
     item["program"] = _trip_program(trip)
     item["highlights"] = _metadata_string_list(metadata.get("highlights"))
     item["hotels"] = _metadata_hotel_list(metadata.get("hotels")) or _trip_hotels(trip)
+    item["transport"] = _metadata_transport_list(metadata.get("transport"))
     item["bookingConditions"] = _trip_booking_conditions(trip, metadata)
     item["cancellation"] = _metadata_string_list(metadata.get("cancellation"))
     item["included"] = _split_lines(trip.includes) or _metadata_string_list(metadata.get("includedItems"))
