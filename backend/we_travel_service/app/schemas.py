@@ -1201,3 +1201,84 @@ class PublicRegionCount(BaseModel):
 
 class PublicRegionsResponse(BaseModel):
     data: List[PublicRegionCount]
+
+
+# ════════════════════════════════════════
+#  MARKETING & MESSAGING
+# ════════════════════════════════════════
+
+class CampaignCreate(BaseModel):
+    title: str
+    subject: str
+    content: str
+    target_list: str = "newsletter"
+    scheduled_at: Optional[datetime] = None
+
+class CampaignUpdate(BaseModel):
+    title: Optional[str] = None
+    subject: Optional[str] = None
+    content: Optional[str] = None
+    target_list: Optional[str] = None
+    scheduled_at: Optional[datetime] = None
+    status: Optional[str] = None
+
+class CampaignResponse(BaseModel):
+    id: str
+    title: str
+    subject: str
+    content: str
+    status: str
+    target_list: str
+    scheduled_at: Optional[datetime] = None
+    sent_at: Optional[datetime] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+class SMSSendRequest(BaseModel):
+    phone: str
+    message: str
+    contact_id: Optional[str] = None
+
+class SMSLogResponse(BaseModel):
+    id: str
+    contact_id: Optional[str] = None
+    phone: str
+    message: str
+    status: str
+    sent_at: datetime
+
+    class Config:
+        from_attributes = True
+
+class WhatsAppSendRequest(BaseModel):
+    phone: str
+    message: str
+    contact_id: Optional[str] = None
+
+class WhatsAppLogResponse(BaseModel):
+    id: str
+    contact_id: Optional[str] = None
+    phone: str
+    message: str
+    status: str
+    sent_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class MarketingListUpdateRequest(BaseModel):
+    name: str
+    folder: Optional[str] = "Your First Folder"
+
+class MarketingListResponse(BaseModel):
+    id: str
+    name: str
+    folder: str
+    contacts_count: int
+    created_at: datetime
+
+    class Config:
+        from_attributes = True

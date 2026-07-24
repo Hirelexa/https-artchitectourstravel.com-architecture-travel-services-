@@ -745,3 +745,61 @@ class ConnectionRequest(Base):
     from_user = relationship("User", foreign_keys=[from_user_id])
     to_user   = relationship("User", foreign_keys=[to_user_id])
     post      = relationship("MarketplacePost", back_populates="connections")
+
+
+# ════════════════════════════════════════
+#  MARKETING & MESSAGING
+# ════════════════════════════════════════
+
+class Campaign(Base):
+    __tablename__ = "marketing_campaigns"
+    id           = Column(String, primary_key=True, default=generate_uuid)
+    title        = Column(String, nullable=False)
+    subject      = Column(String, nullable=False)
+    content      = Column(Text, nullable=False)
+    status       = Column(String, default="draft")
+    target_list  = Column(String, default="newsletter")
+    scheduled_at = Column(DateTime(timezone=True), nullable=True)
+    sent_at      = Column(DateTime(timezone=True), nullable=True)
+    created_at   = Column(DateTime(timezone=True), server_default=func.now())
+
+class CampaignSend(Base):
+    __tablename__ = "marketing_campaign_sends"
+    id          = Column(String, primary_key=True, default=generate_uuid)
+    campaign_id = Column(String, ForeignKey("marketing_campaigns.id", ondelete="CASCADE"))
+    contact_id  = Column(String, ForeignKey("contacts.id", ondelete="CASCADE"))
+    status      = Column(String, default="sent")
+    sent_at     = Column(DateTime(timezone=True), server_default=func.now())
+
+    campaign = relationship("Campaign")
+    contact  = relationship("Contact")
+
+class SMSLog(Base):
+    __tablename__ = "marketing_sms_logs"
+    id         = Column(String, primary_key=True, default=generate_uuid)
+    contact_id = Column(String, ForeignKey("contacts.id", ondelete="SET NULL"), nullable=True)
+    phone      = Column(String, nullable=False)
+    message    = Column(Text, nullable=False)
+    status     = Column(String, default="sent")
+    sent_at    = Column(DateTime(timezone=True), server_default=func.now())
+
+    contact = relationship("Contact")
+
+class WhatsAppLog(Base):
+    __tablename__ = "marketing_whatsapp_logs"
+    id         = Column(String, primary_key=True, default=generate_uuid)
+    contact_id = Column(String, ForeignKey("contacts.id", ondelete="SET NULL"), nullable=True)
+    phone      = Column(String, nullable=False)
+    message    = Column(Text, nullable=False)
+    status     = Column(String, default="sent")
+    sent_at    = Column(DateTime(timezone=True), server_default=func.now())
+
+    contact = relationship("Contact")
+
+
+class MarketingList(Base):
+    __tablename__ = "marketing_lists"
+    id         = Column(String, primary_key=True) # e.g. "3", "4", "5"
+    name       = Column(String, nullable=False)
+    folder     = Column(String, default="Your First Folder")
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
