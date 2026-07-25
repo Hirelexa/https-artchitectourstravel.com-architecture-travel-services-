@@ -540,6 +540,25 @@ def delete_inquiry(inquiry_id: str, db: Session = Depends(get_db)):
     return Response(status_code=204)
 
 
+# Page Galleries API
+@app.get("/api/page-galleries", response_model=schemas.PageGalleryListResponse)
+def list_page_galleries(db: Session = Depends(get_db)):
+    items = db.query(models.PageGallery).all()
+    return {"data": items}
+
+
+@app.get("/api/page-galleries/{page_slug}", response_model=schemas.PageGalleryOut)
+def get_page_gallery(page_slug: str, db: Session = Depends(get_db)):
+    return crud.get_or_create_page_gallery(db, page_slug)
+
+
+@app.put("/api/page-galleries/{page_slug}", response_model=schemas.PageGalleryOut)
+def update_page_gallery(page_slug: str, data_in: schemas.PageGalleryUpdate, db: Session = Depends(get_db)):
+    gallery = crud.get_or_create_page_gallery(db, page_slug)
+    image_urls = data_in.image_urls if data_in.image_urls is not None else ""
+    return crud.update_page_gallery(db, gallery, image_urls)
+
+
 # ---------------------------------------------------------------------------
 # Image uploads (Cloudinary)
 # ---------------------------------------------------------------------------

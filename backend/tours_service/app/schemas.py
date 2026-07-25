@@ -203,6 +203,7 @@ class NewsArticleUpdate(BaseModel):
 class EventCategoryOut(BaseModel):
     title: str
     body: str
+    images: list[str] = []
 
 
 # Event Category CRUD
@@ -210,6 +211,7 @@ class EventCategoryBase(BaseModel):
     title: str
     body: str
     sort_order: int = 0
+    image_urls: str | None = None
 
 
 class EventCategoryCreate(EventCategoryBase):
@@ -220,6 +222,7 @@ class EventCategoryUpdate(BaseModel):
     title: str | None = None
     body: str | None = None
     sort_order: int | None = None
+    image_urls: str | None = None
 
 
 class EventCategoryDetailOut(EventCategoryBase):
@@ -396,3 +399,31 @@ class ErrorResponse(BaseModel):
 class ValidationErrorResponse(BaseModel):
     error: str
     fields: dict[str, str]
+
+
+# Page Gallery CRUD
+class PageGalleryBase(BaseModel):
+    page_slug: str
+    image_urls: str | None = None
+
+
+class PageGalleryCreate(PageGalleryBase):
+    pass
+
+
+class PageGalleryUpdate(BaseModel):
+    image_urls: str | None = None
+
+
+class PageGalleryOut(BaseModel):
+    id: int
+    page_slug: str
+    image_urls: str | None = None
+    images: list[str] = []
+
+    class Config:
+        from_attributes = True
+
+
+class PageGalleryListResponse(BaseModel):
+    data: list[PageGalleryOut]

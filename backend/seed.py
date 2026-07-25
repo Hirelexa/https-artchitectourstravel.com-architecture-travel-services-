@@ -313,18 +313,22 @@ EVENT_CATEGORIES = [
     (
         "Congresses",
         "From medium and small studios to big international associations have trusted us for their annual congress organisation in Nantes, London, Barcelona, Seville, Saint Petersburg, Moscow and more.",
+        "https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-congress-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-congress-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-congress-003-320x202.jpg",
     ),
     (
         "Conventions",
         "Group meetings abroad or in your own city. Meeting rooms, briefing spaces, coffee breaks, transportation, contact with speakers, hotels, transfers, tours and workshops — all in one place.",
+        "https://www.artchitectours.com/wp-content/uploads/2018/03/conventions-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/conventions-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/conventions-003-320x202.jpg",
     ),
     (
         "Fairs",
         "Complementary services for construction, design and architecture fairs: guided visits in the host city, guided itineraries inside the fair, competitions and after-work events for exhibitors.",
+        "https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-fairs-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-fairs-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-fairs-004-320x202.jpg",
     ),
     (
         "Seminars",
         "We help organise your company or teaching seminar end to end, connecting specialists from the architecture, urbanism and design sector with your participants.",
+        "https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-seminars-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-seminars-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-seminars-003-320x202.jpg",
     ),
 ]
 
@@ -360,6 +364,25 @@ COMPANY_STATS = [
     ("Clients", "200"),
 ]
 
+PAGE_GALLERIES = [
+    {
+        "page_slug": "tailor-made-tours",
+        "image_urls": "https://www.artchitectours.com/wp-content/uploads/2018/03/tailor-made-tours-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/tailor-made-tours-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/tailor-made-tours-004-320x202.jpg",
+    },
+    {
+        "page_slug": "tour-packages",
+        "image_urls": "https://www.artchitectours.com/wp-content/uploads/2018/03/tour-packages-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/tour-packages-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/tour-packages-003-320x202.jpg",
+    },
+    {
+        "page_slug": "architecture-workshops",
+        "image_urls": "https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-workshops-006-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-workshops-005-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-workshops-001-320x202.jpg",
+    },
+    {
+        "page_slug": "architecture-talks",
+        "image_urls": "https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-talks-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-talks-005-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-talks-004-320x202.jpg",
+    },
+]
+
 # ---------------------------------------------------------------------------
 # Seeding Master Execution
 # ---------------------------------------------------------------------------
@@ -373,6 +396,11 @@ def run_seeding():
     # 1. Initialize Database Schemas
     print("[1/4] Initializing PostgreSQL Schemas & Base Tables...")
     db_module.init_db()
+    
+    # Initialize tours_service schema tables (including page_galleries)
+    tours_db = importlib.import_module("backend.tours_service.app.db_config")
+    importlib.import_module("backend.tours_service.app.models")
+    tours_db.Base.metadata.create_all(bind=tours_db.engine)
 
     db = SessionLocal()
     try:
@@ -462,7 +490,9 @@ def run_seeding():
             db.commit()
 
         # Seed WeTravel Destinations (so Admin Portal http://localhost:5175/create-destination shows destinations)
-        db.query(wetravel_models.Destination).delete()
+        # Delete dependent tables first to avoid ForeignKeyViolation errors
+        from sqlalchemy import text
+        db.execute(text("TRUNCATE TABLE we_travel.bookings, we_travel.tours, we_travel.trip_packages, we_travel.opportunity_trips, we_travel.trips, we_travel.destinations CASCADE;"))
         db.commit()
         for row in DESTINATIONS:
             wetravel_dest = wetravel_models.Destination(
@@ -478,8 +508,6 @@ def run_seeding():
         db.commit()
 
         # Seed Guided Tours into WeTravel Trips (shows in both http://localhost:5175/create-tour AND http://localhost:5174/tours-display)
-        db.query(wetravel_models.Trip).delete()
-        db.commit()
 
         tours_seed = [
             {
@@ -582,6 +610,7 @@ def run_seeding():
             tours_models.Destination,
             tours_models.Country,
             tours_models.Continent,
+            tours_models.PageGallery,
         ]:
             db.query(m).delete()
         db.commit()
@@ -652,8 +681,8 @@ def run_seeding():
             )
 
         # Events Info
-        for i, (title, body) in enumerate(EVENT_CATEGORIES):
-            db.add(tours_models.EventCategory(title=title, body=body, sort_order=i))
+        for i, (title, body, image_urls) in enumerate(EVENT_CATEGORIES):
+            db.add(tours_models.EventCategory(title=title, body=body, sort_order=i, image_urls=image_urls))
 
         for i, (title, body) in enumerate(EVENT_OFFERS):
             db.add(tours_models.EventOffer(title=title, body=body, sort_order=i))
@@ -664,6 +693,15 @@ def run_seeding():
         # Company Stats
         for i, (label, value) in enumerate(COMPANY_STATS):
             db.add(tours_models.CompanyStat(label=label, value=value, sort_order=i))
+
+        # Page Galleries
+        for row in PAGE_GALLERIES:
+            db.add(
+                tours_models.PageGallery(
+                    page_slug=row["page_slug"],
+                    image_urls=row["image_urls"],
+                )
+            )
 
         db.commit()
         print("=== Database Seeding Completed Successfully! ===")
