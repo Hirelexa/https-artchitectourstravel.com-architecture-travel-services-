@@ -19,6 +19,7 @@ operations_service = importlib.import_module("backend.operations-service.app.mai
 tours_service = importlib.import_module("backend.tours_service.app.app")
 we_travel_service = importlib.import_module("backend.we_travel_service.app.app")
 trip_service = importlib.import_module("backend.trip-service.app.main")
+brevo_services = importlib.import_module("backend.brevo_services.app.app")
 
 
 class PrefixRestorerMiddleware:
@@ -119,6 +120,25 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[Warning] Failed to seed we_travel database: {e}")
 
+    # 4. Brevo Services Initialization
+    try:
+        from backend.brevo_services.app.db_config import (
+            Base as BrevoBase,
+            engine as brevo_engine,
+            ensure_schema as ensure_brevo_schema,
+        )
+        ensure_brevo_schema()
+        BrevoBase.metadata.create_all(bind=brevo_engine)
+        print("Brevo services database tables initialized.")
+    except Exception as e:
+        print(f"[Warning] Failed to initialize brevo_services database tables: {e}")
+
+    try:
+        from backend.brevo_services.seed import seed_db as seed_brevo_db
+        seed_brevo_db()
+    except Exception as e:
+        print(f"[Warning] Failed to seed brevo_services database: {e}")
+
     yield
 
 
@@ -148,6 +168,7 @@ app.include_router(operations_service.router, tags=["Operations"])
 # Mount Tours & We Travel Sub-apps
 app.mount("/tours", tours_service.app)
 app.mount("/we-travel", we_travel_service.app)
+app.mount("/brevo", brevo_services.app)
 
 # Trip service defines its own routes with an absolute "/api/v1/trip/..." prefix
 # already baked in, so restore that prefix after Starlette strips it on mount.

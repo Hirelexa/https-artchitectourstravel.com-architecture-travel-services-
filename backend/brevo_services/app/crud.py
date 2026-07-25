@@ -1,0 +1,531 @@
+from typing import Optional, List, Tuple
+from datetime import datetime, timezone
+from sqlalchemy.orm import Session
+
+from . import models, schemas
+
+
+class ContactFolderCRUD:
+    @staticmethod
+    def get_all(db: Session) -> List[models.ContactFolder]:
+        return db.query(models.ContactFolder).order_by(models.ContactFolder.created_at.desc()).all()
+
+    @staticmethod
+    def create(db: Session, data: schemas.ContactFolderCreate, created_by: Optional[str]) -> models.ContactFolder:
+        folder = models.ContactFolder(name=data.name, created_by=created_by)
+        db.add(folder)
+        db.commit()
+        db.refresh(folder)
+        return folder
+
+    @staticmethod
+    def delete(db: Session, folder_id: str) -> bool:
+        folder = db.query(models.ContactFolder).filter(models.ContactFolder.id == folder_id).first()
+        if not folder:
+            return False
+        db.delete(folder)
+        db.commit()
+        return True
+
+
+class ContactAttributeCRUD:
+    @staticmethod
+    def get_all(db: Session) -> List[models.ContactAttribute]:
+        return db.query(models.ContactAttribute).order_by(models.ContactAttribute.created_at.desc()).all()
+
+    @staticmethod
+    def create(db: Session, data: schemas.ContactAttributeCreate, created_by: Optional[str]) -> models.ContactAttribute:
+        attr = models.ContactAttribute(name=data.name, type=data.type, created_by=created_by)
+        db.add(attr)
+        db.commit()
+        db.refresh(attr)
+        return attr
+
+    @staticmethod
+    def delete(db: Session, attribute_id: str) -> bool:
+        attr = db.query(models.ContactAttribute).filter(models.ContactAttribute.id == attribute_id).first()
+        if not attr:
+            return False
+        db.delete(attr)
+        db.commit()
+        return True
+
+
+class ContactListCRUD:
+    @staticmethod
+    def get_all(db: Session, folder_id: Optional[str] = None) -> List[models.ContactList]:
+        q = db.query(models.ContactList)
+        if folder_id:
+            q = q.filter(models.ContactList.folder_id == folder_id)
+        return q.order_by(models.ContactList.created_at.desc()).all()
+
+    @staticmethod
+    def get_by_id(db: Session, list_id: str) -> Optional[models.ContactList]:
+        return db.query(models.ContactList).filter(models.ContactList.id == list_id).first()
+
+    @staticmethod
+    def create(db: Session, data: schemas.ContactListCreate) -> models.ContactList:
+        obj = models.ContactList(name=data.name, description=data.description, folder_id=data.folder_id)
+        db.add(obj)
+        db.commit()
+        db.refresh(obj)
+        return obj
+
+    @staticmethod
+    def update(db: Session, list_id: str, data: schemas.ContactListUpdate) -> Optional[models.ContactList]:
+        obj = ContactListCRUD.get_by_id(db, list_id)
+        if not obj:
+            return None
+        for field, value in data.model_dump(exclude_unset=True).items():
+            setattr(obj, field, value)
+        db.commit()
+        db.refresh(obj)
+        return obj
+
+    @staticmethod
+    def delete(db: Session, list_id: str) -> bool:
+        obj = ContactListCRUD.get_by_id(db, list_id)
+        if not obj:
+            return False
+        db.delete(obj)
+        db.commit()
+        return True
+
+    @staticmethod
+    def contact_count(db: Session, list_id: str) -> int:
+        return db.query(models.ListMembership).filter(models.ListMembership.list_id == list_id).count()
+
+    @staticmethod
+    def get_member_contacts(db: Session, list_id: str) -> List[models.Contact]:
+        return (
+            db.query(models.Contact)
+            .join(models.ListMembership, models.ListMembership.contact_id == models.Contact.id)
+            .filter(models.ListMembership.list_id == list_id)
+            .all()
+        )
+
+
+class ContactCRUD:
+    @staticmethod
+    def get_all(
+        db: Session,
+        skip: int = 0,
+        limit: int = 50,
+        list_id: Optional[str] = None,
+        folder_id: Optional[str] = None,
+        search: Optional[str] = None,
+    ) -> Tuple[List[models.Contact], int]:
+        q = db.query(models.Contact)
+        if list_id:
+            q = q.join(models.ListMembership, models.ListMembership.contact_id == models.Contact.id).filter(
+                models.ListMembership.list_id == list_id
+            )
+        if folder_id:
+            q = q.filter(models.Contact.folder_id == folder_id)
+        if search:
+            like = f"%{search}%"
+            q = q.filter(models.Contact.email.ilike(like))
+        total = q.count()
+        items = q.order_by(models.Contact.created_at.desc()).offset(skip).limit(limit).all()
+        return items, total
+
+    @staticmethod
+    def get_by_id(db: Session, contact_id: str) -> Optional[models.Contact]:
+        return db.query(models.Contact).filter(models.Contact.id == contact_id).first()
+
+    @staticmethod
+    def get_by_email(db: Session, email: str) -> Optional[models.Contact]:
+        return db.query(models.Contact).filter(models.Contact.email == email).first()
+
+    @staticmethod
+    def create(db: Session, data: schemas.ContactCreate) -> models.Contact:
+        contact = models.Contact(
+            email=data.email,
+            first_name=data.first_name,
+            last_name=data.last_name,
+            phone=data.phone,
+            status=data.status,
+            attributes=data.attributes,
+            folder_id=data.folder_id,
+        )
+        db.add(contact)
+        db.commit()
+        db.refresh(contact)
+        for list_id in data.list_ids:
+            db.add(models.ListMembership(contact_id=contact.id, list_id=list_id))
+        if data.list_ids:
+            db.commit()
+        return contact
+
+    @staticmethod
+    def update(db: Session, contact_id: str, data: schemas.ContactUpdate) -> Optional[models.Contact]:
+        contact = ContactCRUD.get_by_id(db, contact_id)
+        if not contact:
+            return None
+        updates = data.model_dump(exclude_unset=True)
+        if updates.get("status") == models.ContactStatus.UNSUBSCRIBED and contact.status != models.ContactStatus.UNSUBSCRIBED:
+            contact.unsubscribed_at = datetime.now(timezone.utc)
+        for field, value in updates.items():
+            setattr(contact, field, value)
+        db.commit()
+        db.refresh(contact)
+        return contact
+
+    @staticmethod
+    def delete(db: Session, contact_id: str) -> bool:
+        contact = ContactCRUD.get_by_id(db, contact_id)
+        if not contact:
+            return False
+        db.delete(contact)
+        db.commit()
+        return True
+
+    @staticmethod
+    def add_to_list(db: Session, contact_id: str, list_id: str) -> None:
+        exists = (
+            db.query(models.ListMembership)
+            .filter(models.ListMembership.contact_id == contact_id, models.ListMembership.list_id == list_id)
+            .first()
+        )
+        if not exists:
+            db.add(models.ListMembership(contact_id=contact_id, list_id=list_id))
+            db.commit()
+
+    @staticmethod
+    def remove_from_list(db: Session, contact_id: str, list_id: str) -> None:
+        db.query(models.ListMembership).filter(
+            models.ListMembership.contact_id == contact_id, models.ListMembership.list_id == list_id
+        ).delete()
+        db.commit()
+
+
+class SegmentCRUD:
+    @staticmethod
+    def get_all(db: Session) -> List[models.Segment]:
+        return db.query(models.Segment).order_by(models.Segment.created_at.desc()).all()
+
+    @staticmethod
+    def get_by_id(db: Session, segment_id: str) -> Optional[models.Segment]:
+        return db.query(models.Segment).filter(models.Segment.id == segment_id).first()
+
+    @staticmethod
+    def create(db: Session, data: schemas.SegmentCreate, created_by: Optional[str]) -> models.Segment:
+        obj = models.Segment(
+            name=data.name, category=data.category, criteria=data.criteria, created_by=created_by
+        )
+        db.add(obj)
+        db.commit()
+        db.refresh(obj)
+        return obj
+
+    @staticmethod
+    def update(db: Session, segment_id: str, data: schemas.SegmentUpdate) -> Optional[models.Segment]:
+        obj = SegmentCRUD.get_by_id(db, segment_id)
+        if not obj:
+            return None
+        for field, value in data.model_dump(exclude_unset=True).items():
+            setattr(obj, field, value)
+        db.commit()
+        db.refresh(obj)
+        return obj
+
+    @staticmethod
+    def delete(db: Session, segment_id: str) -> bool:
+        obj = SegmentCRUD.get_by_id(db, segment_id)
+        if not obj:
+            return False
+        db.delete(obj)
+        db.commit()
+        return True
+
+
+class TemplateCRUD:
+    @staticmethod
+    def get_all(db: Session) -> List[models.Template]:
+        return db.query(models.Template).order_by(models.Template.created_at.desc()).all()
+
+    @staticmethod
+    def get_by_id(db: Session, template_id: str) -> Optional[models.Template]:
+        return db.query(models.Template).filter(models.Template.id == template_id).first()
+
+    @staticmethod
+    def create(db: Session, data: schemas.TemplateCreate, created_by: Optional[str]) -> models.Template:
+        obj = models.Template(
+            name=data.name, subject=data.subject, content=data.content,
+            thumbnail=data.thumbnail, is_predefined=False, created_by=created_by,
+        )
+        db.add(obj)
+        db.commit()
+        db.refresh(obj)
+        return obj
+
+    @staticmethod
+    def delete(db: Session, template_id: str) -> bool:
+        obj = TemplateCRUD.get_by_id(db, template_id)
+        if not obj or obj.is_predefined:
+            return False
+        db.delete(obj)
+        db.commit()
+        return True
+
+
+class CampaignCRUD:
+    @staticmethod
+    def get_all(db: Session) -> List[models.Campaign]:
+        return db.query(models.Campaign).order_by(models.Campaign.created_at.desc()).all()
+
+    @staticmethod
+    def get_by_id(db: Session, campaign_id: str) -> Optional[models.Campaign]:
+        return db.query(models.Campaign).filter(models.Campaign.id == campaign_id).first()
+
+    @staticmethod
+    def create(db: Session, data: schemas.CampaignCreate) -> models.Campaign:
+        subject = data.subject
+        content = data.content
+        if data.template_id and (not subject or not content):
+            template = TemplateCRUD.get_by_id(db, data.template_id)
+            if template:
+                subject = subject or template.subject
+                content = content or template.content
+        obj = models.Campaign(
+            name=data.name,
+            subject=subject or data.name,
+            content=content or "",
+            list_id=data.list_id,
+            template_id=data.template_id,
+            scheduled_at=data.scheduled_at,
+        )
+        db.add(obj)
+        db.commit()
+        db.refresh(obj)
+        return obj
+
+    @staticmethod
+    def update(db: Session, campaign_id: str, data: schemas.CampaignUpdate) -> Optional[models.Campaign]:
+        obj = CampaignCRUD.get_by_id(db, campaign_id)
+        if not obj:
+            return None
+        for field, value in data.model_dump(exclude_unset=True).items():
+            setattr(obj, field, value)
+        db.commit()
+        db.refresh(obj)
+        return obj
+
+    @staticmethod
+    def delete(db: Session, campaign_id: str) -> bool:
+        obj = CampaignCRUD.get_by_id(db, campaign_id)
+        if not obj:
+            return False
+        db.delete(obj)
+        db.commit()
+        return True
+
+    @staticmethod
+    def add_attachment(db: Session, campaign_id: str, filename: str, url: str) -> models.CampaignAttachment:
+        att = models.CampaignAttachment(campaign_id=campaign_id, filename=filename, url=url)
+        db.add(att)
+        db.commit()
+        db.refresh(att)
+        return att
+
+
+class FormCRUD:
+    @staticmethod
+    def get_all(db: Session) -> List[models.Form]:
+        return db.query(models.Form).order_by(models.Form.created_at.desc()).all()
+
+    @staticmethod
+    def get_by_id(db: Session, form_id: str) -> Optional[models.Form]:
+        return db.query(models.Form).filter(models.Form.id == form_id).first()
+
+    @staticmethod
+    def create(db: Session, data: schemas.FormCreate, created_by: Optional[str]) -> models.Form:
+        obj = models.Form(
+            name=data.name,
+            list_id=data.list_id,
+            fields=[f.model_dump() for f in data.fields],
+            created_by=created_by,
+        )
+        db.add(obj)
+        db.commit()
+        db.refresh(obj)
+        return obj
+
+    @staticmethod
+    def delete(db: Session, form_id: str) -> bool:
+        obj = FormCRUD.get_by_id(db, form_id)
+        if not obj:
+            return False
+        db.delete(obj)
+        db.commit()
+        return True
+
+
+class AutomationCRUD:
+    @staticmethod
+    def get_all(db: Session) -> List[models.Automation]:
+        return db.query(models.Automation).order_by(models.Automation.created_at.desc()).all()
+
+    @staticmethod
+    def get_by_id(db: Session, automation_id: str) -> Optional[models.Automation]:
+        return db.query(models.Automation).filter(models.Automation.id == automation_id).first()
+
+    @staticmethod
+    def get_active_by_trigger(db: Session, trigger_type, list_id: str) -> List[models.Automation]:
+        automations = (
+            db.query(models.Automation)
+            .filter(models.Automation.status == models.AutomationStatus.ACTIVE)
+            .filter(models.Automation.trigger_type == trigger_type)
+            .all()
+        )
+        return [a for a in automations if (a.trigger_config or {}).get("list_id") == list_id]
+
+    @staticmethod
+    def create(db: Session, data: schemas.AutomationCreate, created_by: Optional[str]) -> models.Automation:
+        obj = models.Automation(
+            name=data.name, trigger_type=data.trigger_type, trigger_config=data.trigger_config,
+            status=models.AutomationStatus.INACTIVE, created_by=created_by,
+        )
+        db.add(obj)
+        db.commit()
+        db.refresh(obj)
+        return obj
+
+    @staticmethod
+    def update(db: Session, automation_id: str, data: schemas.AutomationUpdate) -> Optional[models.Automation]:
+        obj = AutomationCRUD.get_by_id(db, automation_id)
+        if not obj:
+            return None
+        for field, value in data.model_dump(exclude_unset=True).items():
+            setattr(obj, field, value)
+        db.commit()
+        db.refresh(obj)
+        return obj
+
+    @staticmethod
+    def delete(db: Session, automation_id: str) -> bool:
+        obj = AutomationCRUD.get_by_id(db, automation_id)
+        if not obj:
+            return False
+        db.delete(obj)
+        db.commit()
+        return True
+
+    @staticmethod
+    def add_message(db: Session, automation_id: str, data: schemas.AutomationMessageCreate) -> models.AutomationMessage:
+        msg = models.AutomationMessage(
+            automation_id=automation_id, subject=data.subject, content=data.content,
+            step_order=data.step_order, delay_minutes=data.delay_minutes,
+        )
+        db.add(msg)
+        db.commit()
+        db.refresh(msg)
+        return msg
+
+    @staticmethod
+    def get_message(db: Session, message_id: str) -> Optional[models.AutomationMessage]:
+        return db.query(models.AutomationMessage).filter(models.AutomationMessage.id == message_id).first()
+
+    @staticmethod
+    def update_message(db: Session, message_id: str, data: schemas.AutomationMessageUpdate) -> Optional[models.AutomationMessage]:
+        msg = AutomationCRUD.get_message(db, message_id)
+        if not msg:
+            return None
+        for field, value in data.model_dump(exclude_unset=True).items():
+            setattr(msg, field, value)
+        db.commit()
+        db.refresh(msg)
+        return msg
+
+    @staticmethod
+    def delete_message(db: Session, message_id: str) -> bool:
+        msg = AutomationCRUD.get_message(db, message_id)
+        if not msg:
+            return False
+        db.delete(msg)
+        db.commit()
+        return True
+
+    @staticmethod
+    def get_logs(db: Session, automation_id: Optional[str] = None) -> List[models.AutomationLog]:
+        q = db.query(models.AutomationLog)
+        if automation_id:
+            q = q.filter(models.AutomationLog.automation_id == automation_id)
+        return q.order_by(models.AutomationLog.executed_at.desc()).all()
+
+
+class TransactionalTemplateCRUD:
+    @staticmethod
+    def get_all(db: Session) -> List[models.TransactionalTemplate]:
+        return db.query(models.TransactionalTemplate).order_by(models.TransactionalTemplate.created_at.desc()).all()
+
+    @staticmethod
+    def get_by_id(db: Session, template_id: str) -> Optional[models.TransactionalTemplate]:
+        return db.query(models.TransactionalTemplate).filter(models.TransactionalTemplate.id == template_id).first()
+
+    @staticmethod
+    def create(db: Session, data: schemas.TransactionalTemplateCreate, created_by: Optional[str]) -> models.TransactionalTemplate:
+        obj = models.TransactionalTemplate(
+            name=data.name, subject=data.subject, content=data.content, created_by=created_by
+        )
+        db.add(obj)
+        db.commit()
+        db.refresh(obj)
+        return obj
+
+    @staticmethod
+    def delete(db: Session, template_id: str) -> bool:
+        obj = TransactionalTemplateCRUD.get_by_id(db, template_id)
+        if not obj:
+            return False
+        db.delete(obj)
+        db.commit()
+        return True
+
+
+class TransactionalLogCRUD:
+    @staticmethod
+    def get_email_logs(db: Session, limit: int = 100) -> List[models.TransactionalEmailLog]:
+        return (
+            db.query(models.TransactionalEmailLog)
+            .order_by(models.TransactionalEmailLog.sent_at.desc())
+            .limit(limit)
+            .all()
+        )
+
+    @staticmethod
+    def get_sms_logs(db: Session, limit: int = 100) -> List[models.TransactionalSMSLog]:
+        return (
+            db.query(models.TransactionalSMSLog)
+            .order_by(models.TransactionalSMSLog.sent_at.desc())
+            .limit(limit)
+            .all()
+        )
+
+    @staticmethod
+    def email_stats(db: Session) -> dict:
+        from datetime import datetime, timedelta, timezone
+        q = db.query(models.TransactionalEmailLog)
+        total = q.count()
+        delivered = q.filter(models.TransactionalEmailLog.status == models.TransactionalStatus.DELIVERED).count()
+        failed = total - delivered
+        opened = q.filter(models.TransactionalEmailLog.opened_at.isnot(None)).count()
+        clicked = q.filter(models.TransactionalEmailLog.clicked_at.isnot(None)).count()
+        last_24h = q.filter(models.TransactionalEmailLog.sent_at >= datetime.now(timezone.utc) - timedelta(hours=24)).count()
+        return {
+            "total_sent": total, "delivered": delivered, "bounced_or_failed": failed,
+            "opened": opened, "clicked": clicked, "last_24h": last_24h,
+        }
+
+    @staticmethod
+    def sms_stats(db: Session) -> dict:
+        from datetime import datetime, timedelta, timezone
+        q = db.query(models.TransactionalSMSLog)
+        total = q.count()
+        delivered = q.filter(models.TransactionalSMSLog.status == models.TransactionalStatus.DELIVERED).count()
+        failed = total - delivered
+        last_24h = q.filter(models.TransactionalSMSLog.sent_at >= datetime.now(timezone.utc) - timedelta(hours=24)).count()
+        return {
+            "total_sent": total, "delivered": delivered, "bounced_or_failed": failed,
+            "opened": 0, "clicked": 0, "last_24h": last_24h,
+        }
