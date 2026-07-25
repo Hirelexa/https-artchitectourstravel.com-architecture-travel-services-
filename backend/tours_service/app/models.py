@@ -118,6 +118,7 @@ class EventCategory(Base):
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    image_urls: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class EventOffer(Base):
@@ -175,3 +176,17 @@ class Inquiry(Base):
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="received")
     source: Mapped[str | None] = mapped_column(String(500), nullable=True)
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PageGallery(Base):
+    __tablename__ = "page_galleries"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    page_slug: Mapped[str] = mapped_column(String(50), unique=True, index=True, nullable=False)
+    image_urls: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    @property
+    def images(self) -> list[str]:
+        if not self.image_urls:
+            return []
+        return [url.strip() for url in self.image_urls.split(",") if url.strip()]
