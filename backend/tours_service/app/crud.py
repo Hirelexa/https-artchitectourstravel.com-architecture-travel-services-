@@ -384,7 +384,14 @@ def get_events_info(db: Session) -> dict:
     offers = db.query(models.EventOffer).order_by(models.EventOffer.sort_order).all()
     steps = db.query(models.EventProcessStep).order_by(models.EventProcessStep.sort_order).all()
     return {
-        "categories": [{"title": c.title, "body": c.body} for c in categories],
+        "categories": [
+            {
+                "title": c.title,
+                "body": c.body,
+                "images": [url.strip() for url in c.image_urls.split(",") if url.strip()] if c.image_urls else [],
+            }
+            for c in categories
+        ],
         "offer": [{"title": o.title, "body": o.body} for o in offers],
         "process": [{"step": s.step_number, "title": s.title, "body": s.body} for s in steps],
     }
@@ -469,6 +476,7 @@ def create_event_category(db: Session, cat_in: schemas.EventCategoryCreate) -> m
         title=cat_in.title,
         body=cat_in.body,
         sort_order=cat_in.sort_order,
+        image_urls=cat_in.image_urls,
     )
     db.add(cat)
     db.commit()
@@ -483,6 +491,8 @@ def update_event_category(db: Session, cat: models.EventCategory, cat_in: schema
         cat.body = cat_in.body
     if cat_in.sort_order is not None:
         cat.sort_order = cat_in.sort_order
+    if cat_in.image_urls is not None:
+        cat.image_urls = cat_in.image_urls
     db.commit()
     db.refresh(cat)
     return cat
@@ -554,6 +564,28 @@ def update_event_process_step(db: Session, step: models.EventProcessStep, step_i
 def delete_event_process_step(db: Session, step: models.EventProcessStep) -> None:
     db.delete(step)
     db.commit()
+
+
+# Page Galleries
+def get_page_gallery(db: Session, page_slug: str) -> models.PageGallery | None:
+    return db.query(models.PageGallery).filter(models.PageGallery.page_slug == page_slug).first()
+
+
+def get_or_create_page_gallery(db: Session, page_slug: str) -> models.PageGallery:
+    gallery = get_page_gallery(db, page_slug)
+    if not gallery:
+        gallery = models.PageGallery(page_slug=page_slug, image_urls="")
+        db.add(gallery)
+        db.commit()
+        db.refresh(gallery)
+    return gallery
+
+
+def update_page_gallery(db: Session, gallery: models.PageGallery, image_urls: str) -> models.PageGallery:
+    gallery.image_urls = image_urls
+    db.commit()
+    db.refresh(gallery)
+    return gallery
 
 
 # ---------------------------------------------------------------------------

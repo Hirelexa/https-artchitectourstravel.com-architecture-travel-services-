@@ -1,0 +1,68 @@
+import os
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+
+from .config import settings
+from .db_config import engine, Base, ensure_schema
+from . import models  # noqa: F401  (registers models on Base.metadata)
+from .routers.v1 import health, contacts, segments, campaigns, templates, forms, automations, transactional, dashboard, public
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    ensure_schema()
+    Base.metadata.create_all(bind=engine)
+    yield
+
+
+app = FastAPI(title="Brevo Services API", version="1.0.0", lifespan=lifespan)
+
+
+_origins = list({
+    settings.FRONTEND_URL,
+    "http://localhost:3000",
+    # artchitectours-grid-journey (trips site)
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    # architectural-canvas (tours site)
+    "http://localhost:5174",
+    "http://127.0.0.1:5174",
+    # A-T-T (admin portal)
+    "http://localhost:5175",
+    "http://127.0.0.1:5175",
+    "http://localhost:5180",
+    "http://localhost:8080",
+    "http://localhost:8081",
+    "http://localhost:8082",
+})
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Serve locally-stored campaign/template attachments
+os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
+app.mount("/uploads", StaticFiles(directory=settings.UPLOAD_DIR), name="uploads")
+
+app.include_router(health.router, prefix="/api/v1", tags=["Health"])
+app.include_router(contacts.router, prefix="/api/v1/contacts", tags=["Contacts"])
+app.include_router(segments.router, prefix="/api/v1/segments", tags=["Segments"])
+app.include_router(campaigns.router, prefix="/api/v1/campaigns", tags=["Campaigns"])
+app.include_router(templates.router, prefix="/api/v1/templates", tags=["Templates"])
+app.include_router(forms.router, prefix="/api/v1/forms", tags=["Forms"])
+app.include_router(automations.router, prefix="/api/v1/automations", tags=["Automations"])
+app.include_router(transactional.router, prefix="/api/v1/transactional", tags=["Transactional"])
+app.include_router(dashboard.router, prefix="/api/v1/dashboard", tags=["Dashboard"])
+app.include_router(public.router, prefix="/api/v1/public", tags=["Public"])
+
+
+@app.get("/")
+def read_root():
+    return {"message": "Brevo Services API", "docs": "/docs", "version": "1.0.0"}
