@@ -370,6 +370,46 @@ class SiteStatsCRUD:
 
 
 # ════════════════════════════════════════
+#  SITE REVIEWS (public trips-site Reviews section)
+# ════════════════════════════════════════
+class SiteReviewCRUD:
+    @staticmethod
+    def get_all(db: Session, skip: int = 0, limit: int = 200) -> List[models.SiteReview]:
+        return (
+            db.query(models.SiteReview)
+            .order_by(models.SiteReview.created_at.desc())
+            .offset(skip)
+            .limit(limit)
+            .all()
+        )
+
+    @staticmethod
+    def get_by_id(db: Session, review_id: str) -> Optional[models.SiteReview]:
+        return db.query(models.SiteReview).filter(models.SiteReview.id == review_id).first()
+
+    @staticmethod
+    def create(db: Session, data: dict) -> models.SiteReview:
+        review = models.SiteReview(**data)
+        db.add(review)
+        db.commit()
+        db.refresh(review)
+        return review
+
+    @staticmethod
+    def update(db: Session, review: models.SiteReview, data: dict) -> models.SiteReview:
+        for k, v in data.items():
+            setattr(review, k, v)
+        db.commit()
+        db.refresh(review)
+        return review
+
+    @staticmethod
+    def delete(db: Session, review: models.SiteReview):
+        db.delete(review)
+        db.commit()
+
+
+# ════════════════════════════════════════
 #  RESOURCES (Inventory)
 # ════════════════════════════════════════
 class ResourceCRUD:
@@ -1900,3 +1940,5 @@ class PublicDestinationCRUD:
             .all()
         )
         return [{"region": name, "count": count} for name, count in rows]
+
+
