@@ -1007,6 +1007,35 @@ class SiteStatsResponse(BaseModel):
 
 
 # ════════════════════════════════════════
+#  SITE REVIEWS (public trips-site Reviews section)
+# ════════════════════════════════════════
+class SiteReviewCreate(BaseModel):
+    trip_title: str
+    month: str
+    year: int
+    content: str
+
+
+class SiteReviewUpdate(BaseModel):
+    trip_title: Optional[str] = None
+    month: Optional[str] = None
+    year: Optional[int] = None
+    content: Optional[str] = None
+
+
+class SiteReviewResponse(BaseModel):
+    id: str
+    trip_title: str
+    month: str
+    year: int
+    content: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+# ════════════════════════════════════════
 #  ACCOUNT — CHANGE PASSWORD
 # ════════════════════════════════════════
 class ChangePasswordRequest(BaseModel):
@@ -1282,3 +1311,5 @@ class MarketingListResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
