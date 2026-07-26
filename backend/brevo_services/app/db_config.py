@@ -4,10 +4,17 @@ from urllib.parse import quote_plus
 
 from .config import settings
 
-DATABASE_URL = (
-    f"postgresql+psycopg2://{quote_plus(settings.BREVO_DB_USER)}:{quote_plus(settings.BREVO_DB_PASSWORD)}"
-    f"@{settings.BREVO_DB_HOST}:{settings.BREVO_DB_PORT}/{settings.BREVO_DB_NAME}"
-)
+import os
+
+DATABASE_URL = os.getenv("DATABASE_URL")
+if DATABASE_URL:
+    if DATABASE_URL.startswith("postgresql://"):
+        DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://")
+else:
+    DATABASE_URL = (
+        f"postgresql+psycopg2://{quote_plus(settings.BREVO_DB_USER)}:{quote_plus(settings.BREVO_DB_PASSWORD)}"
+        f"@{settings.BREVO_DB_HOST}:{settings.BREVO_DB_PORT}/{settings.BREVO_DB_NAME}"
+    )
 
 connect_args = {"sslmode": "require"} if settings.BREVO_DB_SSL.lower() == "true" else {}
 
