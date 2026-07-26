@@ -306,3 +306,24 @@ def create_newsletter_subscription(db: Session, email: str) -> tuple[models.News
     db.commit()
     db.refresh(db_sub)
     return db_sub, True
+
+
+def get_site_stats(db: Session) -> models.TripSiteStats:
+    stats = db.query(models.TripSiteStats).first()
+    if not stats:
+        stats = models.TripSiteStats(countries_visited="50", clients_per_year="20,000")
+        db.add(stats)
+        db.commit()
+        db.refresh(stats)
+    return stats
+
+
+def update_site_stats(db: Session, data: schemas.SiteStatsUpdateSchema) -> models.TripSiteStats:
+    stats = get_site_stats(db)
+    if data.countries_visited is not None:
+        stats.countries_visited = data.countries_visited
+    if data.clients_per_year is not None:
+        stats.clients_per_year = data.clients_per_year
+    db.commit()
+    db.refresh(stats)
+    return stats

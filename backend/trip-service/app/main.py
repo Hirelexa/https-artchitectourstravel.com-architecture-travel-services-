@@ -329,3 +329,13 @@ def subscribe_newsletter(
         # failures are logged inside send_welcome_email and never surface here.
         background_tasks.add_task(send_welcome_email, newsletter_in.email)
     return {"status": "subscribed"}
+
+
+@app.get("/api/v1/trip/site-stats", response_model=schemas.SiteStatsResponseSchema)
+def get_trip_site_stats(db: Session = Depends(get_db)):
+    return crud.get_site_stats(db)
+
+
+@app.put("/api/v1/trip/site-stats", response_model=schemas.SiteStatsResponseSchema)
+def update_trip_site_stats(data: schemas.SiteStatsUpdateSchema, db: Session = Depends(get_db)):
+    return crud.update_site_stats(db, data)
