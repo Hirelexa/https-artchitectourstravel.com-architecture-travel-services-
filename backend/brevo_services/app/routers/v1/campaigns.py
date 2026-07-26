@@ -21,8 +21,16 @@ def create_campaign(
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(require_admin),
 ):
-    if not crud.ContactListCRUD.get_by_id(db, data.list_id):
+    if not data.list_id and not data.segment_id:
+        raise HTTPException(status_code=400, detail="Either list_id or segment_id must be provided")
+    if data.list_id and not crud.ContactListCRUD.get_by_id(db, data.list_id):
         raise HTTPException(status_code=400, detail="List not found")
+    if data.segment_id:
+        from ...segments_engine import PREDEFINED_RESOLVERS
+        is_predefined = data.segment_id in PREDEFINED_RESOLVERS
+        is_db_segment = db.query(models.Segment).filter(models.Segment.id == data.segment_id).first() is not None
+        if not is_predefined and not is_db_segment:
+            raise HTTPException(status_code=400, detail="Segment not found")
     if data.template_id and not crud.TemplateCRUD.get_by_id(db, data.template_id):
         raise HTTPException(status_code=400, detail="Template not found")
     return crud.CampaignCRUD.create(db, data)
@@ -105,3 +113,36 @@ def send_campaign(
 
     background_tasks.add_task(services.send_campaign_emails, campaign.id)
     return campaign
+
+
+@router.post("/{campaign_id}/duplicate", response_model=schemas.CampaignResponse, status_code=201)
+def duplicate_campaign(
+    campaign_id: str,
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(require_admin),
+):
+    campaign = db.query(models.Campaign).filter(models.Campaign.id == campaign_id).first()
+    if not campaign:
+        raise HTTPException(status_code=404, detail="Campaign not found")
+    new_campaign = models.Campaign(
+        name=f"{campaign.name} (Copy)",
+        subject=campaign.subject,
+        content=campaign.content,
+        list_id=campaign.list_id,
+        template_id=campaign.template_id,
+        status=models.CampaignStatus.DRAFT,
+        sent_count=0
+    )
+    db.add(new_campaign)
+    db.commit()
+    db.refresh(new_campaign)
+    for att in campaign.attachments:
+        new_att = models.CampaignAttachment(
+            campaign_id=new_campaign.id,
+            filename=att.filename,
+            url=att.url
+        )
+        db.add(new_att)
+    db.commit()
+    db.refresh(new_campaign)
+    return new_campaign

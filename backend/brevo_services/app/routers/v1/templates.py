@@ -35,3 +35,63 @@ def delete_template(
         raise HTTPException(status_code=400, detail="Template is still used by one or more campaigns")
     if not deleted:
         raise HTTPException(status_code=404, detail="Template not found or is a built-in predefined template")
+
+
+@router.put("/{template_id}", response_model=schemas.TemplateResponse)
+def update_template(
+    template_id: str,
+    data: schemas.TemplateCreate,
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(require_admin),
+):
+    template = db.query(models.Template).filter(models.Template.id == template_id).first()
+    if not template:
+        raise HTTPException(status_code=404, detail="Template not found")
+    if template.is_predefined:
+        raise HTTPException(status_code=400, detail="Cannot edit predefined template")
+    template.name = data.name
+    template.description = data.description
+    template.subject = data.subject
+    template.content = data.content
+    if data.thumbnail:
+        template.thumbnail = data.thumbnail
+    db.commit()
+    db.refresh(template)
+    return template
+
+
+@router.post("/{template_id}/duplicate", response_model=schemas.TemplateResponse, status_code=201)
+def duplicate_template(
+    template_id: str,
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(require_admin),
+):
+    template = db.query(models.Template).filter(models.Template.id == template_id).first()
+    if not template:
+        raise HTTPException(status_code=404, detail="Template not found")
+    new_template = models.Template(
+        name=f"{template.name} (Copy)",
+        description=template.description,
+        subject=template.subject,
+        content=template.content,
+        thumbnail=template.thumbnail,
+        is_predefined=False,
+        created_by=current_user.id
+    )
+    db.add(new_template)
+    db.commit()
+    db.refresh(new_template)
+    return new_template
+
+
+from fastapi import UploadFile, File
+from ...uploads_util import save_upload
+
+@router.post("/upload", status_code=200)
+def upload_file(
+    file: UploadFile = File(...),
+    current_user: CurrentUser = Depends(require_admin)
+):
+    contents = file.file.read()
+    res = save_upload(contents, file.filename, file.content_type)
+    return res

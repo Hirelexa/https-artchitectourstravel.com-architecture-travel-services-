@@ -50,12 +50,14 @@ class ContactListCreate(BaseModel):
     name: str
     description: Optional[str] = None
     folder_id: Optional[str] = None
+    inquiry_types: Optional[List[str]] = None
 
 
 class ContactListUpdate(BaseModel):
     name: Optional[str] = None
     description: Optional[str] = None
     folder_id: Optional[str] = None
+    inquiry_types: Optional[List[str]] = None
 
 
 class ContactListResponse(BaseModel):
@@ -63,6 +65,7 @@ class ContactListResponse(BaseModel):
     name: str
     description: Optional[str] = None
     folder_id: Optional[str] = None
+    inquiry_types: Optional[List[str]] = None
     created_at: datetime
     contact_count: int = 0
 
@@ -157,6 +160,7 @@ class PredefinedSegmentResponse(BaseModel):
 # ════════════════════════════════════════
 class TemplateCreate(BaseModel):
     name: str
+    description: Optional[str] = None
     subject: str
     content: str
     thumbnail: Optional[str] = None
@@ -165,6 +169,7 @@ class TemplateCreate(BaseModel):
 class TemplateResponse(BaseModel):
     id: str
     name: str
+    description: Optional[str] = None
     subject: str
     content: str
     thumbnail: Optional[str] = None
@@ -190,7 +195,8 @@ class CampaignAttachmentResponse(BaseModel):
 
 class CampaignCreate(BaseModel):
     name: str
-    list_id: str
+    list_id: Optional[str] = None
+    segment_id: Optional[str] = None
     subject: Optional[str] = None
     content: Optional[str] = None
     template_id: Optional[str] = None
@@ -202,6 +208,7 @@ class CampaignUpdate(BaseModel):
     subject: Optional[str] = None
     content: Optional[str] = None
     list_id: Optional[str] = None
+    segment_id: Optional[str] = None
     template_id: Optional[str] = None
     scheduled_at: Optional[datetime] = None
 
@@ -211,7 +218,8 @@ class CampaignResponse(BaseModel):
     name: str
     subject: str
     content: str
-    list_id: str
+    list_id: Optional[str] = None
+    segment_id: Optional[str] = None
     template_id: Optional[str] = None
     status: CampaignStatus
     scheduled_at: Optional[datetime] = None
@@ -313,6 +321,7 @@ class AutomationLogResponse(BaseModel):
     automation_id: str
     message_id: Optional[str] = None
     contact_id: str
+    contact_email: Optional[str] = None
     status: AutomationLogStatus
     detail: Optional[str] = None
     executed_at: datetime

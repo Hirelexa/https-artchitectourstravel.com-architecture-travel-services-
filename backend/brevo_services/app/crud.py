@@ -19,6 +19,16 @@ class ContactFolderCRUD:
         return folder
 
     @staticmethod
+    def update(db: Session, folder_id: str, data: schemas.ContactFolderCreate) -> Optional[models.ContactFolder]:
+        folder = db.query(models.ContactFolder).filter(models.ContactFolder.id == folder_id).first()
+        if not folder:
+            return None
+        folder.name = data.name
+        db.commit()
+        db.refresh(folder)
+        return folder
+
+    @staticmethod
     def delete(db: Session, folder_id: str) -> bool:
         folder = db.query(models.ContactFolder).filter(models.ContactFolder.id == folder_id).first()
         if not folder:
@@ -60,15 +70,64 @@ class ContactListCRUD:
         return q.order_by(models.ContactList.created_at.desc()).all()
 
     @staticmethod
+    def _sync_memberships_retroactively(db: Session, obj: models.ContactList):
+        if not obj.inquiry_types:
+            return
+        import uuid
+        from sqlalchemy.sql import text
+        mapping = {
+            "Tailor-made Tours": "tailor-made",
+            "Tour Package Inquiry": "tour-package",
+            "Architecture Workshops": "workshop",
+            "Architecture Talks": "talk",
+            "Newsletter Subscription": "newsletter",
+            "Tour Bookings": "booking"
+        }
+        for inq_type in obj.inquiry_types:
+            db_ft = mapping.get(inq_type)
+            if not db_ft:
+                continue
+            try:
+                res = db.execute(
+                    text("SELECT DISTINCT email FROM tours.inquiries WHERE LOWER(form_type) LIKE :ft"),
+                    {"ft": f"%{db_ft.lower()}%"}
+                ).fetchall()
+                for row in res:
+                    email = row[0]
+                    contact = db.query(models.Contact).filter(models.Contact.email == email).first()
+                    if contact:
+                        exists = db.query(models.ListMembership).filter(
+                            models.ListMembership.contact_id == contact.id,
+                            models.ListMembership.list_id == obj.id
+                        ).first()
+                        if not exists:
+                            mem = models.ListMembership(
+                                id=str(uuid.uuid4()),
+                                contact_id=contact.id,
+                                list_id=obj.id
+                            )
+                            db.add(mem)
+                db.commit()
+            except Exception as e:
+                db.rollback()
+                print(f"[Retroactive Sync Error] Failed for type {inq_type}: {e}")
+
+    @staticmethod
     def get_by_id(db: Session, list_id: str) -> Optional[models.ContactList]:
         return db.query(models.ContactList).filter(models.ContactList.id == list_id).first()
 
     @staticmethod
     def create(db: Session, data: schemas.ContactListCreate) -> models.ContactList:
-        obj = models.ContactList(name=data.name, description=data.description, folder_id=data.folder_id)
+        obj = models.ContactList(
+            name=data.name,
+            description=data.description,
+            folder_id=data.folder_id,
+            inquiry_types=data.inquiry_types or []
+        )
         db.add(obj)
         db.commit()
         db.refresh(obj)
+        ContactListCRUD._sync_memberships_retroactively(db, obj)
         return obj
 
     @staticmethod
@@ -80,6 +139,7 @@ class ContactListCRUD:
             setattr(obj, field, value)
         db.commit()
         db.refresh(obj)
+        ContactListCRUD._sync_memberships_retroactively(db, obj)
         return obj
 
     @staticmethod
@@ -251,7 +311,7 @@ class TemplateCRUD:
     @staticmethod
     def create(db: Session, data: schemas.TemplateCreate, created_by: Optional[str]) -> models.Template:
         obj = models.Template(
-            name=data.name, subject=data.subject, content=data.content,
+            name=data.name, description=data.description, subject=data.subject, content=data.content,
             thumbnail=data.thumbnail, is_predefined=False, created_by=created_by,
         )
         db.add(obj)
@@ -292,6 +352,7 @@ class CampaignCRUD:
             subject=subject or data.name,
             content=content or "",
             list_id=data.list_id,
+            segment_id=data.segment_id,
             template_id=data.template_id,
             scheduled_at=data.scheduled_at,
         )

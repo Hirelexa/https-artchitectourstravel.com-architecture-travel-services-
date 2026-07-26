@@ -230,3 +230,20 @@ class NewsletterListItemSchema(BaseModel):
     id: UUID
     email: EmailStr
     createdAt: datetime
+
+
+# ---------------------------------------------------------------------------
+# Site Stats
+# ---------------------------------------------------------------------------
+
+class SiteStatsResponseSchema(BaseModel):
+    countries_visited: Optional[str] = None
+    clients_per_year: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+class SiteStatsUpdateSchema(BaseModel):
+    countries_visited: Optional[str] = None
+    clients_per_year: Optional[str] = None

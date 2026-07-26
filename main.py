@@ -6,10 +6,10 @@ from dotenv import load_dotenv
 
 load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.database import init_db, SessionLocal
+from backend.database import init_db, SessionLocal, get_db
 
 auth_service = importlib.import_module("backend.auth-service.app.main")
 booking_service = importlib.import_module("backend.booking-service.app.main")
@@ -34,6 +34,22 @@ class PrefixRestorerMiddleware:
             scope["path"] = self.prefix + scope["path"]
             if "raw_path" in scope:
                 scope["raw_path"] = self.prefix.encode("utf-8") + scope["raw_path"]
+        await self.app(scope, receive, send)
+
+
+class SiteStatsRedirectMiddleware:
+    """Redirects/rewrites incoming requests for we-travel site-stats path
+    to call the trip-service endpoints internally, keeping URLs intact."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket"):
+            path = scope["path"]
+            if path in ("/we-travel/api/v1/site-stats", "/we-travel/api/v1/site-stats/"):
+                scope["path"] = "/api/v1/trip/site-stats"
+                if "raw_path" in scope:
+                    scope["raw_path"] = b"/api/v1/trip/site-stats"
         await self.app(scope, receive, send)
 
 
@@ -133,11 +149,11 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[Warning] Failed to initialize brevo_services database tables: {e}")
 
-    try:
-        from backend.brevo_services.seed import seed_db as seed_brevo_db
-        seed_brevo_db()
-    except Exception as e:
-        print(f"[Warning] Failed to seed brevo_services database: {e}")
+    # try:
+    #     from backend.brevo_services.seed import seed_db as seed_brevo_db
+    #     seed_brevo_db()
+    # except Exception as e:
+    #     print(f"[Warning] Failed to seed brevo_services database: {e}")
 
     yield
 
@@ -158,6 +174,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.add_middleware(SiteStatsRedirectMiddleware)
 
 app.include_router(auth_service.router, tags=["Auth"])
 app.include_router(booking_service.router, tags=["Booking"])

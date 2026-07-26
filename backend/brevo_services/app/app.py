@@ -8,7 +8,8 @@ from fastapi.staticfiles import StaticFiles
 from .config import settings
 from .db_config import engine, Base, ensure_schema
 from . import models  # noqa: F401  (registers models on Base.metadata)
-from .routers.v1 import health, contacts, segments, campaigns, templates, forms, automations, transactional, dashboard, public
+from .routers.v1 import health, contacts, segments, campaigns, templates, automations, dashboard, public
+
 
 
 @asynccontextmanager
@@ -56,9 +57,7 @@ app.include_router(contacts.router, prefix="/api/v1/contacts", tags=["Contacts"]
 app.include_router(segments.router, prefix="/api/v1/segments", tags=["Segments"])
 app.include_router(campaigns.router, prefix="/api/v1/campaigns", tags=["Campaigns"])
 app.include_router(templates.router, prefix="/api/v1/templates", tags=["Templates"])
-app.include_router(forms.router, prefix="/api/v1/forms", tags=["Forms"])
 app.include_router(automations.router, prefix="/api/v1/automations", tags=["Automations"])
-app.include_router(transactional.router, prefix="/api/v1/transactional", tags=["Transactional"])
 app.include_router(dashboard.router, prefix="/api/v1/dashboard", tags=["Dashboard"])
 app.include_router(public.router, prefix="/api/v1/public", tags=["Public"])
 
