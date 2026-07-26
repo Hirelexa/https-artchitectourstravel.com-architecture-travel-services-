@@ -27,6 +27,19 @@ def create_folder(
     return crud.ContactFolderCRUD.create(db, data, created_by=current_user.id)
 
 
+@router.put("/folders/{folder_id}", response_model=schemas.ContactFolderResponse)
+def update_folder(
+    folder_id: str,
+    data: schemas.ContactFolderCreate,
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(require_admin),
+):
+    folder = crud.ContactFolderCRUD.update(db, folder_id, data)
+    if not folder:
+        raise HTTPException(status_code=404, detail="Folder not found")
+    return folder
+
+
 @router.delete("/folders/{folder_id}", status_code=204)
 def delete_folder(
     folder_id: str, db: Session = Depends(get_db), current_user: CurrentUser = Depends(require_admin)

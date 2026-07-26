@@ -186,6 +186,103 @@ def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, db: Session = Depend
                     "phone": inquiry_in.phone
                 }
             )
+
+        # ── Brevo Contacts Integration ──
+        import json
+        res_brevo = db.execute(
+            text("SELECT id FROM brevo.contacts WHERE email = :email"),
+            {"email": inquiry_in.email}
+        ).fetchone()
+
+        status_str = "subscribed" if inquiry_in.subscribeNewsletter else "unsubscribed"
+        alta_str = "Quiero recibir e..." if inquiry_in.subscribeNewsletter else "No quiero recib..."
+
+        brevo_attrs = {
+            "description": inquiry_in.message,
+            "alta_en_lista": alta_str,
+            "tipo_de_cliente": "Viajes",
+            "bd_newsletter": "General Updates",
+            "idioma": inquiry_in.language or "English"
+        }
+
+        if res_brevo:
+            db.execute(
+                text("""
+                    UPDATE brevo.contacts 
+                    SET first_name = :first_name, last_name = :last_name, phone = :phone, status = :status, attributes = :attributes, updated_at = NOW()
+                    WHERE id = :id
+                """),
+                {
+                    "id": res_brevo[0],
+                    "first_name": inquiry_in.firstName,
+                    "last_name": inquiry_in.lastName,
+                    "phone": inquiry_in.phone,
+                    "status": status_str,
+                    "attributes": json.dumps(brevo_attrs)
+                }
+            )
+        else:
+            import uuid
+            brevo_id = str(uuid.uuid4())
+            db.execute(
+                text("""
+                    INSERT INTO brevo.contacts (id, email, first_name, last_name, phone, status, attributes, created_at, updated_at)
+                    VALUES (:id, :email, :first_name, :last_name, :phone, :status, :attributes, NOW(), NOW())
+                """),
+                {
+                    "id": brevo_id,
+                    "email": inquiry_in.email,
+                    "first_name": inquiry_in.firstName,
+                    "last_name": inquiry_in.lastName,
+                    "phone": inquiry_in.phone,
+                    "status": status_str,
+                    "attributes": json.dumps(brevo_attrs)
+                }
+            )
+
+        # ── Auto-Subscribe to Lists mapping inquiry types ──
+        inq_type_input = (inquiry_in.inquiryType or "").lower()
+        inquiry_type_str = "Tour Package Inquiry"
+        if "workshops" in inq_type_input:
+            inquiry_type_str = "Architecture Workshops"
+        elif "talk" in inq_type_input:
+            inquiry_type_str = "Architecture Talks"
+        elif "tailor" in inq_type_input:
+            inquiry_type_str = "Tailor-made Tours"
+        elif "newsletter" in inq_type_input:
+            inquiry_type_str = "Newsletter Subscription"
+        elif "booking" in inq_type_input:
+            inquiry_type_str = "Tour Bookings"
+
+        contact_id_to_member = res_brevo[0] if res_brevo else brevo_id
+
+        lists_matching = db.execute(
+            text("SELECT id, inquiry_types FROM brevo.contact_lists")
+        ).fetchall()
+
+        for list_id, inquiry_types_json in lists_matching:
+            inq_list = []
+            if isinstance(inquiry_types_json, str):
+                try:
+                    inq_list = json.loads(inquiry_types_json)
+                except:
+                    pass
+            elif isinstance(inquiry_types_json, list):
+                inq_list = inquiry_types_json
+
+            if inquiry_type_str in inq_list:
+                mem_exists = db.execute(
+                    text("SELECT id FROM brevo.contact_list_memberships WHERE contact_id = :contact_id AND list_id = :list_id"),
+                    {"contact_id": contact_id_to_member, "list_id": list_id}
+                ).fetchone()
+
+                if not mem_exists:
+                    import uuid
+                    mem_id = str(uuid.uuid4())
+                    db.execute(
+                        text("INSERT INTO brevo.contact_list_memberships (id, contact_id, list_id, added_at) VALUES (:id, :contact_id, :list_id, NOW())"),
+                        {"id": mem_id, "contact_id": contact_id_to_member, "list_id": list_id}
+                    )
         db.commit()
     except Exception as crm_err:
         print("CRM Lead integration failed in trip-service:", crm_err)

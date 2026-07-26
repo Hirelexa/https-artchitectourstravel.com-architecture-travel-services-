@@ -36,10 +36,17 @@ def send_campaign_emails(campaign_id: str) -> None:
         if not campaign:
             return
 
-        recipients = [
-            c for c in crud.ContactListCRUD.get_member_contacts(db, campaign.list_id)
-            if c.status == models.ContactStatus.SUBSCRIBED
-        ]
+        if campaign.segment_id:
+            from .segments_engine import get_segment_contacts
+            recipients = [
+                c for c in get_segment_contacts(db, campaign.segment_id)
+                if c.status == models.ContactStatus.SUBSCRIBED
+            ]
+        else:
+            recipients = [
+                c for c in crud.ContactListCRUD.get_member_contacts(db, campaign.list_id)
+                if c.status == models.ContactStatus.SUBSCRIBED
+            ]
 
         sent_count = 0
         for contact in recipients:

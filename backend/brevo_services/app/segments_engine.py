@@ -19,112 +19,85 @@ def _cutoff(days: int = ENGAGEMENT_WINDOW_DAYS) -> datetime:
 # ════════════════════════════════════════
 PREDEFINED_SEGMENTS = [
     {
-        "key": "engaged_email_contacts",
-        "name": "Engaged email contacts",
-        "category": models.SegmentCategory.EMAIL_MARKETING,
-        "description": (
-            "Contacts who have opened or clicked an email campaign in the last 30 days "
-            "(sent through Campaigns or Automations)."
-        ),
+        "key": "portuguese_language",
+        "name": "Portuguese Speakers",
+        "category": models.SegmentCategory.DEMOGRAPHICS,
+        "description": "Contacts whose preferred language is Portuguese (PT).",
     },
     {
-        "key": "unengaged_email_contacts",
-        "name": "Unengaged email contacts",
-        "category": models.SegmentCategory.EMAIL_MARKETING,
-        "description": "Contacts who have not opened or clicked an email campaign in the last 30 days.",
+        "key": "french_language",
+        "name": "French Speakers",
+        "category": models.SegmentCategory.DEMOGRAPHICS,
+        "description": "Contacts whose preferred language is French (FR).",
     },
     {
-        "key": "all_email_subscribers",
-        "name": "All email subscribers",
-        "category": models.SegmentCategory.EMAIL_MARKETING,
-        "description": "Contacts that are subscribed to your email campaigns.",
+        "key": "english_language",
+        "name": "English Speakers",
+        "category": models.SegmentCategory.DEMOGRAPHICS,
+        "description": "Contacts whose preferred language is English (EN).",
     },
     {
-        "key": "new_email_contacts",
-        "name": "New email contacts",
-        "category": models.SegmentCategory.EMAIL_MARKETING,
-        "description": "Email contacts who have signed up in the past 30 days.",
-    },
-    {
-        "key": "frequently_contacted",
-        "name": "Frequently contacted by email",
-        "category": models.SegmentCategory.EMAIL_MARKETING,
-        "description": "Contacts who have received 10 or more email campaigns in the past 30 days.",
-    },
-    {
-        "key": "unsubscribed_after_campaign",
-        "name": "Unsubscribed after a specific email campaign",
-        "category": models.SegmentCategory.EMAIL_MARKETING,
-        "description": "Email contacts who have unsubscribed after receiving a specific email campaign.",
+        "key": "spanish_language",
+        "name": "Spanish Speakers",
+        "category": models.SegmentCategory.DEMOGRAPHICS,
+        "description": "Contacts whose preferred language is Spanish (ES).",
     },
 ]
 
 
-def _engaged_contact_ids_query(db: Session, cutoff: datetime):
-    return (
-        db.query(models.CampaignSend.contact_id)
-        .filter(
-            models.CampaignSend.sent_at >= cutoff,
-            or_(models.CampaignSend.opened_at.isnot(None), models.CampaignSend.clicked_at.isnot(None)),
-        )
-        .distinct()
-    )
-
-
-def contacts_engaged_email(db: Session):
-    cutoff = _cutoff()
-    ids = [row[0] for row in _engaged_contact_ids_query(db, cutoff).all()]
-    if not ids:
+def resolve_language_portuguese(db: Session):
+    contacts = db.query(models.Contact).all()
+    matched_ids = []
+    for c in contacts:
+        val = str((c.attributes or {}).get("idioma") or "").lower()
+        if "portuguese" in val or "pt" in val or val == "pt":
+            matched_ids.append(c.id)
+    if not matched_ids:
         return db.query(models.Contact).filter(False)
-    return db.query(models.Contact).filter(models.Contact.id.in_(ids))
+    return db.query(models.Contact).filter(models.Contact.id.in_(matched_ids))
 
 
-def contacts_unengaged_email(db: Session):
-    cutoff = _cutoff()
-    engaged_ids = _engaged_contact_ids_query(db, cutoff)
-    return (
-        db.query(models.Contact)
-        .filter(models.Contact.status == models.ContactStatus.SUBSCRIBED)
-        .filter(~models.Contact.id.in_(engaged_ids))
-    )
-
-
-def contacts_all_email_subscribers(db: Session):
-    return db.query(models.Contact).filter(models.Contact.status == models.ContactStatus.SUBSCRIBED)
-
-
-def contacts_new_email(db: Session):
-    return db.query(models.Contact).filter(models.Contact.created_at >= _cutoff())
-
-
-def contacts_frequently_contacted(db: Session):
-    cutoff = _cutoff()
-    frequent_ids_sub = (
-        db.query(models.CampaignSend.contact_id)
-        .filter(models.CampaignSend.sent_at >= cutoff)
-        .group_by(models.CampaignSend.contact_id)
-        .having(sa_func.count(models.CampaignSend.id) >= 10)
-    )
-    ids = [row[0] for row in frequent_ids_sub.all()]
-    if not ids:
+def resolve_language_french(db: Session):
+    contacts = db.query(models.Contact).all()
+    matched_ids = []
+    for c in contacts:
+        val = str((c.attributes or {}).get("idioma") or "").lower()
+        if "french" in val or "fr" in val or val == "fr":
+            matched_ids.append(c.id)
+    if not matched_ids:
         return db.query(models.Contact).filter(False)
-    return db.query(models.Contact).filter(models.Contact.id.in_(ids))
+    return db.query(models.Contact).filter(models.Contact.id.in_(matched_ids))
 
 
-def contacts_unsubscribed_after_campaign(db: Session, campaign_id: Optional[str] = None):
-    q = db.query(models.Contact).filter(models.Contact.unsubscribed_via_campaign_id.isnot(None))
-    if campaign_id:
-        q = q.filter(models.Contact.unsubscribed_via_campaign_id == campaign_id)
-    return q
+def resolve_language_english(db: Session):
+    contacts = db.query(models.Contact).all()
+    matched_ids = []
+    for c in contacts:
+        val = str((c.attributes or {}).get("idioma") or "").lower()
+        if "english" in val or "en" in val or val == "en":
+            matched_ids.append(c.id)
+    if not matched_ids:
+        return db.query(models.Contact).filter(False)
+    return db.query(models.Contact).filter(models.Contact.id.in_(matched_ids))
+
+
+def resolve_language_spanish(db: Session):
+    contacts = db.query(models.Contact).all()
+    matched_ids = []
+    for c in contacts:
+        val = str((c.attributes or {}).get("idioma") or "").lower()
+        if "spanish" in val or "es" in val or val == "es":
+            matched_ids.append(c.id)
+    if not matched_ids:
+        return db.query(models.Contact).filter(False)
+    return db.query(models.Contact).filter(models.Contact.id.in_(matched_ids))
 
 
 PREDEFINED_RESOLVERS = {
-    "engaged_email_contacts": contacts_engaged_email,
-    "unengaged_email_contacts": contacts_unengaged_email,
-    "all_email_subscribers": contacts_all_email_subscribers,
-    "new_email_contacts": contacts_new_email,
-    "frequently_contacted": contacts_frequently_contacted,
-    "unsubscribed_after_campaign": contacts_unsubscribed_after_campaign,
+    "portuguese_language": resolve_language_portuguese,
+    "french_language": resolve_language_french,
+    "english_language": resolve_language_english,
+    "spanish_language": resolve_language_spanish,
 }
 
 
@@ -173,7 +146,7 @@ def _condition_matches(contact: models.Contact, condition: dict) -> bool:
             return str(value or "").lower() in str(actual or "").lower()
         if operator == "not_empty":
             return bool(actual)
-        return actual == value
+        return str(actual or "").strip().lower() == str(value or "").strip().lower()
 
     return False
 
@@ -194,3 +167,15 @@ def resolve_custom_segment_contacts(db: Session, segment: models.Segment) -> Lis
         if ok:
             matched.append(contact)
     return matched
+
+
+def get_segment_contacts(db: Session, segment_id: str) -> List[models.Contact]:
+    # Check custom segment first
+    segment = db.query(models.Segment).filter(models.Segment.id == segment_id).first()
+    if segment:
+        return resolve_custom_segment_contacts(db, segment)
+    # Check predefined segment
+    q = resolve_predefined_segment(db, segment_id)
+    if q:
+        return q.all()
+    return []

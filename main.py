@@ -133,11 +133,11 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[Warning] Failed to initialize brevo_services database tables: {e}")
 
-    try:
-        from backend.brevo_services.seed import seed_db as seed_brevo_db
-        seed_brevo_db()
-    except Exception as e:
-        print(f"[Warning] Failed to seed brevo_services database: {e}")
+    # try:
+    #     from backend.brevo_services.seed import seed_db as seed_brevo_db
+    #     seed_brevo_db()
+    # except Exception as e:
+    #     print(f"[Warning] Failed to seed brevo_services database: {e}")
 
     yield
 

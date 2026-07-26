@@ -115,6 +115,7 @@ class ContactList(Base):
     name        = Column(String, nullable=False)
     description = Column(Text, nullable=True)
     folder_id   = Column(String, ForeignKey("contact_folders.id"), nullable=True)
+    inquiry_types = Column(JSON, default=list)
     created_at  = Column(DateTime(timezone=True), server_default=func.now())
 
     folder  = relationship("ContactFolder", back_populates="lists")
@@ -194,6 +195,7 @@ class Template(Base):
     __tablename__ = "templates"
     id            = Column(String, primary_key=True, default=generate_uuid)
     name          = Column(String, nullable=False)
+    description   = Column(String, nullable=True)
     subject       = Column(String, nullable=False)
     content       = Column(Text, nullable=False)
     thumbnail     = Column(String, nullable=True)
@@ -208,7 +210,8 @@ class Campaign(Base):
     name         = Column(String, nullable=False)
     subject      = Column(String, nullable=False)
     content      = Column(Text, nullable=False)
-    list_id      = Column(String, ForeignKey("contact_lists.id"), nullable=False)
+    list_id      = Column(String, ForeignKey("contact_lists.id"), nullable=True)
+    segment_id   = Column(String, nullable=True)
     template_id  = Column(String, ForeignKey("templates.id"), nullable=True)
     status       = Column(pg_enum(CampaignStatus, "brevo_campaign_status"), default=CampaignStatus.DRAFT, index=True)
     scheduled_at = Column(DateTime(timezone=True), nullable=True)
@@ -296,6 +299,10 @@ class AutomationLog(Base):
     automation = relationship("Automation", back_populates="logs")
     message    = relationship("AutomationMessage")
     contact    = relationship("Contact")
+
+    @property
+    def contact_email(self) -> Optional[str]:
+        return self.contact.email if self.contact else None
 
 
 # ════════════════════════════════════════

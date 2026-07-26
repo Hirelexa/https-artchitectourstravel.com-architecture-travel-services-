@@ -468,6 +468,105 @@ def create_inquiry(
                     "source": f"Tours Portal ({inquiry_in.formType.value if hasattr(inquiry_in.formType, 'value') else inquiry_in.formType})"
                 }
             )
+
+        # ── Brevo Contacts Integration ──
+        # Synchronize also with brevo.contacts table
+        import json
+        res_brevo = db.execute(
+            text("SELECT id FROM brevo.contacts WHERE email = :email"),
+            {"email": inquiry_in.email}
+        ).fetchone()
+
+        lang_val = inquiry_in.language or "English"
+        if lang_val in ("ES", "Spanish"):
+            lang_val = "Spanish"
+        elif lang_val in ("FR", "French"):
+            lang_val = "French"
+        elif lang_val in ("PT", "Portuguese"):
+            lang_val = "Portuguese"
+        else:
+            lang_val = "English"
+
+        brevo_attrs = {
+            "description": inquiry_in.message,
+            "alta_en_lista": "Quiero recibir e...",
+            "tipo_de_cliente": "Tours",
+            "bd_newsletter": "General Updates",
+            "idioma": lang_val
+        }
+
+        if res_brevo:
+            db.execute(
+                text("""
+                    UPDATE brevo.contacts 
+                    SET first_name = :first_name, last_name = :last_name, status = 'subscribed', attributes = :attributes, updated_at = NOW()
+                    WHERE id = :id
+                """),
+                {
+                    "id": res_brevo[0],
+                    "first_name": first_name,
+                    "last_name": last_name,
+                    "attributes": json.dumps(brevo_attrs)
+                }
+            )
+        else:
+            import uuid
+            brevo_id = str(uuid.uuid4())
+            db.execute(
+                text("""
+                    INSERT INTO brevo.contacts (id, email, first_name, last_name, phone, status, attributes, created_at, updated_at)
+                    VALUES (:id, :email, :first_name, :last_name, '-', 'subscribed', :attributes, NOW(), NOW())
+                """),
+                {
+                    "id": brevo_id,
+                    "email": inquiry_in.email,
+                    "first_name": first_name,
+                    "last_name": last_name,
+                    "attributes": json.dumps(brevo_attrs)
+                }
+            )
+
+        # ── Auto-Subscribe to Lists mapping inquiry types ──
+        inquiry_type_str = "Tour Package Inquiry"
+        form_val = inquiry_in.formType.value if hasattr(inquiry_in.formType, "value") else inquiry_in.formType
+        if form_val == "workshops":
+            inquiry_type_str = "Architecture Workshops"
+        elif form_val == "talk":
+            inquiry_type_str = "Architecture Talks"
+        elif form_val == "tailor-made":
+            inquiry_type_str = "Tailor-made Tours"
+        elif form_val == "newsletter" or form_val == "Newsletter Subscription":
+            inquiry_type_str = "Newsletter Subscription"
+
+        contact_id_to_member = res_brevo[0] if res_brevo else brevo_id
+
+        lists_matching = db.execute(
+            text("SELECT id, inquiry_types FROM brevo.contact_lists")
+        ).fetchall()
+
+        for list_id, inquiry_types_json in lists_matching:
+            inq_list = []
+            if isinstance(inquiry_types_json, str):
+                try:
+                    inq_list = json.loads(inquiry_types_json)
+                except:
+                    pass
+            elif isinstance(inquiry_types_json, list):
+                inq_list = inquiry_types_json
+
+            if inquiry_type_str in inq_list:
+                mem_exists = db.execute(
+                    text("SELECT id FROM brevo.contact_list_memberships WHERE contact_id = :contact_id AND list_id = :list_id"),
+                    {"contact_id": contact_id_to_member, "list_id": list_id}
+                ).fetchone()
+
+                if not mem_exists:
+                    import uuid
+                    mem_id = str(uuid.uuid4())
+                    db.execute(
+                        text("INSERT INTO brevo.contact_list_memberships (id, contact_id, list_id, added_at) VALUES (:id, :contact_id, :list_id, NOW())"),
+                        {"id": mem_id, "contact_id": contact_id_to_member, "list_id": list_id}
+                    )
         db.commit()
     except Exception as crm_err:
         print("CRM Lead Integration Error (Tours Portal):", crm_err)

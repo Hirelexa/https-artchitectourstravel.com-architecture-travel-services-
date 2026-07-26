@@ -349,6 +349,7 @@ class InquiryCreate(BaseModel):
     interests: str | None = None
     message: str = Field(min_length=1)
     source: str | None = None
+    language: str | None = "English"
 
 
 class InquiryResponse(BaseModel):
