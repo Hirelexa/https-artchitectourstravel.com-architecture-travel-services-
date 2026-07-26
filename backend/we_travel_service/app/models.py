@@ -701,6 +701,19 @@ class SiteStats(Base):
     updated_at         = Column(DateTime(timezone=True), onupdate=func.now())
 
 
+# Public review quotes shown on the trips website's Reviews section. Manually
+# entered from the CRM Content page — deliberately separate from TripReview
+# (which is a customer's own rating/reply left against a real booking).
+class SiteReview(Base):
+    __tablename__ = "site_reviews"
+    id          = Column(String, primary_key=True, default=generate_uuid)
+    trip_title  = Column(String, nullable=False)
+    month       = Column(String, nullable=False)
+    year        = Column(Integer, nullable=False)
+    content     = Column(Text, nullable=False)
+    created_at  = Column(DateTime(timezone=True), server_default=func.now())
+
+
 # ════════════════════════════════════════
 #  NETWORK MODULE
 # ════════════════════════════════════════
@@ -803,3 +816,4 @@ class MarketingList(Base):
     name       = Column(String, nullable=False)
     folder     = Column(String, default="Your First Folder")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
