@@ -55,11 +55,28 @@ class SiteStatsRedirectMiddleware:
 
 def ensure_postgres_db_exists(db_name: str):
     import psycopg2
+    import re
     from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
-    user = os.getenv("POSTGRES_USER", "postgres")
-    password = os.getenv("POSTGRES_PASSWORD", "akarsh123")
-    host = os.getenv("POSTGRES_HOST", "localhost")
-    port = os.getenv("POSTGRES_PORT", "5432")
+    
+    db_url = os.getenv("DATABASE_URL")
+    if db_url:
+        m = re.match(r"postgresql(?:\+psycopg2)?://([^:]+):([^@]+)@([^:]+):(\d+)/(.+)", db_url)
+        if m:
+            user = m.group(1)
+            password = m.group(2)
+            host = m.group(3)
+            port = m.group(4)
+        else:
+            user = os.getenv("POSTGRES_USER", "postgres")
+            password = os.getenv("POSTGRES_PASSWORD", "akarsh123")
+            host = os.getenv("POSTGRES_HOST", "localhost")
+            port = os.getenv("POSTGRES_PORT", "5432")
+    else:
+        user = os.getenv("POSTGRES_USER", "postgres")
+        password = os.getenv("POSTGRES_PASSWORD", "akarsh123")
+        host = os.getenv("POSTGRES_HOST", "localhost")
+        port = os.getenv("POSTGRES_PORT", "5432")
+
     try:
         conn = psycopg2.connect(
             dbname="postgres",
@@ -74,7 +91,7 @@ def ensure_postgres_db_exists(db_name: str):
         exists = cursor.fetchone()
         if not exists:
             print(f"Database '{db_name}' does not exist. Creating...")
-            cursor.execute(f"CREATE DATABASE {db_name};")
+            cursor.execute(f'CREATE DATABASE "{db_name}";')
             print(f"Database '{db_name}' created successfully.")
         else:
             print(f"Database '{db_name}' already exists.")
@@ -87,7 +104,14 @@ def ensure_postgres_db_exists(db_name: str):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Ensure central database exists
-    ensure_postgres_db_exists(os.getenv("POSTGRES_DB", "travel_os"))
+    db_name = os.getenv("POSTGRES_DB")
+    if not db_name:
+        db_url = os.getenv("DATABASE_URL")
+        if db_url:
+            db_name = db_url.split("/")[-1].split("?")[0]
+        else:
+            db_name = "ATT_DB"
+    ensure_postgres_db_exists(db_name)
 
     # 1. Main Database Initialization
     init_db()

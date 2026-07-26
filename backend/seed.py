@@ -290,44 +290,177 @@ BLOG_POSTS = [
 
 TOUR_NEWS = [
     (
-        "https://images.unsplash.com/photo-1539037116277-4db20889f2d4?w=800&auto=format&fit=crop",
-        "New booking tool for tours in Barcelona",
-        "Try it and explore Barcelona's architecture with our architect guide.",
-        "https://www.artchitectours.com/tours-in-barcelona-discover-city/",
+        "https://www.artchitectours.com/wp-content/uploads/2026/07/arquitectura-sevilla-leer-ciudad-arquitectura-1056-1200x675-1.jpg",
+        "How to read the city of Seville through its architecture",
+        """Some cities can be explained through one dominant style. And then there is Seville. As Mike Mense, former president of the AIA and a frequent traveller on our tours, aptly noted: “Seville is a place that demonstrates the irrelevance of style. Style after style coexist and are admired equally here.” Understanding the architecture of Seville means entering a story of confluence, of extraordinary cultural hybridisation, where the Mediterranean and the Atlantic meet.
+
+To truly read this city, it is not enough to look at its façades; we need to understand the layers of history that overlap in its streets, from ancient Roman Hispalis to the most avant-garde projects of the twenty-first century. If you have already discovered how tradition and modernity coexist in Seville, this article will take you one step further.
+
+The weight of history: from Al-Andalus to the New World
+Seville’s architectural identity is deeply marked by two major historical milestones. The first is the presence of Islamic culture for more than eight centuries. Al-Andalus did not only leave monuments behind, but also a way of understanding space: the inner courtyard, the sound of water, protective shade, and the latticework that filters the dazzling southern light. All of this can be explored in depth through the Islamic, Renaissance, and colonial architecture tour of Seville, which traces this cultural blending in all its richness.
+
+The second great milestone was the arrival of Europeans in America in 1492, which made Seville the exclusive port for trade with the American continent and, therefore, the “capital towards the New World”: the first city to operate on a truly global scale. Much of the monumental heritage we admire today, such as the Gothic Cathedral, the Royal Alcázars, and the Archive of the Indies, already existed before that moment or was being built in parallel. It was precisely the wealth accumulated during the centuries of commercial splendour that allowed these landmarks to be expanded and consolidated. Today, these three jewels are listed as UNESCO World Heritage Sites:
+
+The Cathedral: the largest Gothic church in the world, built on the site of the former Great Mosque.
+
+The Royal Alcázars: a constantly evolving palace that summarises the transition from Mudéjar art to the Renaissance.
+
+The Archive of the Indies: the former merchants’ exchange, a masterpiece of Spanish Renaissance architecture that Rafael Moneo himself considers one of the three essential works in history.
+
+Alongside these giants, Seville is home to fascinating palaces such as the Palacio de las Dueñas and Casa de Pilatos, as well as former merchants’ houses such as Casa Salinas.
+
+The architecture of the senses
+But Seville is not only about monumentality. Above all, it is a sensory experience: soundscapes of water, mysterious gardens, whitewashed walls forming urban labyrinths, and courtyards that act as climatic oases. It is precisely this sensory dimension of architecture that Swiss architect Peter Zumthor defends in his reflection on quality:
+
+“What do we mean when we speak of architectural quality? Quality in architecture does not mean being included in architectural guides or histories of architecture that feature my work in this or that publication. For me, quality architecture is generated when a building manages to move me.”
+
+— Peter Zumthor, Thinking Architecture
+
+This capacity to move us, which Zumthor formulates as a universal principle, finds especially fertile ground in Seville. For centuries, the city has been building spaces that are not only seen, but felt: the half-light of an inner courtyard, the coolness of a fountain, the texture of a tile under the midday sun. Seville also knows how to integrate nature into the city in an extraordinary way, something that can be discovered through the other ecologies and public space tour, dedicated to its gardens, orchards, and urban landscapes.
+
+The contemporary dialogue
+Far from being anchored in the past, the city has managed to integrate modernity with striking naturalness. Contemporary architecture in Seville is deeply rooted in the city’s exuberant character. Walking through its streets, we can find works by leading international figures such as Richard Rogers, Santiago Calatrava, César Pelli, and the Miralles-Tagliabue studio. Alongside them, highly prestigious local architects such as Cruz y Ortiz and Guillermo Vázquez Consuegra have redefined key spaces in the city. If you want to see how these masters enter into dialogue with the historical legacy, the Contemporary Architecture I: Dialogues with the Past tour is the ideal starting point.
+
+In addition, a new generation of local studios, such as Sol89 and Af6, is captivating international critics by designing with economy and precision, creating architecture that is delicate, meaningful, and, once again, made for the senses. And for those who want to explore the city’s most experimental side, the Isla de la Cartuja brings together some of Seville’s boldest contemporary interventions.
+
+Discover Seville your way
+The best way to decipher this complex urban palimpsest is to walk through it with expert eyes. At Artchitectours, we do not offer standardised routes; we believe that every group has unique interests. That is why all our architecture tours in Seville are tailor-made. If you are wondering why it is worth having a specialised guide, you will find the answer in this article on why choosing an expert architecture guide makes all the difference.
+
+We invite you to discover the material substance of our places. Welcome to Seville and its architectures of the senses.""",
+        "https://www.artchitectours.com/seville-architecture-tour-read-the-city/",
     ),
     (
-        "https://images.unsplash.com/photo-1503899036084-c55cdd92da26?w=800&auto=format&fit=crop",
-        "Architectural tours in Tokyo, a success",
-        "In 6 months we ran more than 70 architecture tours guided by expert architects in Tokyo — over 1,300 people in June alone.",
-        "https://www.artchitectours.com/architectural-tours-in-tokyo-a-success/",
+        "https://www.artchitectours.com/wp-content/uploads/2026/07/viaje-de-arquitectura-en-grupo-1200x900-1.jpeg",
+        "Why travelling with a group of architects changes the way you see architecture",
+        """Some journeys are measured in kilometres, while others are measured in perspectives. Standing in front of a masterpiece can be overwhelming. But what happens when you observe that same work surrounded by dozens of professional peers? The short answer: everything changes. Taking part in a group architecture trip is not just about sharing a bus or an itinerary; it is about multiplying the ways of looking at, understanding, and experiencing space.
+
+Recently, we had the privilege of organising a very special expedition: 48 architects from COAG, the Official College of Architects of Galicia, with participants from the Pontevedra, Ourense, Vigo, A Coruña, and Santiago de Compostela delegations, travelling through Finland in the footsteps of Alvar, Aino, and Elissa Aalto. An experience that even made it into the pages of La Voz de Galicia. Ten intense days, filled with Nordic light, curved wood, and, above all, a professional and human exchange that exceeded all expectations.
+
+Through their own words, we want to explore why this way of travelling becomes a transformative experience that goes far beyond conventional tourism.
+
+The richness of shared perspectives
+Architecture is never one-directional. A building speaks to you of structure, light, materiality, and social context. It is impossible to grasp all its nuances alone. This is where the magic of the group comes into play.
+
+María G., one of the architects who took part in the Finnish expedition, sums it up perfectly:
+
+“From a professional point of view, it was especially enriching to visit and analyse such significant projects in situ, within a group of architects with different perspectives, which made the exchange extremely interesting. On a personal level, the atmosphere was fantastic and we enjoyed it very much.”
+
+— María G., participant in the Finland trip, June 2026
+
+That is the key: “different perspectives”. While one person focuses on the resolution of a construction detail at Paimio Sanatorium, another analyses the spatial fluidity of Villa Mairea, and a third reflects on the landscape integration at Säynätsalo. Debate arises naturally, in situ, turning each visit into a collaborative masterclass""",
+        "https://www.artchitectours.com/group-architecture-trip-benefits/",
     ),
     (
-        "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=800&auto=format&fit=crop",
-        "Over 2,000 people worldwide in a single month",
-        "A look back at one of our busiest months running architecture tours across our network of cities.",
-        "https://www.artchitectours.com/in-september-we-host-over-2000-people-worldwide/",
+        "https://www.artchitectours.com/wp-content/uploads/2026/07/tour-arquitectura-madrid-descubrir-transformacion-urbana-ciudad-1056-1200x675-1.jpg",
+        "Architecture tour in Madrid: how to discover the city’s great urban transformation",
+        """Madrid is a city that never stands still. Dense, vibrant, and deeply cosmopolitan, Spain’s capital is a living laboratory where imperial history exists side by side with the boldest avant-garde. Taking an architecture tour in Madrid is not simply about seeing beautiful buildings; it is about reading the diary of a metropolis in constant transformation.
+
+If you are already familiar with the architecture tours in Madrid offered by Artchitectours, this article will help you understand the context that makes each route a unique experience.
+
+In recent decades, the city has undergone a radical metamorphosis. It has moved beyond its identity as a royal and administrative capital to become a global benchmark for urban regeneration, sustainability, and contemporary design. A transformation comparable, in scale and ambition, to that experienced by other European capitals such as Lisbon or the cities of Northern Europe.
+
+From imperial capital to contemporary metropolis
+To understand Madrid today, we need to look back. Recovered from Muslim rule in the eleventh century, its true turning point came in the sixteenth century, when it became the administrative centre of a vast empire. That imperial status left a monumental imprint that still structures the heart of the city today.
+
+The exploration of this historic Madrid finds its best expression in the city centre tour, between two palaces, which connects architecture, art, and history in a single itinerary.
+
+However, today’s Madrid is the result of overlapping layers. Walking through its streets, Baroque and Neoclassical heritage enters into direct dialogue with the work of the great Spanish masters of the twentieth and twenty-first centuries, as well as with the most relevant international names on the contemporary scene. For those who want to explore this coexistence of eras in greater depth, the city centre and museum tour is an essential starting point.
+
+The major milestones of Madrid’s transformation
+If there is one thing that defines the capital in this century, it is its ability to reinvent itself. A good architectural route must necessarily stop at the projects that have changed the city’s scale and the way it is lived.
+
+The renaturalisation of the Manzanares: the Madrid Río project, led by Burgos & Garrido, Porras La Casta, Rubio & Álvarez-Sala, and West 8, is one of the world’s most successful examples of how to heal an urban scar and return the river to the city’s residents. Our clients from the University of Belgium described it as one of the most highly valued activities of their study visit, to the point of repeating it year after year.
+
+The new skyline: the impact of the area containing the tallest skyscrapers in the European Union has redefined the city’s profile, attracting firms such as Norman Foster, César Pelli, and Pei Cobb Freed & Partners. It is an urban landscape that can be fully understood from Matadero Madrid, the former municipal slaughterhouse transformed into one of the city’s most active cultural centres.
+
+The reinvention of industrial heritage: Madrid has known how to give a second life to its former production and supply spaces. The industrial and collective spaces tour explores these transformations, from warehouses converted into creative centres to markets that have become references in design and gastronomy, also explored in the markets, architecture, and gastronomy tour.
+
+An arsenal of hidden surprises
+Beyond the major media-covered projects, Madrid’s true richness lies in its secrets. The city contains a small arsenal of surprises waiting to be discovered: dozens of churches that are true studies in the use of light, fascinating and little-known museums, and a vast network of interconnected green spaces that can be explored through the landscape, nature, and city tour.
+
+In addition, the city is a living catalogue of collective housing, where it is possible to study everything from post-war social experiments to the most innovative private developments, all within the social and private collective housing tour.
+
+The international perspective
+The capital has become a magnet for global talent. A specialised itinerary allows us to analyse in situ the interventions of some of the world’s most acclaimed international studios. From Jean Nouvel’s extension of the Reina Sofía Museum, to Herzog & de Meuron’s CaixaForum Madrid, which transformed a former power station into a first-class cultural space, and Dominique Perrault’s Caja Mágica. As an architecture studio from Munich told us after taking a route with us:
+
+“The surprise of entering the Reina Sofía was very positive. I think that only seeing it from the outside would not have allowed us to appreciate Jean Nouvel’s intervention. […] The whole group was very satisfied with the visit… although, in the end, the four hours felt insufficient.”
+
+— Architecture studio, Munich, Germany
+
+Madrid in autumn 2026: the perfect time to visit
+If there is one time of year when Madrid becomes the world capital of architecture, it is autumn 2026. Within just a few months, the city brings together a calendar of events that turns any visit into a first-class experience for professionals and design enthusiasts.
+
+In early October, COAM, the Official Association of Architects of Madrid, organises the 23rd International Architecture Week, with around 300 free activities: guided visits to buildings that are usually closed to the public, exhibitions, and conferences that turn the entire city into an open classroom.
+
+From 6 to 8 November, Open House Madrid opens the doors of hundreds of unique buildings that remain inaccessible during the rest of the year, offering a unique opportunity to enter works that are usually only known from the street.
+
+And from 10 to 13 November, IFEMA MADRID hosts the International Construction Week, the largest professional event for the sector in Spain.
+
+Combining any of these events with one of our tailor-made tours is the most complete way to make the most of an architecture trip to Madrid.
+
+Design your own route
+Madrid’s architectural, artistic, and landscape offering is impossible to cover in a single visit. That is why, at Artchitectours, we have created a menu of thematic routes to discover the city and let yourself be surprised by it. All our architecture tours in Madrid are tailor-made, designed specifically for professionals, students, and design lovers who are not satisfied with the surface.
+
+Madrid is a city that leaves no one indifferent. Are you ready to discover its true scale?""",
+        "https://www.artchitectours.com/madrid-architecture-tour-urban-transformation/",
     ),
 ]
 
 EVENT_CATEGORIES = [
     (
-        "Congresses",
-        "From medium and small studios to big international associations have trusted us for their annual congress organisation in Nantes, London, Barcelona, Seville, Saint Petersburg, Moscow and more.",
+        "ARCHITECTURE CONGRESS",
+        """We are an events agency formed by architects, specialized in construction, architecture, urbanism and design.
+
+Trust in us and in our architects team to design, support, promote, quote, prepare and make possible your recurring architecture congress or conference for your company’s members, association, organism, work mates,…
+
+Discuss the previously fixed issues to the best price, in the best location, with the best logistic team possible and in harmony with the architecture events agency focused in your profile, it is possible with an alliance with us.
+
+From medium and small studios until big international associations have trusted in Artchitectours for their annual congresses organization in Nantes, London, Barcelona, Seville, San Petersburg, Moscow, etc., with guaranteed success.
+
+Ask for references and we will send them to you. We wait your proposals!""",
         "https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-congress-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-congress-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-congress-003-320x202.jpg",
     ),
     (
         "Conventions",
-        "Group meetings abroad or in your own city. Meeting rooms, briefing spaces, coffee breaks, transportation, contact with speakers, hotels, transfers, tours and workshops — all in one place.",
+        """Group Meetings abroad or in the same residence city
+
+As an event related with construction, architecture or design and convened punctually to fix programs, choose candidates or solve other issues; the Conventions must have a high satisfaction degree talking about location, menus, speakers, optional activities, gifts, raffles and afterworks.
+
+That is the reason why working with Artchitectours in finding the best services facilitates your work as we speak the same language. Meeting rooms, spaces for briefings, coffee break, transportation, stewardess. Contact with speakers, hotel, transfers, tours, workshops,…
+
+If your company, association or organization of the construction sector needs to organize a convention, contact us and you will get surprised by our good relationship between quality and price, higher than the competence’s.
+
+We want to organize your Convention!""",
         "https://www.artchitectours.com/wp-content/uploads/2018/03/conventions-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/conventions-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/conventions-003-320x202.jpg",
     ),
     (
         "Fairs",
-        "Complementary services for construction, design and architecture fairs: guided visits in the host city, guided itineraries inside the fair, competitions and after-work events for exhibitors.",
+        """Complementary services for Fairs of the Construction, Arquitecture and design scetor.
+
+We support the organization of construction, design and architecture fairs with additional and complementary services to your sale stands and buyers.
+
+We have introduced complementary services in some fairs of the sector, like Feria Construmat, Piscina and Wellness, Smart City Expo… Between them we can find:
+
+Guided visits in the event host city, mobilize the exhibitors in the city, making their knowledge in architecture, urbanism and design of the city grow. It provides a high added value with exclusive visits with presentations done by experts in infrastructures and buildings with forbidden access.
+
+Guided Itineraries inside the Fair are a win win formula in which the visitor has easy access to information, making the visitor reach all the corners of the fair. The visitor has also got distinguished access to key expositors depending on the tour’s subject, they have access to special offers and discounts. On the other side the expositor assures the visit of potential groups of buyers to their stand, and also to stand out the rivals.
+
+Organization of competitions related with the Fair. Competitions for students or for professionals from the creation, design, documents and materials, promotion, follow- up, present the awards,…
+
+Event’s promotion supporting with the design, the social network, sending Newsletters, …
+
+After work events. It is about forming group and creating synergies for after the Fair, wine tasting, musical dinners, TED talks, group Runnings, etc. Any exhibitor travelling will like to participate in the group activities to discover the city and its residents.""",
         "https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-fairs-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-fairs-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-fairs-004-320x202.jpg",
     ),
     (
         "Seminars",
-        "We help organise your company or teaching seminar end to end, connecting specialists from the architecture, urbanism and design sector with your participants.",
+        """Bring out the best of your Company Seminar or teaching organism, even if it is your objective, the research and learning, professional actualization or a space to reflect.
+
+By working together teachers and disciples, the last ones get trained in research or in the practice of any discipline.
+
+In Artchitectours we help you with your Seminar’s organization, taking part of your company’s responsibility away. Our experience in events, conventions and architecture seminars will help your company to reach the suitable interaction between specialists and participants, favoring a stroonger deepening in the desired field.
+
+Our contact with specialists from the architectonic, urbanistic and design sector as well as our experience working together can be a good contribution in case of need of a specialist to develop the seminar.""",
         "https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-seminars-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-seminars-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-seminars-003-320x202.jpg",
     ),
 ]
@@ -387,85 +520,124 @@ PAGE_GALLERIES = [
 # Seeding Master Execution
 # ---------------------------------------------------------------------------
 
+def ensure_postgres_db_exists(db_name: str):
+    import psycopg2
+    import os
+    import re
+    from psycopg2.extensions import ISOLATION_LEVEL_AUTOCOMMIT
+    
+    db_url = os.getenv("DATABASE_URL")
+    if db_url:
+        m = re.match(r"postgresql(?:\+psycopg2)?://([^:]+):([^@]+)@([^:]+):(\d+)/(.+)", db_url)
+        if m:
+            user = m.group(1)
+            password = m.group(2)
+            host = m.group(3)
+            port = m.group(4)
+        else:
+            user = os.getenv("POSTGRES_USER", "postgres")
+            password = os.getenv("POSTGRES_PASSWORD", "akarsh123")
+            host = os.getenv("POSTGRES_HOST", "localhost")
+            port = os.getenv("POSTGRES_PORT", "5432")
+    else:
+        user = os.getenv("POSTGRES_USER", "postgres")
+        password = os.getenv("POSTGRES_PASSWORD", "akarsh123")
+        host = os.getenv("POSTGRES_HOST", "localhost")
+        port = os.getenv("POSTGRES_PORT", "5432")
+
+    try:
+        conn = psycopg2.connect(
+            dbname="postgres",
+            user=user,
+            password=password,
+            host=host,
+            port=port
+        )
+        conn.set_isolation_level(ISOLATION_LEVEL_AUTOCOMMIT)
+        cursor = conn.cursor()
+        cursor.execute(f"SELECT 1 FROM pg_catalog.pg_database WHERE datname = '{db_name}';")
+        exists = cursor.fetchone()
+        if not exists:
+            print(f"Database '{db_name}' does not exist. Creating...")
+            cursor.execute(f'CREATE DATABASE "{db_name}";')
+            print(f"Database '{db_name}' created successfully.")
+        else:
+            print(f"Database '{db_name}' already exists.")
+        cursor.close()
+        conn.close()
+    except Exception as e:
+        print(f"[Warning] Failed to check/create database '{db_name}': {e}")
+
+
 def run_seeding():
     print("=== Starting Unified Database Seeding ===")
+
+    # Ensure central database exists first
+    import os
+    db_name = os.getenv("POSTGRES_DB")
+    if not db_name:
+        db_url = os.getenv("DATABASE_URL")
+        if db_url:
+            db_name = db_url.split("/")[-1].split("?")[0]
+        else:
+            db_name = "ATT_DB"
+    ensure_postgres_db_exists(db_name)
 
     db_module = importlib.import_module("backend.database")
     SessionLocal = db_module.SessionLocal
 
     # 1. Initialize Database Schemas
-    print("[1/4] Initializing PostgreSQL Schemas & Base Tables...")
+    print("[1/5] Initializing PostgreSQL Schemas & Base Tables...")
     db_module.init_db()
     
-    # Initialize tours_service schema tables (including page_galleries)
+    # Initialize tours_service schema tables
     tours_db = importlib.import_module("backend.tours_service.app.db_config")
     importlib.import_module("backend.tours_service.app.models")
     tours_db.Base.metadata.create_all(bind=tours_db.engine)
 
+    # Initialize we_travel_service schema tables
+    wetravel_db = importlib.import_module("backend.we_travel_service.app.db_config")
+    importlib.import_module("backend.we_travel_service.app.models")
+    wetravel_db.Base.metadata.create_all(bind=wetravel_db.engine)
+
+    # Initialize brevo_services schema tables
+    brevo_db = importlib.import_module("backend.brevo_services.app.db_config")
+    importlib.import_module("backend.brevo_services.app.models")
+    brevo_db.Base.metadata.create_all(bind=brevo_db.engine)
+
     db = SessionLocal()
     try:
         # -------------------------------------------------------------------
-        # 2. Seed Auth Service & Roles
+                # -------------------------------------------------------------------
+        # 2. Seed WeTravel Service
         # -------------------------------------------------------------------
-        print("[2/4] Seeding Auth Service Roles & Test Users...")
-        auth_models = importlib.import_module("backend.auth-service.app.models")
-        auth_crud = importlib.import_module("backend.auth-service.app.crud")
-        auth_sec = importlib.import_module("backend.auth-service.app.security")
-
-        auth_crud.seed_roles_and_permissions(db)
-
-        test_users = [
-            {"email": "admin@travelos.com", "first_name": "Admin", "last_name": "User", "role": "admin"},
-            {"email": "customer@travelos.com", "first_name": "Customer", "last_name": "User", "role": "customer"},
-            {"email": "guide@travelos.com", "first_name": "Guide", "last_name": "User", "role": "guide"},
-            {"email": "supplier@travelos.com", "first_name": "Supplier", "last_name": "User", "role": "supplier"},
-        ]
-
-        for u_data in test_users:
-            db_user = db.query(auth_models.User).filter(auth_models.User.email == u_data["email"]).first()
-            if not db_user:
-                hashed_pass = auth_sec.get_password_hash("SecurePassword123")
-                db_user = auth_models.User(
-                    email=u_data["email"],
-                    hashed_password=hashed_pass,
-                    first_name=u_data["first_name"],
-                    last_name=u_data["last_name"],
-                    is_active=True,
-                    is_verified=True,
-                )
-                db.add(db_user)
-                db.commit()
-                db.refresh(db_user)
-
-                role = db.query(auth_models.Role).filter(auth_models.Role.name == u_data["role"]).first()
-                if role:
-                    db_user.roles.append(role)
-                    db.commit()
-
-        # -------------------------------------------------------------------
-        # 3. Seed WeTravel Service
-        # -------------------------------------------------------------------
-        print("[3/4] Seeding WeTravel Service Admin, Pipeline Stages & Contacts...")
+        print("[2/5] Seeding WeTravel Service Admins, Pipeline Stages & Contacts...")
         wetravel_models = importlib.import_module("backend.we_travel_service.app.models")
         wetravel_sec = importlib.import_module("backend.we_travel_service.app.utils.security")
 
-        # Admin user (admin@hirelexa.com)
-        admin_email = "admin@hirelexa.com"
-        admin_user = db.query(wetravel_models.User).filter(wetravel_models.User.email == admin_email).first()
-        if admin_user:
-            admin_user.hashed_password = wetravel_sec.hash_password("admin@123")
-            admin_user.role = wetravel_models.UserRole.ADMIN
-            admin_user.is_active = True
-            admin_user.full_name = admin_user.full_name or "Admin"
-        else:
-            admin_user = wetravel_models.User(
-                email=admin_email,
-                hashed_password=wetravel_sec.hash_password("admin@123"),
-                full_name="Admin",
-                role=wetravel_models.UserRole.ADMIN,
-                is_active=True,
-            )
-            db.add(admin_user)
+        admin_users_to_seed = [
+            {"email": "admin@hirelexa.com", "full_name": "Admin Hirelexa"},
+            {"email": "admin@artchitectourstravel.com", "full_name": "Admin Artchitectours"}
+        ]
+
+        for admin_info in admin_users_to_seed:
+            email = admin_info["email"]
+            name = admin_info["full_name"]
+            admin_user = db.query(wetravel_models.User).filter(wetravel_models.User.email == email).first()
+            if admin_user:
+                admin_user.hashed_password = wetravel_sec.hash_password("Admin@123")
+                admin_user.role = wetravel_models.UserRole.ADMIN
+                admin_user.is_active = True
+                admin_user.full_name = admin_user.full_name or name
+            else:
+                admin_user = wetravel_models.User(
+                    email=email,
+                    hashed_password=wetravel_sec.hash_password("Admin@123"),
+                    full_name=name,
+                    role=wetravel_models.UserRole.ADMIN,
+                    is_active=True,
+                )
+                db.add(admin_user)
         db.commit()
 
         # Pipeline stages
@@ -592,7 +764,7 @@ def run_seeding():
         # -------------------------------------------------------------------
         # 4. Seed Tours Service
         # -------------------------------------------------------------------
-        print("[4/4] Seeding Tours Service (Destinations, News, Reviews, Blog)...")
+        print("[3/5] Seeding Tours Service (Destinations, News, Reviews, Blog)...")
         tours_models = importlib.import_module("backend.tours_service.app.models")
 
         # Clear existing Tours Service records for a fresh seed
@@ -704,11 +876,32 @@ def run_seeding():
             )
 
         db.commit()
+
+        # -------------------------------------------------------------------
+        # 4. Seed Brevo Service
+        # -------------------------------------------------------------------
+        print("[4/5] Seeding Brevo Service (Folders, Lists, Campaigns)...")
+        try:
+            brevo_seed = importlib.import_module("backend.brevo_services.seed")
+            brevo_seed.seed_db()
+        except Exception as e:
+            print("[ERROR] Failed to seed brevo_services:", e)
+
+        # -------------------------------------------------------------------
+        # 5. Seed WeTravel Extra Admins
+        # -------------------------------------------------------------------
+        print("[5/5] Seeding WeTravel Service Additional Admins...")
+        try:
+            wetravel_seed = importlib.import_module("backend.we_travel_service.seed")
+            wetravel_seed.seed_db()
+        except Exception as e:
+            print("[ERROR] Failed to seed we_travel_service:", e)
+
         print("=== Database Seeding Completed Successfully! ===")
 
     except Exception as e:
         db.rollback()
-        print("❌ Error during seeding:", e)
+        print("[ERROR] Error during seeding:", e)
         raise
     finally:
         db.close()

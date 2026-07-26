@@ -7,11 +7,28 @@ env_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
 load_dotenv(env_path)
 
 def clear_database_data():
-    user = os.getenv("POSTGRES_USER", "postgres")
-    password = os.getenv("POSTGRES_PASSWORD", "akarsh123")
-    host = os.getenv("POSTGRES_HOST", "localhost")
-    port = os.getenv("POSTGRES_PORT", "5432")
-    dbname = os.getenv("POSTGRES_DB", "travel_os")
+    import re
+    db_url = os.getenv("DATABASE_URL")
+    if db_url:
+        m = re.match(r"postgresql(?:\+psycopg2)?://([^:]+):([^@]+)@([^:]+):(\d+)/(.+)", db_url)
+        if m:
+            user = m.group(1)
+            password = m.group(2)
+            host = m.group(3)
+            port = m.group(4)
+            dbname = m.group(5)
+        else:
+            user = os.getenv("POSTGRES_USER", "postgres")
+            password = os.getenv("POSTGRES_PASSWORD", "akarsh123")
+            host = os.getenv("POSTGRES_HOST", "localhost")
+            port = os.getenv("POSTGRES_PORT", "5432")
+            dbname = os.getenv("POSTGRES_DB", "ATT_DB")
+    else:
+        user = os.getenv("POSTGRES_USER", "postgres")
+        password = os.getenv("POSTGRES_PASSWORD", "akarsh123")
+        host = os.getenv("POSTGRES_HOST", "localhost")
+        port = os.getenv("POSTGRES_PORT", "5432")
+        dbname = os.getenv("POSTGRES_DB", "ATT_DB")
 
     print(f"Connecting to database: {dbname} on {host}:{port}...")
 
@@ -27,7 +44,13 @@ def clear_database_data():
         cursor = conn.cursor()
 
         tables_to_truncate = [
-            # We Travel CRM Tables
+            # We Travel CRM & Opportunity Tables
+            "we_travel.bookings",
+            "we_travel.opportunity_trips",
+            "we_travel.trip_packages",
+            "we_travel.tours",
+            "we_travel.trips",
+            "we_travel.destinations",
             "we_travel.opportunities",
             "we_travel.activity_logs",
             "we_travel.crm_tasks",
@@ -37,6 +60,20 @@ def clear_database_data():
             # Trip Service Tables
             "trip.inquiries",
             "trip.newsletter_subscriptions",
+
+            # Tours Service Tables
+            "tours.inquiries",
+            "tours.company_stats",
+            "tours.event_process_steps",
+            "tours.event_offers",
+            "tours.event_categories",
+            "tours.news_articles",
+            "tours.blog_posts",
+            "tours.testimonials",
+            "tours.reviews",
+            "tours.tours",
+            "tours.destinations",
+            "tours.page_galleries",
 
             # Brevo Services Tables
             "brevo.list_memberships",
