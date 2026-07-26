@@ -1,3 +1,4 @@
+from typing import Optional
 from sqlalchemy import (
     Column, String, Text, Boolean, DateTime, ForeignKey, JSON, Enum,
     UniqueConstraint, Integer,
