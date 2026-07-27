@@ -198,6 +198,27 @@ class InquiryStatusUpdateSchema(BaseModel):
         return v
 
 
+class InquiryUpdateSchema(BaseModel):
+    firstName: Optional[str] = None
+    lastName: Optional[str] = None
+    email: Optional[EmailStr] = None
+    phone: Optional[str] = None
+    destination: Optional[str] = None
+    groupSize: Optional[int] = None
+    inquiryType: Optional[str] = None
+    message: Optional[str] = None
+    language: Optional[str] = None
+    subscribeNewsletter: Optional[bool] = None
+    status: Optional[str] = None
+
+    @field_validator("status")
+    @classmethod
+    def validate_status(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None and v not in ("received", "in_review", "responded", "closed"):
+            raise ValueError("status must be one of 'received', 'in_review', 'responded', 'closed'")
+        return v
+
+
 class InquiryListItemSchema(BaseModel):
     id: UUID
     firstName: str

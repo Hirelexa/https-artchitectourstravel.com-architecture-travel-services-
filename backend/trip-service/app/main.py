@@ -202,7 +202,8 @@ def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, db: Session = Depend
             "alta_en_lista": alta_str,
             "tipo_de_cliente": "Viajes",
             "bd_newsletter": "General Updates",
-            "idioma": inquiry_in.language or "English"
+            "idioma": inquiry_in.language or "English",
+            "city": inquiry_in.destination or ""
         }
 
         if res_brevo:
@@ -291,16 +292,16 @@ def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, db: Session = Depend
 
 
 @app.put("/api/v1/trip/inquiries/{inquiry_id}", response_model=schemas.InquiryListItemSchema)
-def update_inquiry_status(
+def update_inquiry(
     inquiry_id: str,
-    data: schemas.InquiryStatusUpdateSchema,
+    data: schemas.InquiryUpdateSchema,
     db: Session = Depends(get_db),
     _=Depends(require_admin),
 ):
     inquiry = crud.get_inquiry_by_id(db, inquiry_id)
     if not inquiry:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Inquiry not found")
-    inquiry = crud.update_inquiry_status(db, inquiry, data.status)
+    inquiry = crud.update_inquiry(db, inquiry, data)
     return crud.serialize_inquiry(inquiry)
 
 

@@ -83,6 +83,7 @@ class Testimonial(Base):
     tag: Mapped[str] = mapped_column(String(20), nullable=False)
     quote: Mapped[str] = mapped_column(Text, nullable=False)
     author_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    language: Mapped[str] = mapped_column(String(10), nullable=False, default="ENG")
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
 
 
@@ -119,6 +120,7 @@ class EventCategory(Base):
     body: Mapped[str] = mapped_column(Text, nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     image_urls: Mapped[str | None] = mapped_column(Text, nullable=True)
+    language: Mapped[str] = mapped_column(String(10), nullable=False, default="ENG")
 
 
 class EventOffer(Base):
@@ -128,6 +130,7 @@ class EventOffer(Base):
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    language: Mapped[str] = mapped_column(String(10), nullable=False, default="ENG")
 
 
 class EventProcessStep(Base):
@@ -138,6 +141,7 @@ class EventProcessStep(Base):
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    language: Mapped[str] = mapped_column(String(10), nullable=False, default="ENG")
 
 
 class CompanyStat(Base):

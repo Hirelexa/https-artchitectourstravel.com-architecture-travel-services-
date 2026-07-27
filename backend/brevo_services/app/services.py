@@ -230,6 +230,10 @@ def build_dashboard(db) -> dict:
         .count()
     )
 
+    email_capacity_total = 60000
+    emails_used_30d = emails_sent_30d + transactional_emails_30d
+    email_capacity_remaining = max(0, email_capacity_total - emails_used_30d)
+
     return {
         "contacts_total": contacts_total,
         "contacts_subscribed": contacts_subscribed,
@@ -245,4 +249,6 @@ def build_dashboard(db) -> dict:
         "automation_runs_last_30_days": automation_runs_30d,
         "transactional_emails_last_30_days": transactional_emails_30d,
         "transactional_sms_last_30_days": transactional_sms_30d,
+        "email_capacity_total": email_capacity_total,
+        "email_capacity_remaining": email_capacity_remaining,
     }

@@ -198,56 +198,53 @@ REVIEWS = [
     ),
 ]
 
-TESTIMONIALS = [
-    (
-        "talks",
-        "I would really like to thank you, as well as Ms. Concha, very much for preparing our study "
-        "visit and presenting us through Madrid Río park and the M30 control centre last week. We "
-        "really enjoyed it and so did our students.",
-        "Ms Nadine Smeyers — Transportation Research Institute (IMOB), Hasselt University",
-    ),
-    (
-        "talks",
-        "Te escribo para agradecerte por todo el trabajo que habéis hecho en este grupo! El cliente "
-        "y el grupo estaban muy contentos y satisfechos de la visita, ¡Natalia ha sido perfecta!",
-        "Destination Management Company — Chile",
-    ),
-    (
-        "workshops",
-        "Thank you for your workshop last week, we had a large group of 160 people and you did a "
-        "great job with conceptualization, planning, logistics and then performing at the park in "
-        "front of Sagrada Família creating those 3 models by groups under the Barcelona sun… "
-        "fantastic… and thanks for the umbrellas!! The interior special visit to Sagrada Família "
-        "combined excellently, congratulations to all 4 architect-guides.",
-        "Workshop in Barcelona — Consultancy, German Firm",
-    ),
-    (
-        "events",
-        "Muchas gracias por el buen servicio que nos diste en la fira. Me parece muy interesante "
-        "que ofrezcan turismo de arquitectura.",
-        "Jesús Campos Ángeles, General Manager — Hydrex Ingenieros SAC",
-    ),
-    (
-        "events",
-        "Les visites que vam fer ens van agradar molt. Us felicito per la iniciativa, la bona tria "
-        "dels edificis i la professionalitat de tot l'equip.",
-        "Pich-Aguilera Studio — Construmat",
-    ),
-    (
-        "events",
-        "Pues ya regresando de la convención en USA. Nada mas darte las gracias porque todo salió "
-        "perfecto. Sin contratiempos y la verdad los chicos quedaron fascinados, realmente superó "
-        "las expectativas de varios.",
-        "Profesor de Arquitectura — Univ. Anáhuac México",
-    ),
-    (
-        "events",
-        "Nous sommes bien rentrés, avec regrets de quitter cette ville fascinante Berlin. Je voulais "
-        "une fois de plus te remercier de dire combien nous avions apprécié ces deux jours de "
-        "séminaire avec ton assistance, le groupe était ravi.",
-        "Client — Berlin seminar",
-    ),
-]
+TESTIMONIALS_BY_LANG = {
+    "ENG": [
+        ("talks", "I would really like to thank you, as well as Ms. Concha, very much for preparing our study visit and presenting us through Madrid Río park and the M30 control centre last week. We really enjoyed it and so did our students.", "Ms Nadine Smeyers — Transportation Research Institute (IMOB), Hasselt University"),
+        ("talks", "Te escribo para agradecerte por todo el trabajo que habéis hecho en este grupo! El cliente y el grupo estaban muy contentos y satisfechos de la visita, ¡Natalia ha sido perfecta!", "Destination Management Company — Chile"),
+        ("workshops", "Thank you for your workshop last week, we had a large group of 160 people and you did a great job with conceptualization, planning, logistics and then performing at the park in front of Sagrada Família creating those 3 models by groups under the Barcelona sun… fantastic… and thanks for the umbrellas!! The interior special visit to Sagrada Família combined excellently, congratulations to all 4 architect-guides.", "Workshop in Barcelona — Consultancy, German Firm"),
+        ("events", "Muchas gracias por el buen servicio que nos diste en la fira. Me parece muy interesante que ofrezcan turismo de arquitectura.", "Jesús Campos Ángeles, General Manager — Hydrex Ingenieros SAC"),
+        ("events", "Les visites que vam fer ens van agradar molt. Us felicito per la iniciativa, la bona tria dels edificis i la professionalitat de tot l'equip.", "Pich-Aguilera Studio — Construmat"),
+        ("events", "Pues ya regresando de la convención en USA. Nada mas darte las gracias porque todo salió perfecto. Sin contratiempos and la verdad los chicos quedaron fascinados, realmente superó las expectativas de varios.", "Profesor de Arquitectura — Univ. Anáhuac México"),
+        ("events", "Nous sommes bien rentrés, avec regrets de quitter cette ville fascinante Berlin. Je voulais une fois de plus te remercier de dire combien nous avions apprécié ces deux jours de séminaire avec ton assistance, le groupe était ravi.", "Client — Berlin seminar"),
+    ],
+    "ESP": [
+        ("talks", "Me gustaría agradecerle mucho, así como a la Sra. Concha, por preparar nuestra visita de estudio y guiarnos por el parque Madrid Río y el centro de control de la M30 la semana pasada. Realmente lo disfrutamos, al igual que nuestros estudiantes.", "Sra. Nadine Smeyers — Instituto de Investigación del Transporte (IMOB), Universidad de Hasselt"),
+        ("talks", "Te escribo para agradecerte por todo el trabajo que habéis hecho en este grupo! El cliente y el grupo estaban muy contentos y satisfechos de la visita, ¡Natalia ha sido perfecta!", "DMC — Chile"),
+        ("workshops", "Gracias por el taller de la semana pasada, tuvimos un grupo grande de 160 personas y realizasteis un gran trabajo de conceptualización, planificación, logística y luego actuando en el parque frente a la Sagrada Família creando esos 3 modelos por grupos bajo el sol de Barcelona... fantástico... ¡y gracias por los paraguas! La visita interior especial a la Sagrada Família combinó de manera excelente, felicitaciones a los 4 guías-arquitectos.", "Taller en Barcelona — Consultora, Empresa Alemana"),
+        ("events", "Muchas gracias por el buen servicio que nos diste en la fira. Me parece muy interesante que ofrezcan turismo de arquitectura.", "Jesús Campos Ángeles, Director General — Hydrex Ingenieros SAC"),
+        ("events", "Las visitas que hicimos nos gustaron mucho. Os felicito por la iniciativa, la buena selección de los edificios y la profesionalidad de todo el equipo.", "Pich-Aguilera Studio — Construmat"),
+        ("events", "Pues ya regresando de la convención en USA. Nada más darte las gracias porque todo salió perfecto. Sin contratiempos y la verdad los chicos quedaron fascinados, realmente superó las expectativas de varios.", "Profesor de Arquitectura — Univ. Anáhuac México"),
+        ("events", "Hemos regresado bien, con pesar de dejar esta fascinante ciudad de Berlín. Quería agradecerte una vez más y decirte cuánto apreciamos estos dos días de seminario con tu asistencia, el grupo quedó encantado.", "Cliente — Seminario de Berlín"),
+    ],
+    "FRA": [
+        ("talks", "Je tenais à vous remercier chaleureusement, ainsi que Mme Concha, pour la préparation de notre visite d'étude et la présentation du parc Madrid Río et du centre de contrôle de la M30 la semaine dernière. Nous avons beaucoup apprécié et nos étudiants aussi.", "Mme Nadine Smeyers — Institut de recherche sur les transports (IMOB), Université de Hasselt"),
+        ("talks", "Je vous écris pour vous remercier pour tout le travail que vous avez accompli pour ce groupe ! Le client et le groupe étaient très heureux et satisfaits de la visite, Natalia a été parfaite !", "Destination Management Company — Chili"),
+        ("workshops", "Merci pour votre atelier de la semaine dernière, nous avions un grand groupe de 160 personnes et vous avez fait un excellent travail de conceptualisation, planification, logistique et d'animation dans le parc devant la Sagrada Família en créant ces 3 maquettes par groupes sous le soleil de Barcelone... fantastique... et merci pour les parapluies ! La visite spéciale de l'intérieur de la Sagrada Família s'est combinée à merveille, félicitations aux 4 guides-architectes.", "Atelier à Barcelone — Cabinet de conseil, entreprise allemande"),
+        ("events", "Merci beaucoup pour le bon service que vous nous avez fourni lors de la foire. Je trouve très intéressant de proposer du tourisme architectural.", "Jesús Campos Ángeles, Directeur Général — Hydrex Ingenieros SAC"),
+        ("events", "Les visites que nous avons faites nous ont beaucoup plu. Je vous félicite pour l'initiative, le bon choix des bâtiments et le professionnalisme de toute l'équipe.", "Studio Pich-Aguilera — Construmat"),
+        ("events", "De retour de la convention aux USA. Je tenais juste à vous remercier car tout s'est parfaitement déroulé. Aucun contretemps et les jeunes ont été fascinés, cela a vraiment dépassé les attentes de plusieurs d'entre eux.", "Professeur d'Architecture — Univ. Anáhuac Mexique"),
+        ("events", "Nous sommes bien rentrés, avec le regret de quitter cette ville fascinante de Berlin. Je voulais encore une fois vous remercier et vous dire à quel point nous avons apprécié ces deux jours de séminaire avec votre assistance, le groupe était ravi.", "Client — Séminaire de Berlin"),
+    ],
+    "PORT": [
+        ("talks", "Gostaria de agradecer muito a você, bem como à Sra. Concha, pela preparação da nossa visita de estudo e pela apresentação do parque Madrid Río e do centro de controle da M30 na semana passada. Nós realmente gostamos muito, assim como os nossos alunos.", "Sra. Nadine Smeyers — Instituto de Pesquisa de Transportes (IMOB), Universidade de Hasselt"),
+        ("talks", "Escrevo para agradecer por todo o trabalho que vocês fizeram para este grupo! O cliente e o grupo ficaram muito felizes e satisfeitos com a visita, a Natália foi perfeita!", "DMC — Chile"),
+        ("workshops", "Obrigado pelo workshop da semana passada, tivemos um grande grupo de 160 pessoas e vocês fizeram um excelente trabalho com a conceituação, planejamento, logística e depois atuando no parque em frente à Sagrada Família criando aqueles 3 modelos por grupos sob o sol de Barcelona... fantástico... e obrigado pelos guarda-chuvas! A visita especial interna à Sagrada Família combinou de forma excelente, parabéns aos 4 guias-arquitetos.", "Workshop em Barcelona — Consultoria, Empresa Alemã"),
+        ("events", "Muito obrigado pelo bom serviço que você nos deu na fira. Acho muito interessante que ofereçam turismo de arquitetura.", "Jesús Campos Ángeles, Diretor Geral — Hydrex Engenieros SAC"),
+        ("events", "As visitas que fizemos nos agradaram muito. Parabéns pela iniciativa, pela boa escolha dos edifícios e pelo profissionalismo de toda a equipe.", "Pich-Aguilera Studio — Construmat"),
+        ("events", "Já de volta da convenção nos EUA. Só queria agradecer porque tudo deu certo. Sem contratempos e a verdade é que os rapazes ficaram fascinados, realmente superou as expectativas de vários.", "Professor de Arquitetura — Univ. Anáhuac México"),
+        ("events", "Voltamos bem, com pena de deixar esta cidade fascinante que é Berlim. Queria agradecer mais uma vez e dizer o quanto apreciamos estes dois dias de seminário com a sua assistência, o grupo ficou encantado.", "Cliente — Seminário de Berlim"),
+    ],
+    "CAT": [
+        ("talks", "M'agradaria agrair-li molt, així com a la Sra. Concha, per preparar la nostra visita d'estudi i guiar-nos pel parc Madrid Río i el centre de control de la M30 la semana passada. Realment ho vam gaudir molt, igual que els nostres estudiants.", "Sra. Nadine Smeyers — Institut de Recerca del Transport (IMOB), Universitat de Hasselt"),
+        ("talks", "T'escric per agrair-te tota la feina que heu fet en aquest grup! El client i el grup estaven molt contents i satisfets de la visita, la Natàlia ha estat perfecta!", "DMC — Xile"),
+        ("workshops", "Gràcies pel taller de la setmana passada, vam tenir un grup gran de 160 persones i heu fet una gran feina de conceptualització, planificació, logística i després actuant al parc davant de la Sagrada Família creant aquells 3 models per grups sota el sol de Barcelona... fantàstic... i gràcies pels paraigües! La visita interior especial a la Sagrada Família va combinar de manera excel·lent, felicitacions als 4 guies-arquitectes.", "Taller a Barcelona — Consultora, Empresa Alemanya"),
+        ("events", "Moltes gràcies pel bon servei que ens vas donar a la fira. Em sembla molt interessant que ofereixin turisme d'arquitectura.", "Jesús Campos Ángeles, Director General — Hydrex Ingenieros SAC"),
+        ("events", "Les visites que vam fer ens van agradar molt. Us felicito per la iniciativa, la bona tria dels edificis i la professionalitat de tot l'equip.", "Pich-Aguilera Studio — Construmat"),
+        ("events", "Doncs ja tornant de la convenció a USA. Només donar-te les gràcies perquè tot va sortir perfecte. Sense contratemps i la veritat els nois van quedar fascinats, realment va superar les expectatives de diversos.", "Professor d'Arquitectura — Univ. Anáhuac Mèxic"),
+        ("events", "Hem tornat bé, com greu de deixar aquesta ciutat fascinant de Berlín. Volia agrair-te un cop més i dir-te quant vam apreciar aquests dos dies de seminario amb la teva assistència, el grup va quedar encantat.", "Client — Seminari de Berlín"),
+    ],
+}
 
 BLOG_POSTS = [
     (
@@ -406,81 +403,199 @@ Madrid is a city that leaves no one indifferent. Are you ready to discover its t
     ),
 ]
 
-EVENT_CATEGORIES = [
-    (
-        "ARCHITECTURE CONGRESS",
-        """We are an events agency formed by architects, specialized in construction, architecture, urbanism and design.
+EVENT_CATEGORIES_BY_LANG = {
+    "ENG": [
+        (
+            "ARCHITECTURE CONGRESS",
+            "We are an events agency formed by architects, specialized in construction, architecture, urbanism and design.\n\nTrust in us and in our architects team to design, support, promote, quote, prepare and make possible your recurring architecture congress or conference for your company’s members, association, organism, work mates,…\n\nDiscuss the previously fixed issues to the best price, in the best location, with the best logistic team possible and in harmony with the architecture events agency focused in your profile, it is possible with an alliance with us.\n\nFrom medium and small studios until big international associations have trusted in Artchitectours for their annual congresses organization in Nantes, London, Barcelona, Seville, San Petersburg, Moscow, etc., with guaranteed success.\n\nAsk for references and we will send them to you. We wait your proposals!",
+            "https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-congress-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-congress-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-congress-003-320x202.jpg"
+        ),
+        (
+            "Conventions",
+            "Group Meetings abroad or in the same residence city\n\nAs an event related with construction, architecture or design and convened punctually to fix programs, choose candidates or solve other issues; the Conventions must have a high satisfaction degree talking about location, menus, speakers, optional activities, gifts, raffles and afterworks.\n\nThat is the reason why working with Artchitectours in finding the best services facilitates your work as we speak the same language. Meeting rooms, spaces for briefings, coffee break, transportation, stewardess. Contact with speakers, hotel, transfers, tours, workshops,…\n\nIf your company, association or organization of the construction sector needs to organize a convention, contact us and you will get surprised by our good relationship between quality and price, higher than the competence’s.\n\nWe want to organize your Convention!",
+            "https://www.artchitectours.com/wp-content/uploads/2018/03/conventions-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/conventions-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/conventions-003-320x202.jpg"
+        ),
+        (
+            "Fairs",
+            "Complementary services for Fairs of the Construction, Arquitecture and design scetor.\n\nWe support the organization of construction, design and architecture fairs with additional and complementary services to your sale stands and buyers.\n\nWe have introduced complementary services in some fairs of the sector, like Feria Construmat, Piscina and Wellness, Smart City Expo… Between them we can find:\n\nGuided visits in the event host city, mobilize the exhibitors in the city, making their knowledge in architecture, urbanism and design of the city grow. It provides a high added value with exclusive visits with presentations done by experts in infrastructures and buildings with forbidden access.\n\nGuided Itineraries inside the Fair are a win win formula in which the visitor has easy access to information, making the visitor reach all the corners of the fair. The visitor has also got distinguished access to key expositors depending on the tour’s subject, they have access to special offers and discounts. On the other side the expositor assures the visit of potential groups of buyers to their stand, and also to stand out the rivals.\n\nOrganization of competitions related with the Fair. Competitions for students or for professionals from the creation, design, documents and materials, promotion, follow- up, present the awards,…\n\nEvent’s promotion supporting with the design, the social network, sending Newsletters, ...\n\nAfter work events. It is about forming group and creating synergies for after the Fair, wine tasting, musical dinners, TED talks, group Runnings, etc. Any exhibitor travelling will like to participate in the group activities to discover the city and its residents.",
+            "https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-fairs-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-fairs-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-fairs-004-320x202.jpg"
+        ),
+        (
+            "Seminars",
+            "Bring out the best of your Company Seminar or teaching organism, even if it is your objective, the research and learning, professional actualization or a space to reflect.\n\nBy working together teachers and disciples, the last ones get trained in research or in the practice of any discipline.\n\nIn Artchitectours we help you with your Seminar’s organization, taking part of your company’s responsibility away. Our experience in events, conventions and architecture seminars will help your company to reach the suitable interaction between specialists and participants, favoring a stroonger deepening in the desired field.\n\nOur contact with specialists from the architectonic, urbanistic and design sector as well as our experience working together can be a good contribution in case of need of a specialist to develop the seminar.",
+            "https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-seminars-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-seminars-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-seminars-003-320x202.jpg"
+        ),
+    ],
+    "ESP": [
+        (
+            "CONGRESO DE ARQUITECTURA",
+            "Somos una agencia de eventos formada por arquitectos, especializada en construcción, arquitectura, urbanismo y diseño.\n\nConfíe en nosotros y en nuestro equipo de arquitectos para diseñar, apoyar, promocionar, presupuestar, preparar y hacer posible su congreso o conferencia de arquitectura recurrente para los miembros de su empresa, asociación, organismo, compañeros de trabajo,...\n\nDiscutir los temas previamente fijados al mejor precio, en la mejor ubicación, con el mejor equipo logístico posible y en armonía con la agencia de eventos de arquitectura enfocada en su perfil, es posible en alianza con nosotros.\n\nDesde estudios medianos y pequeños hasta grandes asociaciones internacionales han confiado en Artchitectours para la organización de sus congresos anuales en Nantes, Londres, Barcelona, Sevilla, San Petersburgo, Moscú, etc., con éxito garantizado.\n\nSolicite referencias y se las enviaremos. ¡Esperamos sus propuestas!",
+            "https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-congress-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-congress-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-congress-003-320x202.jpg"
+        ),
+        (
+            "Convenciones",
+            "Reuniones de Grupo en el extranjero o en la misma ciudad de residencia\n\nAs como evento relacionado con la construcción, la arquitectura o el diseño y convocado puntualmente para fijar programas, elegir candidatos o resolver otros asuntos; las Convenciones deben tener un alto grado de satisfacción en cuanto a ubicación, menús, ponentes, actividades opcionales, regalos, sorteos y afterworks.\n\nPor eso, colaborar con Artchitectours en la búsqueda de los mejores servicios facilita su trabajo, ya que hablamos el mismo idioma. Salas de reuniones, espacios para briefings, coffee breaks, transporte, azafatas. Contacto con ponentes, hotel, traslados, visitas guiadas, talleres,...\n\nSi su empresa, asociación u organización del sector de la construcción necesita organizar una convención, contáctenos y se sorprenderá de nuestra buena relación calidad-precio, superior a la de la competencia.\n\n¡Queremos organizar su Convención!",
+            "https://www.artchitectours.com/wp-content/uploads/2018/03/conventions-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/conventions-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/conventions-003-320x202.jpg"
+        ),
+        (
+            "Ferias",
+            "Servicios complementarios para Ferias del sector de la Construcción, Arquitectura y Diseño.\n\nApoyamos la organización de ferias de construcción, diseño y arquitectura con servicios adicionales y complementarios para sus stands de venta y compradores.\n\nHemos introducido servicios complementarios en algunas ferias del sector, como Feria Construmat, Piscina y Wellness, Smart City Expo… Entre ellos podemos encontrar:\n\nVisitas guiadas en la ciudad sede del evento, movilizando a los expositores en la ciudad, haciendo crecer su conocimiento en arquitectura, urbanismo y diseño de la ciudad. Aporta un alto valor añadido con visitas exclusivas con presentaciones a cargo de expertos en infraestructuras y edificios de acceso restringido.\n\nItinerarios guiados dentro de la Feria son una fórmula win-win en la que el visitante accede fácilmente a la información, haciendo que llegue a todos los rincones de la feria. El visitante cuenta además con un acceso distinguido a expositores clave según la temática del recorrido, con acceso a ofertas especiales y descuentos. Por otro lado, el expositor se asegura la visita de potenciales grupos de compradores a su stand, destacando frente a los rivales.\n\nOrganización de concursos relacionados con la Feria. Concursos para estudiantes o profesionales del sector creativo, diseño, materiales, promoción, seguimiento, entrega de premios,...\n\nPromoción del evento apoyando en diseño, redes sociales, envío de Newsletters, ...\n\nEventos afterwork. Se trata de formar grupo y crear sinergias para después de la Feria, catas de vino, cenas musicales, charlas TED, carreras en grupo, etc. A cualquier expositor que viaje le gustará participar en las actividades grupales para descubrir la ciudad y sus habitantes.",
+            "https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-fairs-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-fairs-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-fairs-004-320x202.jpg"
+        ),
+        (
+            "Seminarios",
+            "Saque el máximo provecho del Seminario de su Empresa u organismo docente, ya sea su objetivo la investigación y el aprendizaje, la actualización profesional o un espacio para la reflexión.\n\nTrabajando juntos profesores y discípulos, estos últimos se capacitan en la investigación o en la práctica de cualquier disciplina.\n\nEn Artchitectours le ayudamos con la organización de su Seminario, aliviando parte de la responsabilidad de su empresa. Nuestra experiencia en eventos, convenciones y seminarios de arquitectura ayudará a su empresa a lograr la interacción idónea entre especialistas y participantes, favoreciendo una mayor profundización en el campo deseado.\n\nEn caso de requerir un especialista para desarrollar el seminario, nuestros contactos y experiencia de colaboración serán de gran ayuda.",
+            "https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-seminars-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-seminars-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-seminars-003-320x202.jpg"
+        ),
+    ],
+    "FRA": [
+        (
+            "CONGRÈS D'ARCHITECTURE",
+            "Nous sommes une agence événementielle formée d'architectes, spécialisée en construction, architecture, urbanisme et design.\n\nFaites confiance à notre équipe d'architectes pour concevoir, soutenir, promouvoir, budgétiser, préparer et concrétiser vos congrès ou conférences d'architecture récurrents pour vos collaborateurs, associations, organismes, collègues,...\n\nTraiter des sujets définis à l'avance au meilleur prix, dans le meilleur lieu, avec la meilleure équipe logistique, en accord avec une agence événementielle d'architecture ciblée sur votre profil, c'est possible grâce à notre alliance.\n\nDu studio de taille modeste aux grandes associations internationales, de nombreux clients ont fait confiance à Artchitectours pour l'organisation de leurs congrès annuels à Nantes, Londres, Barcelone, Séville, Saint-Pétersbourg, Moscou, etc., avec un succès garanti.\n\nDemandez nos références, nous vous les ferons parvenir avec plaisir. Nous attendons vos propositions !",
+            "https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-congress-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-congress-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-congress-003-320x202.jpg"
+        ),
+        (
+            "Conventions",
+            "Réunions de Groupe à l'étranger ou dans la même ville de résidence\n\nEn tant qu'événement lié à la construction, l'architecture ou le design, réuni ponctuellement pour fixer des programmes, choisir des candidats ou résoudre d'autres questions, les Conventions doivent présenter un degré de satisfaction élevé concernant le lieu, la restauration, les intervenants, les activités optionnelles, les cadeaux, les tirages au sort et les afterworks.\n\nC'est pourquoi collaborer avec Artchitectours pour trouver les meilleurs services facilite grandement votre tâche, car nous parlons le même langage. Salles de réunion, espaces de briefing, pauses café, transport, hôtesses. Contacts avec les intervenants, hôtels, transferts, visites guidées, ateliers,...\n\nSi votre entreprise, association ou organisation du secteur de la construction doit organiser une convention, contactez-nous. Vous serez surpris par notre excellent rapport qualité-prix, supérieur à la concurrence.\n\nNous voulons organiser votre Convention !",
+            "https://www.artchitectours.com/wp-content/uploads/2018/03/conventions-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/conventions-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/conventions-003-320x202.jpg"
+        ),
+        (
+            "Salons",
+            "Services complémentaires pour les Salons du secteur de la Construction, de l'Architecture et du Design.\n\nNous soutenons l'organisation de salons de construction, design et architecture avec des services additionnels et complémentaires pour vos stands d'exposition et vos acheteurs.\n\nNous avons introduit des services complémentaires sur certains salons du secteur, comme Construmat, Piscina & Wellness, Smart City Expo… Parmi ceux-ci :\n\nVisites guidées dans la ville d'accueil de l'événement, mobilisant les exposants dans la ville pour enrichir leurs connaissances en architecture, urbanisme et design urbain. Cela apporte une forte valeur ajoutée grâce à des visites exclusives présentées par des experts dans des infrastructures et des bâtiments normalement fermés au public.\n\nItinéraires guidés au sein du Salon : une formule gagnant-gagnant où le visiteur accède facilement aux informations, lui permettant de parcourir tous les espaces du salon. Il bénéficie également d'un accès privilégié à des exposants clés selon la thématique du parcours, avec des offres spéciales et des réductions. De son côté, l'exposant s'assure de la visite de groupes d'acheteurs potentiels à son stand, se démarquant ainsi de la concurrence.\n\nOrganisation de concours en lien avec le Salon. Concours pour étudiants ou professionnels (création, design, matériaux, promotion, suivi, remise des prix,...).\n\nPromotion de l'événement en soutenant le design, la communication sur les réseaux sociaux, l'envoi de newsletters, ...\n\nÉvénements afterwork. Il s'agit de souder le groupe et de créer des synergies après le salon : dégustations de vins, dîners en musique, conférences TED, running de groupe, etc. Tout exposant en déplacement appréciera ces activités collectives pour découvrir la ville et ses habitants.",
+            "https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-fairs-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-fairs-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-fairs-004-320x202.jpg"
+        ),
+        (
+            "Séminaires",
+            "Tirez le meilleur parti du Séminaire de votre Entreprise ou organisme d'enseignement, que votre objectif soit la recherche, l'apprentissage, la mise à niveau professionnelle ou un espace de réflexion.\n\nEn faisant collaborer enseignants et apprenants, ces derniers se forment à la recherche ou à la pratique d'une discipline.\n\nChez Artchitectours, nous vous aidons à organiser votre Séminaire, allégeant ainsi la responsabilité de votre entreprise. Notre expérience dans les événements, conventions et séminaires d'architecture aidera votre entreprise à susciter l'interaction idéale entre spécialistes et participants, favorisant un approfondissement optimal dans le domaine choisi.\n\nNos contacts avec des spécialistes des secteurs architectural, urbanistique et du design, combinés à notre expérience de collaboration, constituent un atout précieux si vous recherchez un intervenant pour animer votre séminaire.",
+            "https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-seminars-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-seminars-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-seminars-003-320x202.jpg"
+        ),
+    ],
+    "PORT": [
+        (
+            "CONGRESSO DE ARQUITETURA",
+            "Somos uma agência de eventos formada por arquitetos, especializada em construção, arquitetura, urbanismo e design.\n\nConfie em nós e na nossa equipe de arquitetos para projetar, apoiar, promover, orçar, preparar e viabilizar o seu congresso ou conferência de arquitetura recorrente para os membros da sua empresa, associação, órgão, colegas de trabalho,...\n\nDiscutir os temas previamente definidos com o melhor preço, no melhor local, com a melhor equipe de logística possível e em total sintonia com a agência de eventos de arquitetura focada no seu perfil, é possível através de uma aliança conosco.\n\nDesde pequenos e médios escritórios até grandes associações internacionais já confiaram na Artchitectours para a organização dos seus congressos anuais em Nantes, Londres, Barcelona, Sevilha, São Petersburgo, Moscovo, etc., com sucesso garantido.\n\nPeça referências e nós as enviaremos. Aguardamos as suas propostas!",
+            "https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-congress-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-congress-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-congress-003-320x202.jpg"
+        ),
+        (
+            "Convenções",
+            "Reuniões de Grupo no exterior ou na mesma cidade de residência\n\nComo um evento ligado à construção, arquitetura ou design e convocado pontualmente para definir programas, escolher candidatos ou resolver outras questões; as Convenções devem ter um alto grau de satisfação no que diz respeito à localização, menus, palestrantes, atividades opcionais, brindes, sorteios e afterworks.\n\nÉ por isso que trabalhar com a Artchitectours na busca dos melhores serviços facilita o seu trabalho, pois falamos a mesma língua. Salas de reunião, espaços para briefings, coffee breaks, transporte, recepcionistas. Contato com palestrantes, hotel, traslados, visitas guiadas, workshops,...\n\nSe a sua empresa, associação ou organização do setor da construção precisa organizar uma convenção, contacte-nos e surpreenda-se com a nossa boa relação entre qualidade e preço, superior à da concorrência.\n\nQueremos organizar a sua Convenção!",
+            "https://www.artchitectours.com/wp-content/uploads/2018/03/conventions-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/conventions-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/conventions-003-320x202.jpg"
+        ),
+        (
+            "Feiras",
+            "Serviços complementares para Feiras do setor da Construção, Arquitetura e Design.\n\nApoiamos a organização de feiras de construção, design e arquitetura com serviços adicionais e complementares para os seus stands de vendas e compradores.\n\nIntroduzimos serviços complementares em algumas feiras do setor, como a Feria Construmat, Piscina e Wellness, Smart City Expo… Entre eles destacam-se:\n\nVisitas guiadas na cidade anfitriã do evento, mobilizando os expositores na cidade, fazendo crescer o seu conhecimento em arquitetura, urbanismo e design urbano. Oferece um elevado valor acrescentado com visitas exclusivas acompanhadas de apresentações feitas por especialistas em infraestruturas e edifícios com acesso restrito.\n\nItinerários guiados no interior da Feira são uma fórmula win-win onde o visitante tem fácil acesso à informação, garantindo que percorra todos os cantos da feira. O visitante tem também acesso diferenciado a expositores-chave dependendo do tema da rota, com acesso a ofertas especiais e descontos. Por outro lado, o expositor assegura a visita de grupos potenciais de compradores ao seu stand, destacando-se dos rivais.\n\nOrganização de concursos ligados à Feira. Concursos para estudantes ou profissionais do setor criativo, design, materiais, promoção, acompanhamento, entrega de prémios,...\n\nPromoção do evento apoiando no design, redes sociais, envio de newsletters, ...\n\nEventos afterwork. Trata-se de aproximar o grupo e criar sinergias para depois da Feira: provas de vinhos, jantares com música, palestras TED, corridas de grupo, etc. Qualquer expositor em viagem gostará de participar nas atividades de grupo para descobrir a cidade e os seus habitantes.",
+            "https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-fairs-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-fairs-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-fairs-004-320x202.jpg"
+        ),
+        (
+            "Seminários",
+            "Aproveite ao máximo o Seminário da sua Empresa ou instituição de ensino, quer o seu objetivo seja a pesquisa, aprendizagem, atualização profissional ou um espaço para reflexão.\n\nAo colocar professores e alunos a trabalhar juntos, estes últimos formam-se na pesquisa ou na prática de qualquer disciplina.\n\nNa Artchitectours ajudamos na organização do seu Seminário, aliviando parte da responsabilidade da sua empresa. A nossa experiência em eventos, convenciones e seminários de arquitetura ajudará a sua empresa a alcançar a interação ideal entre especialistas e participantes, favorecendo um aprofundimento mais sólido na área desejada.\n\nOs nossos contactos com especialistas do sector da arquitectura, urbanismo e design, bem como a nossa experiência de trabalho conjunto, podem ser um excelente contributo caso necessite de um especialista para desenvolver o seminário.",
+            "https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-seminars-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-seminars-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-seminars-003-320x202.jpg"
+        ),
+    ],
+    "CAT": [
+        (
+            "CONGRÉS D'ARQUITECTURA",
+            "Som una agència d'esdeveniments formada per arquitectes, especialitzada en construcció, arquitectura, urbanisme i disseny.\n\nConfieu en nosaltres i en el nostre equip d'arquitectes per dissenyar, donar suport, promocionar, pressupostar, preparar i fer possible el vostre congrés o conferència d'arquitectura recurrent per als membres de la vostra empresa, associació, organisme, companys de feina,...\n\nDiscutir els temes prèviament fixats al millor preu, a la millor ubicació, amb el millor equip logístic possible i en sintonia amb l'agència d'esdeveniments d'arquitectura enfocada al vostre perfil, és possible gràcies a una aliança amb nosaltres.\n\nDes d'estudis mitjans i petits fins a grans associacions internacionals han confiat en Artchitectours per a l'organització dels seus congressos anuals a Nantes, Londres, Barcelona, Sevilla, Sant Petersburg, Moscou, etc., amb èxit garantit.\n\nDemaneu referències i us les enviarem. Esperem les vostres propostes!",
+            "https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-congress-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-congress-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-congress-003-320x202.jpg"
+        ),
+        (
+            "Convencions",
+            "Reunions de Grup a l'estranger o a la mateixa ciutat de residència\n\nCom a esdeveniment relacionat amb la construcció, l'arquitectura o el disseny i convocat puntualment per fixar programes, triar candidats o resoldre altres temes; les Convencions han de tenir un alt grau de satisfacció pel que fa a ubicació, menús, ponents, activitats opcionals, regals, sortejos i afterworks.\n\nPer això, col·laborar amb Artchitectours en la cerca dels millors serveis facilita la vostra feina, ja que parlem el mateix idioma. Sales de reunions, espais per a briefings, coffee breaks, transport, hostesses. Contacte amb ponents, hotel, trasllats, visites guiades, tallers,...\n\nSi la vostra empresa, associació o organització del sector de la construcció necessita organitzar una convenció, contacteu amb nosaltres i us sorprendrà la nostra bona relació qualitat-preu, superior a la de la competència.\n\nVolem organitzar la vostra Convenció!",
+            "https://www.artchitectours.com/wp-content/uploads/2018/03/conventions-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/conventions-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/conventions-003-320x202.jpg"
+        ),
+        (
+            "Fires",
+            "Serveis complementaris per a Fires del sector de la Construcció, Arquitectura i Disseny.\n\nDonem suport a l'organització de fires de construcció, disseny i arquitectura amb serveis addicionals i complementaris per als vostres stands de venda i compradors.\n\nHem introduït serveis complementaris en algunes fires del sector, com la Fira Construmat, Piscina i Wellness, Smart City Expo… Entre ells podem trobar:\n\nVisites guiades a la ciutat seu de l'esdeveniment, movilitzant els expositors a la ciutat, fent créixer el seu coneixement en arquitectura, urbanisme i disseny urbà. Aporta un alt valor afegit amb visites exclusives amb presentacions a càrrec d'experts en infraestructures i edificis d'accés restringit.\n\nItineraris guiats dins de la Fira són una fórmula win-win on el visitant té fàcil accés a la informació, assegurant que arribi a tots els racons de la fira. El visitor compta a més amb un accés distingit a expositors clau segons la temàtica del recorregut, com accessos a ofertes especials i descomptes. D'altra banda, l'exposador s'assegura la visita de potencials grups de compradors al seu stand, destacant enfront dels rivals.\n\nOrganització de concursos relacionats amb la Fira. Concursos per a estudiants o per a professionals de la creació, disseny, materials, promoció, seguiment, lliurament de premis,...\n\nPromoció de l'esdeveniment recolzant en disseny, xarxes socials, enviament de butlletins (Newsletters), ...\n\nEsdeveniments afterwork. Es tracta de formar grup i crear sinergies per a després de la Fira: tasts de vins, sopars musicals, xerrades TED, curses en grup, etc. A qualsevol expositor que viatgi li agradarà participar en les activitats de grup per descobrir la ciutat i els seus habitants.",
+            "https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-fairs-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-fairs-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-fairs-004-320x202.jpg"
+        ),
+        (
+            "Seminaris",
+            "Treieu el millor profit del Seminari de la vostra Empresa o organisme docent, tant si el vostre objectiu és la recerca i l'aprenentatge, com l'actualització professional o un espai per reflexionar.\n\nTreballant plegats professors i deixebles, aquests darrers es formen en la recerca o en la pràctica de qualsevol disciplina.\n\nA Artchitectours us ajudem amb l'organització del vostre Seminari, alleujant part de la responsabilitat de la vostra empresa. La nostra experiència en esdeveniments, convencions i seminaris d'arquitectura ajudarà la vostra empresa a aconseguir la interacció idònia entre especialistes i participants, afavorint un aprofundiment més intens en el camp desitjat.\n\nEls nostres contactes amb especialistes del sector arquitectònic, urbanístic i de disseny, així com la nostra experiència treballant plegats, poden ser una bona contribució en cas que es necessiti un especialista per desenvolupar el seminari.",
+            "https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-seminars-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-seminars-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-seminars-003-320x202.jpg"
+        ),
+    ],
+}
 
-Trust in us and in our architects team to design, support, promote, quote, prepare and make possible your recurring architecture congress or conference for your company’s members, association, organism, work mates,…
+EVENT_OFFERS_BY_LANG = {
+    "ENG": [
+        ("Congress locations", "Venues with a design and architecture point of view, hand-picked for your target audience."),
+        ("Design-forward hotels", "Accommodation curated for architects, editors and industry delegations."),
+        ("Thematic routes", "Half-day and full-day itineraries built around the event's programme."),
+        ("Speakers", "Access to local practising architects, historians and critics."),
+        ("Guide-architects", "Bilingual architect-guides briefed on your congress theme."),
+        ("Services & catering", "On-site logistics, transfers and design-minded catering partners."),
+    ],
+    "ESP": [
+        ("Ubicaciones para congresos", "Espacios con una visión de diseño y arquitectura, seleccionados para su público objetivo."),
+        ("Hoteles de diseño", "Alojamiento seleccionado para arquitectos, editores y delegaciones de la industria."),
+        ("Rutas temáticas", "Itinerarios de medio día y día completo diseñados en torno al programa del evento."),
+        ("Ponentes", "Acceso a arquitectos, historiadores y críticos locales en ejercicio."),
+        ("Guías-arquitectos", "Guías-arquitectos bilingües informados sobre la temática de su congreso."),
+        ("Servicios y catering", "Logística in situ, traslados y socios de catering con enfoque en el diseño."),
+    ],
+    "FRA": [
+        ("Lieux de congrès", "Des lieux avec une perspective design et architecture, sélectionnés pour votre public cible."),
+        ("Hôtels design", "Hébergements sélectionnés pour les architectes, les éditeurs et les délégations de l'industrie."),
+        ("Itinéraires thématiques", "Itinéraires d'une demi-journée ou d'une journée complète élaborés autour du programme de l'événement."),
+        ("Conférenciers", "Accès à des architectes, historiens et critiques locaux en exercice."),
+        ("Guides-architectes", "Guides-architectes bilingues briefés sur le thème de votre congrès."),
+        ("Services & restauration", "Logistique sur site, transferts et partenaires de restauration sensibles au design."),
+    ],
+    "PORT": [
+        ("Locais para congressos", "Espaços com uma perspectiva de design e arquitetura, selecionados para o seu público-alvo."),
+        ("Hotéis de design", "Alojamento selecionado para arquitetos, editores e delegações da indústria."),
+        ("Rotas temáticas", "Itinerários de meio dia e dia inteiro estruturados em torno do programa do evento."),
+        ("Palestrantes", "Acesso a arquitetos, historiadores e críticos locais em exercício."),
+        ("Guias-arquitetos", "Guias-arquitetos bilíngues informados sobre o tema do seu congresso."),
+        ("Serviços e catering", "Logística no local, traslados e parceiros de catering focados em design."),
+    ],
+    "CAT": [
+        ("Locations per a congressos", "Espais amb una visió de disseny i arquitectura, seleccionats per al vostre públic objectiu."),
+        ("Hotels de disseny", "Allotjament seleccionat per a arquitectes, editors i delegacions del sector."),
+        ("Rutes temàtiques", "Itineraris de mig dia i dia sencer dissenyats al voltant del programa de l'esdeveniment."),
+        ("Ponents", "Accés a arquitectes, historiadors i crítics locals en exercici."),
+        ("Guies-arquitectes", "Guies-arquitectes bilingües informats sobre la temàtica del vostre congrés."),
+        ("Serveis i càtering", "Logística in situ, trasllads i socis de càtering amb enfocament de disseny."),
+    ],
+}
 
-Discuss the previously fixed issues to the best price, in the best location, with the best logistic team possible and in harmony with the architecture events agency focused in your profile, it is possible with an alliance with us.
-
-From medium and small studios until big international associations have trusted in Artchitectours for their annual congresses organization in Nantes, London, Barcelona, Seville, San Petersburg, Moscow, etc., with guaranteed success.
-
-Ask for references and we will send them to you. We wait your proposals!""",
-        "https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-congress-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-congress-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-congress-003-320x202.jpg",
-    ),
-    (
-        "Conventions",
-        """Group Meetings abroad or in the same residence city
-
-As an event related with construction, architecture or design and convened punctually to fix programs, choose candidates or solve other issues; the Conventions must have a high satisfaction degree talking about location, menus, speakers, optional activities, gifts, raffles and afterworks.
-
-That is the reason why working with Artchitectours in finding the best services facilitates your work as we speak the same language. Meeting rooms, spaces for briefings, coffee break, transportation, stewardess. Contact with speakers, hotel, transfers, tours, workshops,…
-
-If your company, association or organization of the construction sector needs to organize a convention, contact us and you will get surprised by our good relationship between quality and price, higher than the competence’s.
-
-We want to organize your Convention!""",
-        "https://www.artchitectours.com/wp-content/uploads/2018/03/conventions-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/conventions-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/conventions-003-320x202.jpg",
-    ),
-    (
-        "Fairs",
-        """Complementary services for Fairs of the Construction, Arquitecture and design scetor.
-
-We support the organization of construction, design and architecture fairs with additional and complementary services to your sale stands and buyers.
-
-We have introduced complementary services in some fairs of the sector, like Feria Construmat, Piscina and Wellness, Smart City Expo… Between them we can find:
-
-Guided visits in the event host city, mobilize the exhibitors in the city, making their knowledge in architecture, urbanism and design of the city grow. It provides a high added value with exclusive visits with presentations done by experts in infrastructures and buildings with forbidden access.
-
-Guided Itineraries inside the Fair are a win win formula in which the visitor has easy access to information, making the visitor reach all the corners of the fair. The visitor has also got distinguished access to key expositors depending on the tour’s subject, they have access to special offers and discounts. On the other side the expositor assures the visit of potential groups of buyers to their stand, and also to stand out the rivals.
-
-Organization of competitions related with the Fair. Competitions for students or for professionals from the creation, design, documents and materials, promotion, follow- up, present the awards,…
-
-Event’s promotion supporting with the design, the social network, sending Newsletters, …
-
-After work events. It is about forming group and creating synergies for after the Fair, wine tasting, musical dinners, TED talks, group Runnings, etc. Any exhibitor travelling will like to participate in the group activities to discover the city and its residents.""",
-        "https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-fairs-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-fairs-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-fairs-004-320x202.jpg",
-    ),
-    (
-        "Seminars",
-        """Bring out the best of your Company Seminar or teaching organism, even if it is your objective, the research and learning, professional actualization or a space to reflect.
-
-By working together teachers and disciples, the last ones get trained in research or in the practice of any discipline.
-
-In Artchitectours we help you with your Seminar’s organization, taking part of your company’s responsibility away. Our experience in events, conventions and architecture seminars will help your company to reach the suitable interaction between specialists and participants, favoring a stroonger deepening in the desired field.
-
-Our contact with specialists from the architectonic, urbanistic and design sector as well as our experience working together can be a good contribution in case of need of a specialist to develop the seminar.""",
-        "https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-seminars-001-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-seminars-002-320x202.jpg,https://www.artchitectours.com/wp-content/uploads/2018/03/architecture-seminars-003-320x202.jpg",
-    ),
-]
-
-EVENT_OFFERS = [
-    ("Congress locations", "Venues with a design and architecture point of view, hand-picked for your target audience."),
-    ("Design-forward hotels", "Accommodation curated for architects, editors and industry delegations."),
-    ("Thematic routes", "Half-day and full-day itineraries built around the event's programme."),
-    ("Speakers", "Access to local practising architects, historians and critics."),
-    ("Guide-architects", "Bilingual architect-guides briefed on your congress theme."),
-    ("Services & catering", "On-site logistics, transfers and design-minded catering partners."),
-]
-
-EVENT_PROCESS_STEPS = [
-    ("01", "Conceptualisation", "We contact the most suitable professional and share and prepare the syllabus with you."),
-    ("02", "Budget", "A transparent budget covering the room, stewardesses, accommodation, transportation and every line item."),
-    ("03", "Registers", "We handle attendee registration and the paperwork that comes with it."),
-    ("04", "Preparation", "Gala dinners, gifts, receipts and the full logistics of your event, prepared in advance."),
-    ("05", "Control", "On-site control throughout the event, so nothing is left to chance."),
-]
+EVENT_PROCESS_STEPS_BY_LANG = {
+    "ENG": [
+        ("01", "Conceptualisation", "We contact the most suitable professional and share and prepare the syllabus with you."),
+        ("02", "Budget", "A transparent budget covering the room, stewardesses, accommodation, transportation and every line item."),
+        ("03", "Registers", "We handle attendee registration and the paperwork that comes with it."),
+        ("04", "Preparation", "Gala dinners, gifts, receipts and the full logistics of your event, prepared in advance."),
+        ("05", "Control", "On-site control throughout the event, so nothing is left to chance."),
+    ],
+    "ESP": [
+        ("01", "Conceptualización", "Contactamos con el profesional más adecuado y compartimos y preparamos el programa con usted."),
+        ("02", "Presupuesto", "Un presupuesto transparente que cubre la sala, azafatas, alojamiento, transporte y cada partida."),
+        ("03", "Registros", "Gestionamos la inscripción de los asistentes y los trámites correspondientes."),
+        ("04", "Preparación", "Cenas de gala, regalos, recibos y toda la logística de su evento, preparados con antelación."),
+        ("05", "Control", "Control in situ durante todo el evento, para que nada quede al azar."),
+    ],
+    "FRA": [
+        ("01", "Conceptualisation", "Nous contactons le professionnel le plus adapté, partageons et préparons le programme avec vous."),
+        ("02", "Budget", "Un budget transparent couvrant la salle, les hôtesses, l'hébergement, le transport et chaque poste de dépense."),
+        ("03", "Inscriptions", "Nous gérons l'inscription des participants et les formalités administratives associées."),
+        ("04", "Préparation", "Dîners de gala, cadeaux, reçus et toute la logistique de votre événement, préparés à l'avance."),
+        ("05", "Contrôle", "Contrôle sur site tout au long de l'événement, pour que rien ne soit laissé au hasard."),
+    ],
+    "PORT": [
+        ("01", "Conceituação", "Contactamos o profissional mais adequado e partilhamos e preparamos o programa consigo."),
+        ("02", "Orçamento", "Um orçamento transparente cobrindo a sala, recepcionistas, alojamento, transporte e cada item."),
+        ("03", "Registros", "Cuidamos das inscrições dos participantes e de toda a burocracia associada."),
+        ("04", "Preparação", "Jantares de gala, brindes, recibos e toda a logística do seu evento, preparados com antecedência."),
+        ("05", "Controle", "Controle presencial durante todo o evento, para que nada seja deixado ao acaso."),
+    ],
+    "CAT": [
+        ("01", "Conceptualització", "Contactem amb el professional més adequat i compartim i preparem el programa amb vosaltres."),
+        ("02", "Pressupost", "Un pressupost transparent que cobreix la sala, hostesses, allotjament, transport i cada partida."),
+        ("03", "Registres", "Gestionem la inscripció dels assistents i els tràmits corresponents."),
+        ("04", "Preparació", "Sopars de gala, regals, rebuts i tota la logística del vostre esdeveniment, preparats amb antelació."),
+        ("05", "Control", "Control in situ durant tot l'esdeveniment, perquè res no quedi a l'atzar."),
+    ],
+}
 
 TOUR_PACKAGES = [
     ("4H", "Half-day essentials", "One neighborhood, one architect, one architectural theme. Perfect for a first taste of the city's design DNA."),
@@ -823,9 +938,10 @@ def run_seeding():
         for ctx, loc, author, body in REVIEWS:
             db.add(tours_models.Review(context_type=ctx, context_location=loc, author_name=author, body=body))
 
-        # Testimonials
-        for i, (tag, quote, author) in enumerate(TESTIMONIALS):
-            db.add(tours_models.Testimonial(tag=tag, quote=quote, author_name=author, sort_order=i))
+        # Testimonials (Localised)
+        for lang_code, testimonial_list in TESTIMONIALS_BY_LANG.items():
+            for i, (tag, quote, author) in enumerate(testimonial_list):
+                db.add(tours_models.Testimonial(tag=tag, quote=quote, author_name=author, language=lang_code, sort_order=i))
 
         # Blog Posts
         base_date = datetime.datetime.now(datetime.timezone.utc)
@@ -852,15 +968,18 @@ def run_seeding():
                 )
             )
 
-        # Events Info
-        for i, (title, body, image_urls) in enumerate(EVENT_CATEGORIES):
-            db.add(tours_models.EventCategory(title=title, body=body, sort_order=i, image_urls=image_urls))
+        # Events Info (Localised)
+        for lang_code, cat_list in EVENT_CATEGORIES_BY_LANG.items():
+            for i, (title, body, image_urls) in enumerate(cat_list):
+                db.add(tours_models.EventCategory(title=title, body=body, image_urls=image_urls, language=lang_code, sort_order=i))
 
-        for i, (title, body) in enumerate(EVENT_OFFERS):
-            db.add(tours_models.EventOffer(title=title, body=body, sort_order=i))
+        for lang_code, offer_list in EVENT_OFFERS_BY_LANG.items():
+            for i, (title, body) in enumerate(offer_list):
+                db.add(tours_models.EventOffer(title=title, body=body, language=lang_code, sort_order=i))
 
-        for i, (step, title, body) in enumerate(EVENT_PROCESS_STEPS):
-            db.add(tours_models.EventProcessStep(step_number=step, title=title, body=body, sort_order=i))
+        for lang_code, step_list in EVENT_PROCESS_STEPS_BY_LANG.items():
+            for i, (step, title, body) in enumerate(step_list):
+                db.add(tours_models.EventProcessStep(step_number=step, title=title, body=body, language=lang_code, sort_order=i))
 
         # Company Stats
         for i, (label, value) in enumerate(COMPANY_STATS):

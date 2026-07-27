@@ -202,6 +202,7 @@ class DestinationCreate(BaseModel):
     description: Optional[str] = None
     cover_image: Optional[str] = None
     is_featured: Optional[bool] = False
+    destination_type: Optional[str] = "tours"
 
 class DestinationUpdate(BaseModel):
     name: Optional[str] = None
@@ -210,6 +211,7 @@ class DestinationUpdate(BaseModel):
     description: Optional[str] = None
     cover_image: Optional[str] = None
     is_featured: Optional[bool] = None
+    destination_type: Optional[str] = None
 
 class DestinationResponse(DestinationCreate):
     id: str

@@ -207,8 +207,8 @@ def delete_review(db: Session, review: models.Review):
 # ---------------------------------------------------------------------------
 
 
-def list_testimonials(db: Session, tag: str | None = None, limit: int | None = None):
-    query = db.query(models.Testimonial)
+def list_testimonials(db: Session, tag: str | None = None, limit: int | None = None, lang: str = "ENG"):
+    query = db.query(models.Testimonial).filter(models.Testimonial.language == lang)
     if tag:
         query = query.filter(models.Testimonial.tag == tag)
     query = query.order_by(models.Testimonial.sort_order)
@@ -223,6 +223,7 @@ def testimonial_to_out(testimonial: models.Testimonial) -> dict:
         "tag": testimonial.tag,
         "quote": testimonial.quote,
         "authorName": testimonial.author_name,
+        "language": testimonial.language,
     }
 
 
@@ -232,6 +233,7 @@ def create_testimonial(db: Session, testimonial_in: schemas.TestimonialCreate) -
         tag=testimonial_in.tag,
         quote=testimonial_in.quote,
         author_name=testimonial_in.authorName,
+        language=testimonial_in.language,
         sort_order=max_order + 1,
     )
     db.add(testimonial)
@@ -248,6 +250,8 @@ def update_testimonial(db: Session, testimonial: models.Testimonial, testimonial
         testimonial.quote = data["quote"]
     if "authorName" in data:
         testimonial.author_name = data["authorName"]
+    if "language" in data:
+        testimonial.language = data["language"]
     db.commit()
     db.refresh(testimonial)
     return testimonial
@@ -379,10 +383,17 @@ def delete_news_article(db: Session, article: models.NewsArticle):
 # ---------------------------------------------------------------------------
 
 
-def get_events_info(db: Session) -> dict:
-    categories = db.query(models.EventCategory).order_by(models.EventCategory.sort_order).all()
-    offers = db.query(models.EventOffer).order_by(models.EventOffer.sort_order).all()
-    steps = db.query(models.EventProcessStep).order_by(models.EventProcessStep.sort_order).all()
+def get_events_info(db: Session, lang: str = "ENG") -> dict:
+    categories = db.query(models.EventCategory).filter(models.EventCategory.language == lang).order_by(models.EventCategory.sort_order).all()
+    offers = db.query(models.EventOffer).filter(models.EventOffer.language == lang).order_by(models.EventOffer.sort_order).all()
+    steps = db.query(models.EventProcessStep).filter(models.EventProcessStep.language == lang).order_by(models.EventProcessStep.sort_order).all()
+    
+    # Fallback to English ("ENG") if translation content lists are empty
+    if lang != "ENG" and not categories and not offers and not steps:
+        categories = db.query(models.EventCategory).filter(models.EventCategory.language == "ENG").order_by(models.EventCategory.sort_order).all()
+        offers = db.query(models.EventOffer).filter(models.EventOffer.language == "ENG").order_by(models.EventOffer.sort_order).all()
+        steps = db.query(models.EventProcessStep).filter(models.EventProcessStep.language == "ENG").order_by(models.EventProcessStep.sort_order).all()
+
     return {
         "categories": [
             {
@@ -477,6 +488,7 @@ def create_event_category(db: Session, cat_in: schemas.EventCategoryCreate) -> m
         body=cat_in.body,
         sort_order=cat_in.sort_order,
         image_urls=cat_in.image_urls,
+        language=cat_in.language,
     )
     db.add(cat)
     db.commit()
@@ -493,6 +505,8 @@ def update_event_category(db: Session, cat: models.EventCategory, cat_in: schema
         cat.sort_order = cat_in.sort_order
     if cat_in.image_urls is not None:
         cat.image_urls = cat_in.image_urls
+    if cat_in.language is not None:
+        cat.language = cat_in.language
     db.commit()
     db.refresh(cat)
     return cat
@@ -509,6 +523,7 @@ def create_event_offer(db: Session, offer_in: schemas.EventOfferCreate) -> model
         title=offer_in.title,
         body=offer_in.body,
         sort_order=offer_in.sort_order,
+        language=offer_in.language,
     )
     db.add(offer)
     db.commit()
@@ -523,6 +538,8 @@ def update_event_offer(db: Session, offer: models.EventOffer, offer_in: schemas.
         offer.body = offer_in.body
     if offer_in.sort_order is not None:
         offer.sort_order = offer_in.sort_order
+    if offer_in.language is not None:
+        offer.language = offer_in.language
     db.commit()
     db.refresh(offer)
     return offer
@@ -540,6 +557,7 @@ def create_event_process_step(db: Session, step_in: schemas.EventProcessStepCrea
         title=step_in.title,
         body=step_in.body,
         sort_order=step_in.sort_order,
+        language=step_in.language,
     )
     db.add(step)
     db.commit()
@@ -556,6 +574,8 @@ def update_event_process_step(db: Session, step: models.EventProcessStep, step_i
         step.body = step_in.body
     if step_in.sort_order is not None:
         step.sort_order = step_in.sort_order
+    if step_in.language is not None:
+        step.language = step_in.language
     db.commit()
     db.refresh(step)
     return step

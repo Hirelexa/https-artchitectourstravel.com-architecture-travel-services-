@@ -414,6 +414,8 @@ class DashboardResponse(BaseModel):
     automation_runs_last_30_days: int
     transactional_emails_last_30_days: int
     transactional_sms_last_30_days: int
+    email_capacity_total: int
+    email_capacity_remaining: int
 
 
 # ════════════════════════════════════════

@@ -1901,6 +1901,7 @@ class PublicDestinationCRUD:
         limit: Optional[int] = None,
         page: Optional[int] = None,
         is_featured: Optional[bool] = None,
+        destination_type: Optional[str] = None,
     ):
         query = PublicDestinationCRUD._base_query(db)
         if q:
@@ -1915,6 +1916,13 @@ class PublicDestinationCRUD:
             query = query.filter(models.Destination.slug != exclude)
         if is_featured is not None:
             query = query.filter(models.Destination.is_featured == is_featured)
+        if destination_type:
+            from sqlalchemy import or_
+            query = query.filter(or_(
+                models.Destination.destination_type == destination_type,
+                models.Destination.destination_type == "both",
+                models.Destination.destination_type.is_(None)
+            ))
         query = query.order_by(models.Destination.name)
 
         total = query.count()

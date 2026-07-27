@@ -26,6 +26,7 @@ def list_public_destinations(
     limit: Optional[int] = None,
     page: Optional[int] = None,
     is_featured: Optional[bool] = None,
+    destination_type: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
     items, total, page, limit = PublicDestinationCRUD.list_public_destinations(
@@ -38,6 +39,7 @@ def list_public_destinations(
         limit=limit,
         page=page,
         is_featured=is_featured,
+        destination_type=destination_type,
     )
     return {
         "data": [destination_to_public_out(item) for item in items],
