@@ -260,6 +260,26 @@ def update_inquiry_status(db: Session, inquiry: models.TripInquiry, status: str)
     return inquiry
 
 
+def update_inquiry(db: Session, inquiry: models.TripInquiry, inquiry_in: schemas.InquiryUpdateSchema) -> models.TripInquiry:
+    update_data = inquiry_in.model_dump(exclude_unset=True)
+    for field, value in update_data.items():
+        if field == "firstName":
+            inquiry.first_name = value
+        elif field == "lastName":
+            inquiry.last_name = value
+        elif field == "groupSize":
+            inquiry.group_size = value
+        elif field == "inquiryType":
+            inquiry.inquiry_type = value
+        elif field == "subscribeNewsletter":
+            inquiry.subscribe_newsletter = value
+        else:
+            setattr(inquiry, field, value)
+    db.commit()
+    db.refresh(inquiry)
+    return inquiry
+
+
 def delete_inquiry(db: Session, inquiry: models.TripInquiry) -> None:
     db.delete(inquiry)
     db.commit()

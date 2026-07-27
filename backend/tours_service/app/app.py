@@ -201,8 +201,8 @@ def delete_review(review_id: int, db: Session = Depends(get_db)):
 
 
 @app.get("/api/testimonials", response_model=schemas.TestimonialsResponse)
-def list_testimonials(tag: str | None = None, limit: int | None = None, db: Session = Depends(get_db)):
-    items = crud.list_testimonials(db, tag=tag, limit=limit)
+def list_testimonials(tag: str | None = None, limit: int | None = None, lang: str = "ENG", db: Session = Depends(get_db)):
+    items = crud.list_testimonials(db, tag=tag, limit=limit, lang=lang)
     return {"data": [crud.testimonial_to_out(item) for item in items]}
 
 
@@ -306,14 +306,14 @@ def delete_news(news_id: int, db: Session = Depends(get_db)):
 
 
 @app.get("/api/events-info", response_model=schemas.EventsInfoResponse)
-def get_events_info(db: Session = Depends(get_db)):
-    return crud.get_events_info(db)
+def get_events_info(lang: str = "ENG", db: Session = Depends(get_db)):
+    return crud.get_events_info(db, lang=lang)
 
 
 # Event Categories CRUD
 @app.get("/api/event-categories", response_model=schemas.EventCategoryListResponse)
-def list_event_categories(db: Session = Depends(get_db)):
-    items = db.query(models.EventCategory).order_by(models.EventCategory.sort_order).all()
+def list_event_categories(lang: str = "ENG", db: Session = Depends(get_db)):
+    items = db.query(models.EventCategory).filter(models.EventCategory.language == lang).order_by(models.EventCategory.sort_order).all()
     return {"data": items}
 
 
@@ -341,8 +341,8 @@ def delete_event_category(category_id: int, db: Session = Depends(get_db)):
 
 # Event Offers CRUD
 @app.get("/api/event-offers", response_model=schemas.EventOfferListResponse)
-def list_event_offers(db: Session = Depends(get_db)):
-    items = db.query(models.EventOffer).order_by(models.EventOffer.sort_order).all()
+def list_event_offers(lang: str = "ENG", db: Session = Depends(get_db)):
+    items = db.query(models.EventOffer).filter(models.EventOffer.language == lang).order_by(models.EventOffer.sort_order).all()
     return {"data": items}
 
 
@@ -370,8 +370,8 @@ def delete_event_offer(offer_id: int, db: Session = Depends(get_db)):
 
 # Event Process Steps CRUD
 @app.get("/api/event-process-steps", response_model=schemas.EventProcessStepListResponse)
-def list_event_process_steps(db: Session = Depends(get_db)):
-    items = db.query(models.EventProcessStep).order_by(models.EventProcessStep.sort_order).all()
+def list_event_process_steps(lang: str = "ENG", db: Session = Depends(get_db)):
+    items = db.query(models.EventProcessStep).filter(models.EventProcessStep.language == lang).order_by(models.EventProcessStep.sort_order).all()
     return {"data": items}
 
 

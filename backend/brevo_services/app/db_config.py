@@ -35,11 +35,20 @@ Base.metadata.schema = "brevo"
 def ensure_schema():
     with engine.connect() as conn:
         conn.execute(text("CREATE SCHEMA IF NOT EXISTS brevo"))
-        conn.execute(text("ALTER TABLE brevo.contact_lists ADD COLUMN IF NOT EXISTS inquiry_types JSON DEFAULT '[]'::json;"))
-        conn.execute(text("ALTER TABLE brevo.templates ADD COLUMN IF NOT EXISTS description VARCHAR;"))
-        conn.execute(text("ALTER TABLE brevo.campaigns ALTER COLUMN list_id DROP NOT NULL;"))
-        conn.execute(text("ALTER TABLE brevo.campaigns ADD COLUMN IF NOT EXISTS segment_id VARCHAR;"))
         conn.commit()
+        
+        # Execute each alteration individually and ignore errors if the tables do not exist yet
+        for stmt in [
+            "ALTER TABLE brevo.contact_lists ADD COLUMN IF NOT EXISTS inquiry_types JSON DEFAULT '[]'::json;",
+            "ALTER TABLE brevo.templates ADD COLUMN IF NOT EXISTS description VARCHAR;",
+            "ALTER TABLE brevo.campaigns ALTER COLUMN list_id DROP NOT NULL;",
+            "ALTER TABLE brevo.campaigns ADD COLUMN IF NOT EXISTS segment_id VARCHAR;"
+        ]:
+            try:
+                conn.execute(text(stmt))
+                conn.commit()
+            except Exception:
+                pass
 
 
 def get_db():

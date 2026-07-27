@@ -149,6 +149,12 @@ async def lifespan(app: FastAPI):
     # 3. We Travel Service Initialization & Seeding
     try:
         from backend.we_travel_service.app.db_config import Base as WeTravelBase, engine as wetravel_engine
+        from sqlalchemy import text
+        try:
+            with wetravel_engine.begin() as conn:
+                conn.execute(text("ALTER TABLE we_travel.destinations ADD COLUMN IF NOT EXISTS destination_type VARCHAR DEFAULT 'tours'"))
+        except Exception as migration_error:
+            print(f"[Warning] Migration for destinations failed (it may already exist): {migration_error}")
         WeTravelBase.metadata.create_all(bind=wetravel_engine)
         print("We Travel database tables initialized.")
     except Exception as e:

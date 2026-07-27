@@ -112,18 +112,21 @@ class TestimonialOut(BaseModel):
     tag: TestimonialTag
     quote: str
     authorName: str
+    language: str = "ENG"
 
 
 class TestimonialCreate(BaseModel):
     tag: TestimonialTag
     quote: str
     authorName: str
+    language: str = "ENG"
 
 
 class TestimonialUpdate(BaseModel):
     tag: TestimonialTag | None = None
     quote: str | None = None
     authorName: str | None = None
+    language: str | None = None
 
 
 class TestimonialsResponse(BaseModel):
@@ -212,6 +215,7 @@ class EventCategoryBase(BaseModel):
     body: str
     sort_order: int = 0
     image_urls: str | None = None
+    language: str = "ENG"
 
 
 class EventCategoryCreate(EventCategoryBase):
@@ -223,6 +227,7 @@ class EventCategoryUpdate(BaseModel):
     body: str | None = None
     sort_order: int | None = None
     image_urls: str | None = None
+    language: str | None = None
 
 
 class EventCategoryDetailOut(EventCategoryBase):
@@ -246,6 +251,7 @@ class EventOfferBase(BaseModel):
     title: str
     body: str
     sort_order: int = 0
+    language: str = "ENG"
 
 
 class EventOfferCreate(EventOfferBase):
@@ -256,6 +262,7 @@ class EventOfferUpdate(BaseModel):
     title: str | None = None
     body: str | None = None
     sort_order: int | None = None
+    language: str | None = None
 
 
 class EventOfferDetailOut(EventOfferBase):
@@ -281,6 +288,7 @@ class EventProcessStepBase(BaseModel):
     title: str
     body: str
     sort_order: int = 0
+    language: str = "ENG"
 
 
 class EventProcessStepCreate(EventProcessStepBase):
@@ -292,6 +300,7 @@ class EventProcessStepUpdate(BaseModel):
     title: str | None = None
     body: str | None = None
     sort_order: int | None = None
+    language: str | None = None
 
 
 class EventProcessStepDetailOut(EventProcessStepBase):
