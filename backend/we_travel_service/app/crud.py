@@ -1801,6 +1801,8 @@ def trip_to_public_detail(trip: models.Trip, related_slugs: list, db: Optional[S
     item["included"] = _split_lines(trip.includes) or _metadata_string_list(metadata.get("includedItems"))
     item["notIncluded"] = _split_lines(trip.excludes) or _metadata_string_list(metadata.get("notIncludedItems"))
     item["addons"] = _metadata_string_list(metadata.get("addons"))
+    item["checkoutQuestions"] = metadata.get("checkoutQuestions") or []
+    item["tasks"] = metadata.get("tasks") or []
     return item
 
 

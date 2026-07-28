@@ -30,6 +30,7 @@ class PublicBookingCreate(BaseModel):
     # "first available with capacity" (or auto-create one) so booking never hard-fails.
     tourId: str | None = None
     departureDate: str | None = None  # ISO date, e.g. "2026-11-05"
+    customAnswers: dict | None = None
 
 
 class PublicBookingResponse(BaseModel):
@@ -99,13 +100,19 @@ def create_public_booking(data: PublicBookingCreate, db: Session = Depends(get_d
     guest = _get_or_create_guest(db, data.name, data.email)
     total_price = round(_price_per_traveler(trip) * data.travelers, 2)
 
+    booking_notes = f"Public site booking · {data.phone} · {data.travelers} traveler(s)"
+    if data.customAnswers:
+        answers_str = "\n".join(f"- {k}: {v}" for k, v in data.customAnswers.items() if v)
+        if answers_str:
+            booking_notes += f"\n\nCustom Answers:\n{answers_str}"
+
     booking = BookingCRUD.create(db, {
         "tour_id": tour.id,
         "customer_id": guest.id,
         "total_price": total_price,
         "deposit_paid": 0.0,
         "balance_due": total_price,
-        "notes": f"Public site booking · {data.phone} · {data.travelers} traveler(s)",
+        "notes": booking_notes,
     })
 
     PaymentCRUD.create(db, {
