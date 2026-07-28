@@ -234,6 +234,13 @@ def build_dashboard(db) -> dict:
     emails_used_30d = emails_sent_30d + transactional_emails_30d
     email_capacity_remaining = max(0, email_capacity_total - emails_used_30d)
 
+    recent_campaigns = (
+        db.query(models.Campaign)
+        .order_by(models.Campaign.created_at.desc())
+        .limit(5)
+        .all()
+    )
+
     return {
         "contacts_total": contacts_total,
         "contacts_subscribed": contacts_subscribed,
@@ -251,4 +258,5 @@ def build_dashboard(db) -> dict:
         "transactional_sms_last_30_days": transactional_sms_30d,
         "email_capacity_total": email_capacity_total,
         "email_capacity_remaining": email_capacity_remaining,
+        "recent_campaigns": recent_campaigns,
     }

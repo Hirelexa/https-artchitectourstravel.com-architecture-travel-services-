@@ -416,6 +416,7 @@ class DashboardResponse(BaseModel):
     transactional_sms_last_30_days: int
     email_capacity_total: int
     email_capacity_remaining: int
+    recent_campaigns: List[CampaignResponse] = Field(default_factory=list)
 
 
 # ════════════════════════════════════════

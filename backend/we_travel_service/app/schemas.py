@@ -1203,6 +1203,8 @@ class PublicTourDetail(PublicTourListItem):
     included: List[str] = []
     notIncluded: List[str] = []
     addons: List[str] = []
+    checkoutQuestions: List[dict] = []
+    tasks: List[dict] = []
 
 class PublicTourListResponse(BaseModel):
     data: List[PublicTourListItem]
