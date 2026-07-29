@@ -201,6 +201,8 @@ class CampaignCreate(BaseModel):
     content: Optional[str] = None
     template_id: Optional[str] = None
     scheduled_at: Optional[datetime] = None
+    sender: Optional[str] = None
+    preview_text: Optional[str] = None
 
 
 class CampaignUpdate(BaseModel):
@@ -211,6 +213,8 @@ class CampaignUpdate(BaseModel):
     segment_id: Optional[str] = None
     template_id: Optional[str] = None
     scheduled_at: Optional[datetime] = None
+    sender: Optional[str] = None
+    preview_text: Optional[str] = None
 
 
 class CampaignResponse(BaseModel):
@@ -227,6 +231,8 @@ class CampaignResponse(BaseModel):
     sent_count: int = 0
     open_count: int = 0
     click_count: int = 0
+    sender: Optional[str] = None
+    preview_text: Optional[str] = None
     created_at: datetime
     attachments: List[CampaignAttachmentResponse] = Field(default_factory=list)
 

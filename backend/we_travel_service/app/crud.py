@@ -1536,7 +1536,7 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
     gallery = [url for url in (metadata.get("gallery") or []) if url] or (
         [trip.cover_image] if trip.cover_image else []
     )
-    dates, month = _trip_calendar_info(trip)
+    dates, month, departure_date, return_date = _trip_calendar_info(trip)
     return {
         "slug": trip.slug,
         "title": trip.title,
@@ -1552,6 +1552,8 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
         "price": _trip_price(trip, metadata),
         "dates": dates,
         "month": month,
+        "departureDate": departure_date,
+        "returnDate": return_date,
     }
 
 
@@ -1626,13 +1628,17 @@ def _trip_dates(trip: models.Trip) -> Optional[str]:
 
 
 def _trip_calendar_info(trip: models.Trip) -> tuple:
-    """(dates_display, month) for the trip's soonest real bookable departure —
-    a Tour row (Inventory > Tours / CRM "Manage Calendar"), the same record that
-    powers the public site's booking date picker. This is the actual scheduled
-    calendar, so it takes priority over the wizard's manually-entered
-    start_date/end_date range, which is only ever a marketing placeholder used
-    before any real departure has been scheduled. `month` has no equivalent in
-    the manual range and is only ever populated when a real departure exists."""
+    """(dates_display, month, departure_iso, return_iso) for the trip's soonest
+    real bookable departure — a Tour row (Inventory > Tours / CRM "Manage
+    Calendar"), the same record that powers the public site's booking date
+    picker. This is the actual scheduled calendar, so it takes priority over
+    the wizard's manually-entered start_date/end_date range, which is only
+    ever a marketing placeholder used before any real departure has been
+    scheduled. `month` has no equivalent in the manual range and is only ever
+    populated when a real departure exists. departure_iso/return_iso are the
+    raw dates behind `dates_display` (whichever source won), so the frontend's
+    Departure/Arrival fields can be populated independently instead of having
+    to string-parse the display range."""
     upcoming = sorted(
         (
             t for t in trip.tours
@@ -1649,8 +1655,18 @@ def _trip_calendar_info(trip: models.Trip) -> tuple:
             f"{start.strftime('%d %b')} - {t.return_date.strftime('%d %b %Y')}"
             if t.return_date else start.strftime("%d %b %Y")
         )
-        return dates, start.strftime("%B")
-    return _trip_dates(trip), None
+        return (
+            dates,
+            start.strftime("%B"),
+            start.isoformat(),
+            t.return_date.isoformat() if t.return_date else None,
+        )
+    return (
+        _trip_dates(trip),
+        None,
+        trip.start_date.isoformat() if trip.start_date else None,
+        trip.end_date.isoformat() if trip.end_date else None,
+    )
 
 
 def _trip_program(trip: models.Trip) -> list:
