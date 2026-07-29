@@ -362,6 +362,26 @@ class TourResponse(BaseModel):
         from_attributes = True
 
 
+class CalendarEventCreate(BaseModel):
+    trip_id: Optional[str] = None
+    departure_date: datetime
+    return_date: datetime
+    available_slots: Optional[int] = None
+    status: Optional[str] = "scheduled"
+
+class CalendarEventResponse(BaseModel):
+    id: str
+    trip_id: Optional[str] = None
+    departure_date: Optional[datetime] = None
+    return_date: Optional[datetime] = None
+    status: Optional[str] = "scheduled"
+    available_slots: Optional[int] = None
+    booked_slots: Optional[int] = 0
+
+    class Config:
+        from_attributes = True
+
+
 class LibraryBlockCreate(BaseModel):
     name: str
     block_type: str = "custom"
