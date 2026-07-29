@@ -355,6 +355,8 @@ class CampaignCRUD:
             segment_id=data.segment_id,
             template_id=data.template_id,
             scheduled_at=data.scheduled_at,
+            sender=data.sender,
+            preview_text=data.preview_text,
         )
         db.add(obj)
         db.commit()

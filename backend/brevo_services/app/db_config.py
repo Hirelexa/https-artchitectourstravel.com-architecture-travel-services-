@@ -42,7 +42,9 @@ def ensure_schema():
             "ALTER TABLE brevo.contact_lists ADD COLUMN IF NOT EXISTS inquiry_types JSON DEFAULT '[]'::json;",
             "ALTER TABLE brevo.templates ADD COLUMN IF NOT EXISTS description VARCHAR;",
             "ALTER TABLE brevo.campaigns ALTER COLUMN list_id DROP NOT NULL;",
-            "ALTER TABLE brevo.campaigns ADD COLUMN IF NOT EXISTS segment_id VARCHAR;"
+            "ALTER TABLE brevo.campaigns ADD COLUMN IF NOT EXISTS segment_id VARCHAR;",
+            "ALTER TABLE brevo.campaigns ADD COLUMN IF NOT EXISTS sender VARCHAR;",
+            "ALTER TABLE brevo.campaigns ADD COLUMN IF NOT EXISTS preview_text VARCHAR;"
         ]:
             try:
                 conn.execute(text(stmt))
