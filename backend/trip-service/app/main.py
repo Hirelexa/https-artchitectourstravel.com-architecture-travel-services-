@@ -248,7 +248,7 @@ def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, db: Session = Depend
             inquiry_type_str = "Architecture Workshops"
         elif "talk" in inq_type_input:
             inquiry_type_str = "Architecture Talks"
-        elif "tailor" in inq_type_input:
+        elif "tailor" in inq_type_input or "collaboration" in inq_type_input:
             inquiry_type_str = "Tailor-made Tours"
         elif "newsletter" in inq_type_input:
             inquiry_type_str = "Newsletter Subscription"
