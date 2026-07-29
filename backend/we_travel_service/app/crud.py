@@ -561,6 +561,32 @@ class TourCRUD:
 
 
 # ════════════════════════════════════════
+#  CRM CALENDAR EVENT (independent of Tour / Manage Dates)
+# ════════════════════════════════════════
+class CRMCalendarEventCRUD:
+    @staticmethod
+    def get_all(db: Session, skip: int = 0, limit: int = 500) -> List[models.CRMCalendarEvent]:
+        return db.query(models.CRMCalendarEvent).offset(skip).limit(limit).all()
+
+    @staticmethod
+    def get_by_id(db: Session, event_id: str) -> Optional[models.CRMCalendarEvent]:
+        return db.query(models.CRMCalendarEvent).filter(models.CRMCalendarEvent.id == event_id).first()
+
+    @staticmethod
+    def create(db: Session, data: dict) -> models.CRMCalendarEvent:
+        event = models.CRMCalendarEvent(**data)
+        db.add(event)
+        db.commit()
+        db.refresh(event)
+        return event
+
+    @staticmethod
+    def delete(db: Session, event: models.CRMCalendarEvent):
+        db.delete(event)
+        db.commit()
+
+
+# ════════════════════════════════════════
 #  ITINERARY
 # ════════════════════════════════════════
 class ItineraryCRUD:

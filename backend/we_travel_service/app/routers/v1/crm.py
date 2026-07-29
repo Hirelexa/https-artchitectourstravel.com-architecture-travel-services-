@@ -12,6 +12,7 @@ from ... import schemas, models
 from ...crud import (
     ContactCRUD, PipelineStageCRUD, OpportunityCRUD,
     OpportunityTripCRUD, NoteCRUD, CRMTaskCRUD, ActivityLogCRUD,
+    CRMCalendarEventCRUD,
 )
 from ...services import CRMService
 from ...middleware.auth import get_current_user
@@ -287,6 +288,38 @@ def list_contact_trips(
             seen.add(b.tour.trip.id)
             trips.append(schemas.TripBriefResponse.model_validate(b.tour.trip))
     return trips
+
+
+# ─── Calendar (CRM's own tab — independent of Manage Dates / Tour rows) ──
+@router.get("/calendar-events", response_model=List[schemas.CalendarEventResponse])
+def list_calendar_events(
+    skip: int = 0,
+    limit: int = 500,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return CRMCalendarEventCRUD.get_all(db, skip=skip, limit=limit)
+
+
+@router.post("/calendar-events", response_model=schemas.CalendarEventResponse, status_code=201)
+def create_calendar_event(
+    data: schemas.CalendarEventCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return CRMCalendarEventCRUD.create(db, data.model_dump())
+
+
+@router.delete("/calendar-events/{event_id}", status_code=204)
+def delete_calendar_event(
+    event_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    event = CRMCalendarEventCRUD.get_by_id(db, event_id)
+    if not event:
+        raise HTTPException(status_code=404, detail="Calendar event not found")
+    CRMCalendarEventCRUD.delete(db, event)
 
 
 def dispatch_inquiry_reply_email(to_email: str, subject: str, body: str):

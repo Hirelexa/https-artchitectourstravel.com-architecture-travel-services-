@@ -280,6 +280,24 @@ class Tour(Base):
     bookings = relationship("Booking", back_populates="tour")
 
 
+class CRMCalendarEvent(Base):
+    """Standalone calendar entries for the CRM's own Calendar tab. Kept fully
+    separate from `Tour` (the Manage Dates / website booking departures) so
+    adding or removing an entry here never touches Manage Dates data, and
+    vice versa."""
+    __tablename__ = "crm_calendar_events"
+    id              = Column(String, primary_key=True, default=generate_uuid)
+    trip_id         = Column(String, ForeignKey("trips.id"), nullable=True)
+    departure_date  = Column(DateTime(timezone=True))
+    return_date     = Column(DateTime(timezone=True))
+    status          = Column(String, default="scheduled")
+    available_slots = Column(Integer, nullable=True)
+    booked_slots    = Column(Integer, default=0)
+    created_at      = Column(DateTime(timezone=True), server_default=func.now())
+
+    trip = relationship("Trip")
+
+
 class Itinerary(Base):
     __tablename__ = "itineraries"
     id             = Column(String, primary_key=True, default=generate_uuid)
