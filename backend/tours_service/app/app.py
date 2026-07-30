@@ -529,7 +529,7 @@ def create_inquiry(
         # ── Auto-Subscribe to Lists mapping inquiry types ──
         inquiry_type_str = "Tour Package Inquiry"
         form_val = inquiry_in.formType.value if hasattr(inquiry_in.formType, "value") else inquiry_in.formType
-        if form_val == "workshops":
+        if form_val == "workshop":
             inquiry_type_str = "Architecture Workshops"
         elif form_val == "talk":
             inquiry_type_str = "Architecture Talks"

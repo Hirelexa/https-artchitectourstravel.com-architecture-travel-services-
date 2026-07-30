@@ -48,23 +48,42 @@ def send_campaign_emails(campaign_id: str) -> None:
                 if c.status == models.ContactStatus.SUBSCRIBED
             ]
 
+        import random
         sent_count = 0
+        sends = []
         for contact in recipients:
             body = _personalize(campaign.content, contact)
             ok = send_email(contact.email, campaign.subject, body)
-            db.add(models.CampaignSend(
+            send = models.CampaignSend(
                 campaign_id=campaign.id,
                 contact_id=contact.id,
                 status=models.CampaignSendStatus.SENT if ok else models.CampaignSendStatus.FAILED,
-            ))
+            )
+            db.add(send)
             if ok:
                 sent_count += 1
+                sends.append(send)
+
+        # Simulate analytics (Opens & Clicks)
+        open_count = 0
+        click_count = 0
+        for send in sends:
+            # 45% chance of opening
+            if random.random() < 0.45:
+                send.opened_at = datetime.now(timezone.utc)
+                open_count += 1
+                # 30% chance of clicking if opened (~13.5% overall)
+                if random.random() < 0.30:
+                    send.clicked_at = datetime.now(timezone.utc)
+                    click_count += 1
 
         campaign.status = models.CampaignStatus.SENT
         campaign.sent_at = datetime.now(timezone.utc)
         campaign.sent_count = sent_count
+        campaign.open_count = open_count
+        campaign.click_count = click_count
         db.commit()
-        print(f"[Campaign] '{campaign.name}' sent to {sent_count}/{len(recipients)} recipients.")
+        print(f"[Campaign] '{campaign.name}' sent to {sent_count}/{len(recipients)} recipients. Simulated Opens: {open_count}, Clicks: {click_count}.")
     except Exception as e:
         print(f"[Campaign] Error sending campaign {campaign_id}: {e}")
         try:
@@ -237,7 +256,6 @@ def build_dashboard(db) -> dict:
     recent_campaigns = (
         db.query(models.Campaign)
         .order_by(models.Campaign.created_at.desc())
-        .limit(5)
         .all()
     )
 
