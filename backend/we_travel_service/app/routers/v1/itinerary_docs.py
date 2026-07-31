@@ -30,6 +30,8 @@ def _fmt(doc) -> dict:
         "owner_initial": initial,
         "start_date": doc.start_date.isoformat() if doc.start_date else None,
         "end_date": doc.end_date.isoformat() if doc.end_date else None,
+        "description": doc.description,
+        "customer_email": doc.customer_email,
         "category": doc.category,
         "created_at": doc.created_at.isoformat() if doc.created_at else None,
         "updated_at": doc.updated_at.isoformat() if doc.updated_at else None,
@@ -59,6 +61,30 @@ def create_doc(
     current_user: User = Depends(get_current_user),
 ):
     doc = ItineraryDocCRUD.create(db, data.model_dump(), current_user.id)
+    if doc.status == "Shared" and doc.customer_email:
+        try:
+            from ...services import EmailService
+            subject = f"Your Itinerary: {doc.name} is ready for approval"
+            body = f"""
+            <html>
+            <body style="font-family: Arial, sans-serif; color: #333; line-height: 1.6;">
+              <h2 style="color: #0EA5B7;">Hello {doc.customer_name or 'Traveler'},</h2>
+              <p>We have created a travel itinerary proposal for you! Here are the details:</p>
+              <div style="background-color: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 8px; padding: 20px; margin: 20px 0;">
+                <h3 style="margin-top: 0; color: #111827;">{doc.name}</h3>
+                <p style="font-weight: bold; color: #F97316;">Status: Ready for Approval</p>
+                <div style="white-space: pre-wrap; font-size: 14px; color: #4B5563;">
+                  {doc.description or 'No content details provided yet.'}
+                </div>
+              </div>
+              <p>Please review these details and let us know if you approve this draft or if you would like any modifications!</p>
+              <p>Warm regards,<br/><strong>Artchitectours Travel Team</strong></p>
+            </body>
+            </html>
+            """
+            EmailService._send(to=doc.customer_email, subject=subject, body=body)
+        except Exception as e:
+            print(f"Failed to send email notification during creation: {e}")
     return _fmt(doc)
 
 
@@ -84,7 +110,36 @@ def update_doc(
     doc = ItineraryDocCRUD.get_by_id(db, doc_id)
     if not doc:
         raise HTTPException(status_code=404, detail="Itinerary not found")
+    
+    old_status = doc.status
     doc = ItineraryDocCRUD.update(db, doc, data.model_dump(exclude_none=True))
+    
+    status_changed_to_shared = (doc.status == "Shared" and old_status != "Shared")
+    if (status_changed_to_shared or (doc.status == "Shared" and data.customer_email)) and doc.customer_email:
+        try:
+            from ...services import EmailService
+            subject = f"Your Itinerary: {doc.name} is ready for approval"
+            body = f"""
+            <html>
+            <body style="font-family: Arial, sans-serif; color: #333; line-height: 1.6;">
+              <h2 style="color: #0EA5B7;">Hello {doc.customer_name or 'Traveler'},</h2>
+              <p>We have updated/shared a travel itinerary proposal for you! Here are the details:</p>
+              <div style="background-color: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 8px; padding: 20px; margin: 20px 0;">
+                <h3 style="margin-top: 0; color: #111827;">{doc.name}</h3>
+                <p style="font-weight: bold; color: #F97316;">Status: Ready for Approval</p>
+                <div style="white-space: pre-wrap; font-size: 14px; color: #4B5563;">
+                  {doc.description or 'No content details provided yet.'}
+                </div>
+              </div>
+              <p>Please review these details and let us know if you approve this draft or if you would like any modifications!</p>
+              <p>Warm regards,<br/><strong>Artchitectours Travel Team</strong></p>
+            </body>
+            </html>
+            """
+            EmailService._send(to=doc.customer_email, subject=subject, body=body)
+        except Exception as e:
+            print(f"Failed to send email notification during update: {e}")
+            
     return _fmt(doc)
 
 

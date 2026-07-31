@@ -413,6 +413,8 @@ class ItineraryDocCreate(BaseModel):
     status: ItineraryDocStatus = ItineraryDocStatus.DRAFT
     start_date: Optional[datetime] = None
     end_date: Optional[datetime] = None
+    description: Optional[str] = None
+    customer_email: Optional[str] = None
     category: str = "itinerary"
 
 class ItineraryDocUpdate(BaseModel):
@@ -421,6 +423,8 @@ class ItineraryDocUpdate(BaseModel):
     status: Optional[ItineraryDocStatus] = None
     start_date: Optional[datetime] = None
     end_date: Optional[datetime] = None
+    description: Optional[str] = None
+    customer_email: Optional[str] = None
     category: Optional[str] = None
 
 class ItineraryDocResponse(BaseModel):
@@ -433,6 +437,8 @@ class ItineraryDocResponse(BaseModel):
     owner_initial: Optional[str] = None
     start_date: Optional[datetime] = None
     end_date: Optional[datetime] = None
+    description: Optional[str] = None
+    customer_email: Optional[str] = None
     category: str
     created_at: datetime
     updated_at: Optional[datetime] = None
@@ -498,14 +504,23 @@ class BookingParticipantResponse(BookingParticipantCreate):
         from_attributes = True
 
 
+class PaymentManualCreate(BaseModel):
+    amount: float
+    currency: str = "USD"
+    method: str
+    status: str = "completed"
+    provider_ref: Optional[str] = None
+    customer_email: Optional[str] = None
+
 class PaymentResponse(BaseModel):
     id: str
-    booking_id: str
+    booking_id: Optional[str] = None
     amount: float
     currency: str
     method: str
     status: str
     provider_ref: Optional[str] = None
+    customer_email: Optional[str] = None
     created_at: datetime
 
     class Config:

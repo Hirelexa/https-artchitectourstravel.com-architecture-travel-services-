@@ -27,6 +27,7 @@ def list_public_destinations(
     page: Optional[int] = None,
     is_featured: Optional[bool] = None,
     destination_type: Optional[str] = None,
+    lang: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
     items, total, page, limit = PublicDestinationCRUD.list_public_destinations(
@@ -41,8 +42,12 @@ def list_public_destinations(
         is_featured=is_featured,
         destination_type=destination_type,
     )
+    data = [destination_to_public_out(item) for item in items]
+    if lang:
+        from ...utils.translator import translate_destination
+        data = [translate_destination(db, d, lang) for d in data]
     return {
-        "data": [destination_to_public_out(item) for item in items],
+        "data": data,
         "meta": {"total": total, "page": page, "limit": limit},
     }
 
@@ -57,8 +62,13 @@ def list_public_regions(db: Session = Depends(get_db)):
     response_model=schemas.PublicDestinationOut,
     responses={404: {"description": "Destination not found"}},
 )
-def get_public_destination(slug: str, db: Session = Depends(get_db)):
+def get_public_destination(slug: str, lang: Optional[str] = None, db: Session = Depends(get_db)):
     dest = PublicDestinationCRUD.get_public_destination_by_slug(db, slug)
     if dest is None:
         return JSONResponse(status_code=404, content={"error": "Destination not found"})
-    return destination_to_public_out(dest)
+    detail = destination_to_public_out(dest)
+    if lang:
+        from ...utils.translator import translate_destination
+        detail = translate_destination(db, detail, lang)
+    return detail
+
