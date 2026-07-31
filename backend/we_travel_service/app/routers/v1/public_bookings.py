@@ -7,7 +7,9 @@ from sqlalchemy.orm import Session
 
 from ...db_config import get_db
 from ... import models
+from ...config import settings
 from ...crud import TourCRUD, BookingCRUD, PaymentCRUD, InvoiceCRUD
+from ...services import PaymentService
 from ...utils.security import hash_password
 
 router = APIRouter()
@@ -37,6 +39,12 @@ class PublicBookingResponse(BaseModel):
     id: str
     status: str
     message: str
+    clientSecret: str | None = None
+    paymentIntentId: str | None = None
+
+
+class PublicPaymentConfirm(BaseModel):
+    paymentIntentId: str
 
 
 def _get_or_create_tour(db: Session, trip: models.Trip, travelers: int, tour_id: str | None, departure_date: str | None) -> models.Tour:
@@ -115,16 +123,39 @@ def create_public_booking(data: PublicBookingCreate, db: Session = Depends(get_d
         "notes": booking_notes,
     })
 
-    PaymentCRUD.create(db, {
+    payment = PaymentCRUD.create(db, {
         "booking_id": booking.id,
         "amount": total_price,
         "currency": "EUR",
         "method": data.paymentMethod,
         "status": "pending",
         "provider_ref": data.paymentToken,
+        "customer_name": data.name,
+        "customer_email": data.email,
     })
 
     InvoiceCRUD.create(db, booking.id, number=f"INV-{booking.id[:8].upper()}")
+
+    client_secret = None
+    payment_intent_id = None
+    if data.paymentMethod == "card" and settings.STRIPE_SECRET_KEY and total_price > 0:
+        try:
+            from ...integrations.stripe import StripeClient
+            result = StripeClient.create_payment_intent(
+                amount_cents=int(round(total_price * 100)),
+                currency="eur",
+                metadata={"booking_id": booking.id, "trip_slug": trip.slug},
+                receipt_email=data.email,
+            )
+            client_secret = result["client_secret"]
+            payment_intent_id = result["payment_intent_id"]
+            payment.stripe_payment_intent_id = payment_intent_id
+            payment.provider_ref = payment_intent_id
+            db.commit()
+        except Exception as stripe_err:
+            # Booking is still recorded as pending so it isn't lost — the card
+            # payment can be retried or collected manually from the CRM.
+            print("Stripe PaymentIntent creation failed:", stripe_err)
 
     tour.booked_slots += data.travelers
 
@@ -165,4 +196,11 @@ def create_public_booking(data: PublicBookingCreate, db: Session = Depends(get_d
         "id": booking.id,
         "status": "received",
         "message": "Booking request received.",
+        "clientSecret": client_secret,
+        "paymentIntentId": payment_intent_id,
     }
+
+
+@router.post("/confirm-payment")
+def confirm_public_booking_payment(data: PublicPaymentConfirm, db: Session = Depends(get_db)):
+    return PaymentService.confirm_payment_intent(db, data.paymentIntentId)

@@ -348,14 +348,23 @@ class BookingParticipant(Base):
 
 class Payment(Base):
     __tablename__ = "payments"
-    id           = Column(String, primary_key=True, default=generate_uuid)
-    booking_id   = Column(String, ForeignKey("bookings.id"))
-    amount       = Column(Float)
-    currency     = Column(String, default="USD")
-    method       = Column(String)
-    status       = Column(String)
-    provider_ref = Column(String, nullable=True)
-    created_at   = Column(DateTime(timezone=True), server_default=func.now())
+    id                         = Column(String, primary_key=True, default=generate_uuid)
+    booking_id                 = Column(String, ForeignKey("bookings.id"))
+    amount                     = Column(Float)
+    currency                   = Column(String, default="USD")
+    method                     = Column(String)
+    status                     = Column(String)
+    provider_ref               = Column(String, nullable=True)
+    stripe_payment_intent_id   = Column(String, nullable=True, index=True)
+    stripe_checkout_session_id = Column(String, nullable=True)
+    receipt_url                = Column(String, nullable=True)
+    refund_status              = Column(String, default="none")
+    refunded_amount            = Column(Float, default=0.0)
+    idempotency_key            = Column(String, nullable=True, index=True)
+    customer_name              = Column(String, nullable=True)
+    customer_email             = Column(String, nullable=True)
+    raw_metadata               = Column(Text, nullable=True)
+    created_at                 = Column(DateTime(timezone=True), server_default=func.now())
 
     booking = relationship("Booking", back_populates="payments")
     refunds = relationship("Refund", back_populates="payment")
@@ -370,6 +379,69 @@ class Refund(Base):
     status     = Column(String, default="pending")
 
     payment = relationship("Payment", back_populates="refunds")
+
+
+class SupplierPayment(Base):
+    __tablename__ = "supplier_payments"
+    id                = Column(String, primary_key=True, default=generate_uuid)
+    supplier_id       = Column(String, ForeignKey("suppliers.id"))
+    booking_id        = Column(String, ForeignKey("bookings.id"), nullable=True)
+    supplier_name     = Column(String, nullable=True)
+    amount_payable    = Column(Float, default=0.0)
+    currency          = Column(String, default="USD")
+    payment_status    = Column(String, default="pending")
+    settlement_status = Column(String, default="unsettled")
+    created_at        = Column(DateTime(timezone=True), server_default=func.now())
+    settled_at        = Column(DateTime(timezone=True), nullable=True)
+
+    supplier = relationship("Supplier")
+    booking  = relationship("Booking")
+
+
+class PayoutAccount(Base):
+    __tablename__ = "payout_accounts"
+    id                = Column(String, primary_key=True, default=generate_uuid)
+    user_id           = Column(String, ForeignKey("users.id"), nullable=True)
+    stripe_account_id = Column(String, nullable=True, unique=True)
+    account_name      = Column(String, nullable=True)
+    account_type      = Column(String, default="express")
+    country           = Column(String, default="US")
+    currency          = Column(String, default="USD")
+    is_active         = Column(Boolean, default=True)
+    details_submitted = Column(Boolean, default=False)
+    payouts_enabled   = Column(Boolean, default=False)
+    created_at        = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class Payout(Base):
+    __tablename__ = "payouts"
+    id                = Column(String, primary_key=True, default=generate_uuid)
+    payout_account_id = Column(String, ForeignKey("payout_accounts.id"), nullable=True)
+    amount            = Column(Float)
+    currency          = Column(String, default="USD")
+    stripe_payout_id  = Column(String, nullable=True)
+    transfer_status   = Column(String, default="pending")
+    arrival_date      = Column(DateTime(timezone=True), nullable=True)
+    created_at        = Column(DateTime(timezone=True), server_default=func.now())
+
+    account = relationship("PayoutAccount")
+
+
+class VirtualCard(Base):
+    __tablename__ = "virtual_cards"
+    id               = Column(String, primary_key=True, default=generate_uuid)
+    user_id          = Column(String, ForeignKey("users.id"), nullable=True)
+    card_holder_name = Column(String)
+    last4            = Column(String)
+    brand            = Column(String, default="Visa")
+    exp_month        = Column(Integer)
+    exp_year         = Column(Integer)
+    status           = Column(String, default="active")
+    spend_limit      = Column(Float, default=1000.0)
+    spent_amount     = Column(Float, default=0.0)
+    currency         = Column(String, default="USD")
+    created_at       = Column(DateTime(timezone=True), server_default=func.now())
+
 
 
 class Invoice(Base):
