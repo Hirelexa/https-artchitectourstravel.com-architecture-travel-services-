@@ -10,6 +10,10 @@ from sqlalchemy.orm import Session
 from backend.database import init_db, get_db, SessionLocal
 from . import schemas, crud, wetravel
 from .email_service import send_welcome_email
+from .realtime import models as realtime_models  # noqa: F401 - registers webhook_outbox/webhook_inbox on Base
+from .realtime.publisher import enqueue_and_broadcast
+from .realtime.receiver import router as webhooks_router
+from .realtime.stream import router as realtime_stream_router
 
 logger = logging.getLogger(__name__)
 logger.info(
@@ -27,6 +31,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+app.include_router(webhooks_router, tags=["Webhooks"])
+app.include_router(realtime_stream_router, tags=["Realtime"])
 
 
 @app.on_event("startup")
@@ -133,6 +141,10 @@ def create_booking(booking_in: schemas.BookingCreateSchema, db: Session = Depend
     if not trip:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found")
     booking = crud.create_booking(db, trip, booking_in)
+    enqueue_and_broadcast(db, "booking.created", {
+        "id": str(booking.id), "trip_id": str(booking.trip_id),
+        "full_name": booking.full_name, "email": booking.email, "travelers": booking.travelers,
+    })
     return {
         "id": f"bkg_{booking.id.hex[:10]}",
         "status": "received",
@@ -143,7 +155,18 @@ def create_booking(booking_in: schemas.BookingCreateSchema, db: Session = Depend
 @app.post("/api/v1/trip/inquiries", response_model=schemas.InquiryResponseSchema, status_code=status.HTTP_201_CREATED)
 def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, db: Session = Depends(get_db)):
     inquiry = crud.create_inquiry(db, inquiry_in)
-    
+
+    # Notify we_travel_service (webhook) and this service's own admin UI (local SSE
+    # broadcast) that a new "Get in Touch" submission arrived. we_travel_service's
+    # handler is a no-op on the data side — the CRM/Brevo upsert a few lines below
+    # already writes directly into we_travel.contacts/brevo.contacts since all
+    # three services share this Postgres instance — it exists purely to drive the
+    # live update in the WeTravel admin's contacts list.
+    enqueue_and_broadcast(db, "contact.created", {
+        "first_name": inquiry_in.firstName, "last_name": inquiry_in.lastName,
+        "email": inquiry_in.email, "phone": inquiry_in.phone, "source": "Trips Portal Inquiry",
+    }, targets={"we_travel"})
+
     # 1. Opt-in to newsletter if checked
     if inquiry_in.subscribeNewsletter:
         try:
@@ -339,4 +362,6 @@ def get_trip_site_stats(db: Session = Depends(get_db)):
 
 @app.put("/api/v1/trip/site-stats", response_model=schemas.SiteStatsResponseSchema)
 def update_trip_site_stats(data: schemas.SiteStatsUpdateSchema, db: Session = Depends(get_db)):
-    return crud.update_site_stats(db, data)
+    result = crud.update_site_stats(db, data)
+    enqueue_and_broadcast(db, "stats.updated", {"source": "trip"})
+    return result

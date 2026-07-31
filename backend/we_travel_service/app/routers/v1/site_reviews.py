@@ -7,8 +7,18 @@ from ... import schemas
 from ...crud import SiteReviewCRUD
 from ...middleware.auth import get_current_user
 from ...models import User
+from ...realtime.publisher import enqueue_and_broadcast
 
 router = APIRouter()
+
+
+def _site_review_event_payload(review) -> dict:
+    return {
+        "id": review.id,
+        "trip_title": review.trip_title,
+        "month": review.month,
+        "year": review.year,
+    }
 
 
 # Public — the trips website fetches these unauthenticated.
@@ -42,7 +52,9 @@ def create_site_review(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return SiteReviewCRUD.create(db, data.model_dump())
+    review = SiteReviewCRUD.create(db, data.model_dump())
+    enqueue_and_broadcast(db, "review.created", _site_review_event_payload(review))
+    return review
 
 
 @router.put("/{review_id}", response_model=schemas.SiteReviewResponse)
@@ -55,7 +67,9 @@ def update_site_review(
     review = SiteReviewCRUD.get_by_id(db, review_id)
     if not review:
         raise HTTPException(status_code=404, detail="Review not found")
-    return SiteReviewCRUD.update(db, review, data.model_dump(exclude_none=True))
+    review = SiteReviewCRUD.update(db, review, data.model_dump(exclude_none=True))
+    enqueue_and_broadcast(db, "review.updated", _site_review_event_payload(review))
+    return review
 
 
 @router.delete("/{review_id}", status_code=204)
@@ -67,4 +81,6 @@ def delete_site_review(
     review = SiteReviewCRUD.get_by_id(db, review_id)
     if not review:
         raise HTTPException(status_code=404, detail="Review not found")
+    deleted_id = review.id
     SiteReviewCRUD.delete(db, review)
+    enqueue_and_broadcast(db, "review.deleted", {"id": deleted_id})

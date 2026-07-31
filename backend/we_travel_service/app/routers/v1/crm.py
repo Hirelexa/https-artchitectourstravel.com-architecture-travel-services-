@@ -17,6 +17,7 @@ from ...crud import (
 from ...services import CRMService
 from ...middleware.auth import get_current_user
 from ...models import User
+from ...realtime.bus import publish_local
 
 router = APIRouter()
 
@@ -28,7 +29,11 @@ def create_contact(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return CRMService.create_contact(db, data)
+    contact = CRMService.create_contact(db, data)
+    # Contacts are owned by we_travel — only a local broadcast is needed so other
+    # admin users watching the contacts list see it appear instantly.
+    publish_local("contact.created", {"id": contact.id, "email": contact.email})
+    return contact
 
 
 @router.get("/contacts", response_model=List[schemas.ContactResponse])
@@ -307,7 +312,11 @@ def create_calendar_event(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return CRMCalendarEventCRUD.create(db, data.model_dump())
+    event = CRMCalendarEventCRUD.create(db, data.model_dump())
+    # Calendar events are we_travel-only (not read live by trip/tours), so this
+    # just broadcasts locally for other admin users watching the calendar tab.
+    publish_local("calendar_event.created", {"id": event.id})
+    return event
 
 
 @router.delete("/calendar-events/{event_id}", status_code=204)
@@ -319,7 +328,9 @@ def delete_calendar_event(
     event = CRMCalendarEventCRUD.get_by_id(db, event_id)
     if not event:
         raise HTTPException(status_code=404, detail="Calendar event not found")
+    deleted_id = event.id
     CRMCalendarEventCRUD.delete(db, event)
+    publish_local("calendar_event.deleted", {"id": deleted_id})
 
 
 def dispatch_inquiry_reply_email(to_email: str, subject: str, body: str):

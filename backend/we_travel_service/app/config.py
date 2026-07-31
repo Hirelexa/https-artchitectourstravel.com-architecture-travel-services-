@@ -53,6 +53,15 @@ class Settings(BaseSettings):
     # Redis
     REDIS_URL: str = "redis://localhost:6379/0"
 
+    # Cross-service webhook mesh (realtime sync between trip/tours/we_travel services)
+    WEBHOOK_SHARED_SECRET: str = "dev-webhook-shared-secret-change-me"
+    # trip-service runs standalone on its own port (docker-compose "trip-service"),
+    # while tours_service/we_travel_service only run mounted inside the combined
+    # root `main.py` app (port 8000) at /tours and /we-travel respectively.
+    TRIP_SERVICE_URL: str = "http://localhost:8007"
+    TOURS_SERVICE_URL: str = "http://localhost:8000/tours"
+    WE_TRAVEL_SERVICE_URL: str = "http://localhost:8000/we-travel"
+
     # App
     APP_ENV: str = "development"
     APP_URL: str = "http://localhost:8000"

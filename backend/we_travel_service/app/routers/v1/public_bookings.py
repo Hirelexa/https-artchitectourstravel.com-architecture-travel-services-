@@ -1,7 +1,10 @@
 import secrets
 from datetime import datetime, timedelta
 
+import io
+
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
 
@@ -9,7 +12,7 @@ from ...db_config import get_db
 from ... import models
 from ...config import settings
 from ...crud import TourCRUD, BookingCRUD, PaymentCRUD, InvoiceCRUD
-from ...services import PaymentService
+from ...services import PaymentService, PDFService
 from ...utils.security import hash_password
 
 router = APIRouter()
@@ -204,3 +207,16 @@ def create_public_booking(data: PublicBookingCreate, db: Session = Depends(get_d
 @router.post("/confirm-payment")
 def confirm_public_booking_payment(data: PublicPaymentConfirm, db: Session = Depends(get_db)):
     return PaymentService.confirm_payment_intent(db, data.paymentIntentId)
+
+
+@router.get("/{booking_id}/invoice.pdf")
+def download_public_invoice(booking_id: str, db: Session = Depends(get_db)):
+    # Unauthenticated by design — the invoice-email "View invoice" link is opened by a
+    # guest-checkout customer who has no portal session. booking_id is an unguessable
+    # UUID, matching the trust model the rest of this public router already relies on.
+    pdf_bytes = PDFService.generate_invoice_pdf(db, booking_id)
+    return StreamingResponse(
+        io.BytesIO(pdf_bytes),
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"inline; filename=invoice-{booking_id[:8]}.pdf"},
+    )

@@ -12,10 +12,23 @@ from . import crud, schemas, models
 from .config import settings
 from .db_config import Base, engine, get_db
 from .services.email import send_inquiry_confirmation_email
+from .realtime import models as realtime_models  # noqa: F401 - registers webhook_outbox/webhook_inbox on Base
+from .realtime.publisher import enqueue_and_broadcast
+from .realtime.receiver import router as webhooks_router
+from .realtime.stream import router as realtime_stream_router
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # create_all only creates missing tables, not missing columns on tables that
+    # already existed before a model field was added — same schema-drift pattern
+    # already handled this way in we_travel_service/app/app.py and root main.py.
+    from sqlalchemy import text
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE tours.testimonials ADD COLUMN IF NOT EXISTS language VARCHAR(10) NOT NULL DEFAULT 'ENG'"))
+    except Exception as e:
+        print(f"[Warning] Migration for testimonials.language failed: {e}")
     Base.metadata.create_all(bind=engine)
     yield
 
@@ -69,6 +82,10 @@ def _split_csv(value: str | None) -> list[str] | None:
     if not value:
         return None
     return [item.strip() for item in value.split(",") if item.strip()]
+
+
+app.include_router(webhooks_router, tags=["Webhooks"])
+app.include_router(realtime_stream_router, tags=["Realtime"])
 
 
 @app.get("/health")
@@ -143,6 +160,7 @@ def list_tour_packages(lang: str | None = None, db: Session = Depends(get_db)):
 @app.post("/api/tour-packages", response_model=schemas.TourPackageOut, status_code=201)
 def create_tour_package(package_in: schemas.TourPackageCreate, db: Session = Depends(get_db)):
     p = crud.create_tour_package(db, package_in)
+    enqueue_and_broadcast(db, "tour_package.created", {"id": p.id, "title": p.title})
     return crud.tour_package_to_out(p)
 
 
@@ -152,6 +170,7 @@ def update_tour_package(package_id: int, package_in: schemas.TourPackageUpdate, 
     if p is None:
         return JSONResponse(status_code=404, content={"error": "Tour package not found"})
     updated = crud.update_tour_package(db, p, package_in)
+    enqueue_and_broadcast(db, "tour_package.updated", {"id": updated.id, "title": updated.title})
     return crud.tour_package_to_out(updated)
 
 
@@ -160,7 +179,9 @@ def delete_tour_package(package_id: int, db: Session = Depends(get_db)):
     p = db.query(models.TourPackage).filter(models.TourPackage.id == package_id).first()
     if p is None:
         return JSONResponse(status_code=404, content={"error": "Tour package not found"})
+    deleted_id = p.id
     crud.delete_tour_package(db, p)
+    enqueue_and_broadcast(db, "tour_package.deleted", {"id": deleted_id})
     return Response(status_code=204)
 
 
@@ -178,6 +199,7 @@ def list_reviews(context: str | None = None, limit: int | None = None, db: Sessi
 @app.post("/api/reviews", response_model=schemas.ReviewOut, status_code=201)
 def create_review(review_in: schemas.ReviewCreate, db: Session = Depends(get_db)):
     r = crud.create_review(db, review_in)
+    enqueue_and_broadcast(db, "review.created", {"id": r.id, "context_type": r.context_type, "author_name": r.author_name})
     return crud.review_to_out(r)
 
 
@@ -187,6 +209,7 @@ def update_review(review_id: int, review_in: schemas.ReviewUpdate, db: Session =
     if r is None:
         return JSONResponse(status_code=404, content={"error": "Review not found"})
     updated = crud.update_review(db, r, review_in)
+    enqueue_and_broadcast(db, "review.updated", {"id": updated.id, "context_type": updated.context_type, "author_name": updated.author_name})
     return crud.review_to_out(updated)
 
 
@@ -195,7 +218,9 @@ def delete_review(review_id: int, db: Session = Depends(get_db)):
     r = db.query(models.Review).filter(models.Review.id == review_id).first()
     if r is None:
         return JSONResponse(status_code=404, content={"error": "Review not found"})
+    deleted_id = r.id
     crud.delete_review(db, r)
+    enqueue_and_broadcast(db, "review.deleted", {"id": deleted_id})
     return Response(status_code=204)
 
 
@@ -213,6 +238,7 @@ def list_testimonials(tag: str | None = None, limit: int | None = None, lang: st
 @app.post("/api/testimonials", response_model=schemas.TestimonialOut, status_code=201)
 def create_testimonial(testimonial_in: schemas.TestimonialCreate, db: Session = Depends(get_db)):
     t = crud.create_testimonial(db, testimonial_in)
+    enqueue_and_broadcast(db, "testimonial.created", {"id": t.id, "author_name": t.author_name})
     return crud.testimonial_to_out(t)
 
 
@@ -222,6 +248,7 @@ def update_testimonial(testimonial_id: int, testimonial_in: schemas.TestimonialU
     if t is None:
         return JSONResponse(status_code=404, content={"error": "Testimonial not found"})
     updated = crud.update_testimonial(db, t, testimonial_in)
+    enqueue_and_broadcast(db, "testimonial.updated", {"id": updated.id, "author_name": updated.author_name})
     return crud.testimonial_to_out(updated)
 
 
@@ -230,7 +257,9 @@ def delete_testimonial(testimonial_id: int, db: Session = Depends(get_db)):
     t = db.query(models.Testimonial).filter(models.Testimonial.id == testimonial_id).first()
     if t is None:
         return JSONResponse(status_code=404, content={"error": "Testimonial not found"})
+    deleted_id = t.id
     crud.delete_testimonial(db, t)
+    enqueue_and_broadcast(db, "testimonial.deleted", {"id": deleted_id})
     return Response(status_code=204)
 
 
@@ -252,6 +281,7 @@ def list_blog_posts(limit: int | None = None, tag: str | None = None, lang: str 
 @app.post("/api/blog-posts", response_model=schemas.BlogPostOut, status_code=201)
 def create_blog_post(post_in: schemas.BlogPostCreate, db: Session = Depends(get_db)):
     post = crud.create_blog_post(db, post_in)
+    enqueue_and_broadcast(db, "blog_post.created", {"id": post.id, "title": post.title})
     return crud.blog_post_to_out(post)
 
 
@@ -261,6 +291,7 @@ def update_blog_post(post_id: int, post_in: schemas.BlogPostUpdate, db: Session 
     if post is None:
         return JSONResponse(status_code=404, content={"error": "Blog post not found"})
     updated = crud.update_blog_post(db, post, post_in)
+    enqueue_and_broadcast(db, "blog_post.updated", {"id": updated.id, "title": updated.title})
     return crud.blog_post_to_out(updated)
 
 
@@ -269,7 +300,9 @@ def delete_blog_post(post_id: int, db: Session = Depends(get_db)):
     post = db.query(models.BlogPost).filter(models.BlogPost.id == post_id).first()
     if post is None:
         return JSONResponse(status_code=404, content={"error": "Blog post not found"})
+    deleted_id = post.id
     crud.delete_blog_post(db, post)
+    enqueue_and_broadcast(db, "blog_post.deleted", {"id": deleted_id})
     return Response(status_code=204)
 
 
@@ -291,6 +324,7 @@ def list_news(limit: int | None = None, lang: str | None = None, db: Session = D
 @app.post("/api/news", response_model=schemas.NewsArticleOut, status_code=201)
 def create_news(news_in: schemas.NewsArticleCreate, db: Session = Depends(get_db)):
     article = crud.create_news_article(db, news_in)
+    enqueue_and_broadcast(db, "news.created", {"id": article.id, "title": article.title})
     return crud.news_article_to_out(article)
 
 
@@ -300,6 +334,7 @@ def update_news(news_id: int, news_in: schemas.NewsArticleUpdate, db: Session = 
     if article is None:
         return JSONResponse(status_code=404, content={"error": "News article not found"})
     updated = crud.update_news_article(db, article, news_in)
+    enqueue_and_broadcast(db, "news.updated", {"id": updated.id, "title": updated.title})
     return crud.news_article_to_out(updated)
 
 
@@ -308,7 +343,9 @@ def delete_news(news_id: int, db: Session = Depends(get_db)):
     article = db.query(models.NewsArticle).filter(models.NewsArticle.id == news_id).first()
     if article is None:
         return JSONResponse(status_code=404, content={"error": "News article not found"})
+    deleted_id = article.id
     crud.delete_news_article(db, article)
+    enqueue_and_broadcast(db, "news.deleted", {"id": deleted_id})
     return Response(status_code=204)
 
 
@@ -360,7 +397,9 @@ def list_event_offers(lang: str = "ENG", db: Session = Depends(get_db)):
 
 @app.post("/api/event-offers", response_model=schemas.EventOfferDetailOut, status_code=201)
 def create_event_offer(offer_in: schemas.EventOfferCreate, db: Session = Depends(get_db)):
-    return crud.create_event_offer(db, offer_in)
+    offer = crud.create_event_offer(db, offer_in)
+    enqueue_and_broadcast(db, "event_offer.created", {"id": offer.id, "title": offer.title})
+    return offer
 
 
 @app.put("/api/event-offers/{offer_id}", response_model=schemas.EventOfferDetailOut)
@@ -368,7 +407,9 @@ def update_event_offer(offer_id: int, offer_in: schemas.EventOfferUpdate, db: Se
     offer = db.query(models.EventOffer).filter(models.EventOffer.id == offer_id).first()
     if offer is None:
         return JSONResponse(status_code=404, content={"error": "Event offer not found"})
-    return crud.update_event_offer(db, offer, offer_in)
+    updated = crud.update_event_offer(db, offer, offer_in)
+    enqueue_and_broadcast(db, "event_offer.updated", {"id": updated.id, "title": updated.title})
+    return updated
 
 
 @app.delete("/api/event-offers/{offer_id}", status_code=204)
@@ -376,7 +417,9 @@ def delete_event_offer(offer_id: int, db: Session = Depends(get_db)):
     offer = db.query(models.EventOffer).filter(models.EventOffer.id == offer_id).first()
     if offer is None:
         return JSONResponse(status_code=404, content={"error": "Event offer not found"})
+    deleted_id = offer.id
     crud.delete_event_offer(db, offer)
+    enqueue_and_broadcast(db, "event_offer.deleted", {"id": deleted_id})
     return Response(status_code=204)
 
 
@@ -421,7 +464,9 @@ def get_stats(db: Session = Depends(get_db)):
 
 @app.put("/api/stats", response_model=schemas.StatsResponse)
 def update_stats(stats_in: schemas.StatsUpdate, db: Session = Depends(get_db)):
-    return crud.update_stats(db, stats_in)
+    result = crud.update_stats(db, stats_in)
+    enqueue_and_broadcast(db, "stats.updated", {"source": "tours"})
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -442,7 +487,19 @@ def create_inquiry(
     db: Session = Depends(get_db),
 ):
     inquiry = crud.create_inquiry(db, inquiry_in)
-    
+
+    # Notify we_travel_service (webhook) and this service's own admin UI (local SSE
+    # broadcast). we_travel_service's handler is a no-op on the data side — the CRM
+    # upsert below already writes directly into we_travel.contacts since all three
+    # services share this Postgres instance — it exists purely to drive the live
+    # update in the WeTravel admin's contacts list.
+    name_parts_for_event = inquiry_in.name.strip().split(None, 1)
+    enqueue_and_broadcast(db, "contact.created", {
+        "first_name": name_parts_for_event[0] if name_parts_for_event else "Inquirer",
+        "last_name": name_parts_for_event[1] if len(name_parts_for_event) > 1 else "",
+        "email": inquiry_in.email, "source": "Tours Portal Inquiry",
+    }, targets={"we_travel"})
+
     # ── CRM Contact Integration ──
     # Upsert the inquirer as a LEAD in the we_travel.contacts table
     try:
