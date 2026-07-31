@@ -1,5 +1,11 @@
 from pydantic_settings import BaseSettings
 from typing import Optional
+from dotenv import load_dotenv
+import os
+
+config_dir = os.path.dirname(os.path.abspath(__file__))
+env_path = os.path.join(config_dir, "..", "..", "..", ".env")
+load_dotenv(env_path)
 
 
 class Settings(BaseSettings):

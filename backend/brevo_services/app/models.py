@@ -220,6 +220,8 @@ class Campaign(Base):
     sent_count   = Column(Integer, default=0)
     open_count   = Column(Integer, default=0)
     click_count  = Column(Integer, default=0)
+    sender       = Column(String, nullable=True)
+    preview_text = Column(String, nullable=True)
     created_by   = Column(String, nullable=True)
     created_at   = Column(DateTime(timezone=True), server_default=func.now())
 

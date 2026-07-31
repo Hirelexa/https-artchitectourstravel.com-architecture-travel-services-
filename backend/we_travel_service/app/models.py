@@ -581,6 +581,8 @@ class ItineraryDoc(Base):
     owner_id      = Column(String, ForeignKey("users.id"), nullable=True)
     start_date    = Column(DateTime(timezone=True), nullable=True)
     end_date      = Column(DateTime(timezone=True), nullable=True)
+    description   = Column(Text, nullable=True)
+    customer_email = Column(String, nullable=True)
     category      = Column(String, default="itinerary")
     created_at    = Column(DateTime(timezone=True), server_default=func.now())
     updated_at    = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -907,4 +909,15 @@ class MarketingList(Base):
     name       = Column(String, nullable=False)
     folder     = Column(String, default="Your First Folder")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class TranslationCache(Base):
+    __tablename__ = "translation_cache"
+    id              = Column(Integer, primary_key=True, index=True)
+    text_hash       = Column(String(64), index=True, nullable=False)
+    source_text     = Column(Text, nullable=False)
+    target_lang     = Column(String(10), nullable=False)
+    translated_text = Column(Text, nullable=False)
+    created_at      = Column(DateTime(timezone=True), server_default=func.now())
+
 

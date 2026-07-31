@@ -26,6 +26,40 @@ def list_payments(
     return PaymentCRUD.get_all(db, skip=skip, limit=limit)
 
 
+@router.post("/manual", response_model=schemas.PaymentResponse, status_code=201)
+def create_manual_payment(
+    data: schemas.PaymentManualCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    payment = PaymentCRUD.create(db, data.model_dump())
+    if payment.customer_email:
+        try:
+            from ...services import EmailService
+            subject = f"Payment Receipt: {payment.currency} {payment.amount} received"
+            body = f"""
+            <html>
+            <body style="font-family: Arial, sans-serif; color: #333; line-height: 1.6;">
+              <h2 style="color: #22C55E;">Payment Received!</h2>
+              <p>Hello,</p>
+              <p>This email confirms we have received your payment. Thank you for booking with us!</p>
+              <div style="background-color: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 8px; padding: 20px; margin: 20px 0; max-width: 400px;">
+                <p style="margin: 4px 0;"><strong>Payment ID:</strong> {payment.id}</p>
+                <p style="margin: 4px 0;"><strong>Amount Paid:</strong> {payment.currency} {payment.amount:.2f}</p>
+                <p style="margin: 4px 0;"><strong>Payment Method:</strong> {payment.method.upper()}</p>
+                <p style="margin: 4px 0;"><strong>Status:</strong> {payment.status.upper()}</p>
+                {f'<p style="margin: 4px 0;"><strong>Reference No:</strong> {payment.provider_ref}</p>' if payment.provider_ref else ''}
+              </div>
+              <p>Warm regards,<br/><strong>Artchitectours Travel Team</strong></p>
+            </body>
+            </html>
+            """
+            EmailService._send(to=payment.customer_email, subject=subject, body=body)
+        except Exception as e:
+            print(f"Failed to send payment receipt: {e}")
+    return payment
+
+
 # ─── Stripe ─────────────────────────────────────────────
 @router.post("/stripe/create-intent")
 def stripe_create_intent(
