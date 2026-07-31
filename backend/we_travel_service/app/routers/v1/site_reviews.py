@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from typing import List
+from typing import List, Optional
 
 from ...db_config import get_db
 from ... import schemas
@@ -13,8 +13,26 @@ router = APIRouter()
 
 # Public — the trips website fetches these unauthenticated.
 @router.get("", response_model=List[schemas.SiteReviewResponse])
-def list_site_reviews(skip: int = 0, limit: int = 200, db: Session = Depends(get_db)):
-    return SiteReviewCRUD.get_all(db, skip=skip, limit=limit)
+def list_site_reviews(skip: int = 0, limit: int = 200, lang: Optional[str] = None, db: Session = Depends(get_db)):
+    reviews = SiteReviewCRUD.get_all(db, skip=skip, limit=limit)
+    out = []
+    for r in reviews:
+        data = {
+            "id": r.id,
+            "trip_title": r.trip_title,
+            "month": r.month,
+            "year": r.year,
+            "content": r.content,
+            "created_at": r.created_at,
+        }
+        if lang:
+            from ...utils.translator import translate_text
+            data["trip_title"] = translate_text(db, data["trip_title"], lang)
+            data["month"] = translate_text(db, data["month"], lang)
+            data["content"] = translate_text(db, data["content"], lang)
+        out.append(data)
+    return out
+
 
 
 # CRM-only — managed from the Content page.

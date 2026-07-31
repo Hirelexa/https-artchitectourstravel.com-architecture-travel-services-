@@ -131,9 +131,13 @@ def get_destination(slug: str, db: Session = Depends(get_db)):
 
 
 @app.get("/api/tour-packages", response_model=schemas.TourPackagesResponse)
-def list_tour_packages(db: Session = Depends(get_db)):
+def list_tour_packages(lang: str | None = None, db: Session = Depends(get_db)):
     packages = crud.list_tour_packages(db)
-    return {"data": [crud.tour_package_to_out(p) for p in packages]}
+    data = [crud.tour_package_to_out(p) for p in packages]
+    if lang:
+        from backend.we_travel_service.app.utils.translator import translate_tour_package
+        data = [translate_tour_package(db, item, lang) for item in data]
+    return {"data": data}
 
 
 @app.post("/api/tour-packages", response_model=schemas.TourPackageOut, status_code=201)
@@ -236,9 +240,13 @@ def delete_testimonial(testimonial_id: int, db: Session = Depends(get_db)):
 
 
 @app.get("/api/blog-posts", response_model=schemas.BlogPostsResponse)
-def list_blog_posts(limit: int | None = None, tag: str | None = None, db: Session = Depends(get_db)):
+def list_blog_posts(limit: int | None = None, tag: str | None = None, lang: str | None = None, db: Session = Depends(get_db)):
     items, total = crud.list_blog_posts(db, tag=tag, limit=limit)
-    return {"data": [crud.blog_post_to_out(item) for item in items], "meta": {"total": total}}
+    data = [crud.blog_post_to_out(item) for item in items]
+    if lang:
+        from backend.we_travel_service.app.utils.translator import translate_blog_post
+        data = [translate_blog_post(db, item, lang) for item in data]
+    return {"data": data, "meta": {"total": total}}
 
 
 @app.post("/api/blog-posts", response_model=schemas.BlogPostOut, status_code=201)
@@ -271,9 +279,13 @@ def delete_blog_post(post_id: int, db: Session = Depends(get_db)):
 
 
 @app.get("/api/news", response_model=schemas.NewsResponse)
-def list_news(limit: int | None = None, db: Session = Depends(get_db)):
+def list_news(limit: int | None = None, lang: str | None = None, db: Session = Depends(get_db)):
     items = crud.list_news(db, limit=limit)
-    return {"data": [crud.news_article_to_out(item) for item in items]}
+    data = [crud.news_article_to_out(item) for item in items]
+    if lang:
+        from backend.we_travel_service.app.utils.translator import translate_news_article
+        data = [translate_news_article(db, item, lang) for item in data]
+    return {"data": data}
 
 
 @app.post("/api/news", response_model=schemas.NewsArticleOut, status_code=201)

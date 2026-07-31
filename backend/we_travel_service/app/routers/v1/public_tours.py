@@ -23,6 +23,7 @@ def list_public_tours(
     limit: Optional[int] = None,
     page: Optional[int] = None,
     site: Optional[str] = None,
+    lang: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
     trips, total, page, limit = PublicTourCRUD.list_public_trips(
@@ -32,6 +33,9 @@ def list_public_tours(
         trip_to_public_list_item(t, PublicTourCRUD.related_slugs(db, t), db)
         for t in trips
     ]
+    if lang:
+        from ...utils.translator import translate_trip_list_item
+        data = [translate_trip_list_item(db, item, lang) for item in data]
     return {"data": data, "meta": {"total": total, "page": page, "limit": limit}}
 
 
@@ -40,8 +44,13 @@ def list_public_tours(
     response_model=schemas.PublicTourDetail,
     responses={404: {"description": "Tour not found"}},
 )
-def get_public_tour(slug: str, site: Optional[str] = None, db: Session = Depends(get_db)):
+def get_public_tour(slug: str, site: Optional[str] = None, lang: Optional[str] = None, db: Session = Depends(get_db)):
     trip = PublicTourCRUD.get_public_trip_by_slug(db, slug, site=site)
     if trip is None:
         return JSONResponse(status_code=404, content={"error": "Tour not found"})
-    return trip_to_public_detail(trip, PublicTourCRUD.related_slugs(db, trip), db)
+    detail = trip_to_public_detail(trip, PublicTourCRUD.related_slugs(db, trip), db)
+    if lang:
+        from ...utils.translator import translate_trip_detail
+        detail = translate_trip_detail(db, detail, lang)
+    return detail
+
