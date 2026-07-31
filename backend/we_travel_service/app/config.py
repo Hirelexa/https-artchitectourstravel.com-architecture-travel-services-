@@ -24,7 +24,8 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
     # Stripe
-    STRIPE_SECRET_KEY: Optional[str] = None
+    STRIPE_PUBLISHABLE_KEY: Optional[str] = "pk_test_51PrEHfP2HFbEuYg0jBzH6EVrrt23f6XnqNxIuDlE2GgGRowegTbveyqReAvWLiPKCJn0XgQ14EXOpiUSLZBQcrSK00tpfU4UWU"
+    STRIPE_SECRET_KEY: Optional[str] = "sk_test_51PrEHfP2HFbEuYg0ccIu1DjEAJ8A9mcMKoye7nILwyRpqI5xMQY1ecIyVErKVDedHCihZJ4sGORBMICThTfwjKxr008WVio2qs"
     STRIPE_WEBHOOK_SECRET: Optional[str] = None
 
     # PayPal

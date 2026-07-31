@@ -67,7 +67,36 @@ def stripe_create_intent(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return PaymentService.create_stripe_intent(db, data.booking_id, data.amount, data.currency)
+    return PaymentService.create_stripe_intent(
+        db,
+        booking_id=data.booking_id,
+        amount=data.amount,
+        currency=data.currency,
+        idempotency_key=data.idempotency_key,
+        customer_email=data.customer_email,
+    )
+
+
+@router.post("/stripe/create-checkout-session")
+def stripe_create_checkout_session(
+    booking_id: str,
+    amount: float,
+    currency: str = "usd",
+    success_url: str = None,
+    cancel_url: str = None,
+    idempotency_key: str = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    return PaymentService.create_stripe_checkout_session(
+        db,
+        booking_id=booking_id,
+        amount=amount,
+        currency=currency,
+        success_url=success_url,
+        cancel_url=cancel_url,
+        idempotency_key=idempotency_key,
+    )
 
 
 @router.post("/stripe/webhook")
@@ -83,7 +112,192 @@ def stripe_refund(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
-    return RefundService.create_stripe_refund(db, data.payment_id, data.amount, data.reason)
+    return RefundService.create_stripe_refund(
+        db,
+        payment_id=data.payment_id,
+        amount=data.amount,
+        reason=data.reason,
+        idempotency_key=data.idempotency_key,
+    )
+
+
+# ─── Admin Portal Synchronization Submodules ───────────────────
+
+# 1. Balance Submodule
+@router.get("/admin/balance", response_model=schemas.BalanceResponse)
+def get_admin_balance(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    all_payments = PaymentCRUD.get_all(db, skip=0, limit=10000)
+    
+    completed_sum = sum(p.amount for p in all_payments if p.status in ("completed", "partially_refunded"))
+    refunded_sum = sum(getattr(p, "refunded_amount", 0.0) or 0.0 for p in all_payments)
+    pending_sum = sum(p.amount for p in all_payments if p.status == "pending")
+
+    total_balance = max(0.0, completed_sum - refunded_sum)
+    available_balance = max(0.0, completed_sum - refunded_sum)
+    pending_balance = pending_sum
+
+    return {
+        "total_balance": round(total_balance, 2),
+        "available_balance": round(available_balance, 2),
+        "pending_balance": round(pending_balance, 2),
+    }
+
+
+# 2. Business Payments Submodule
+@router.get("/admin/business-payments", response_model=List[schemas.BusinessPaymentResponse])
+def list_business_payments(
+    skip: int = 0,
+    limit: int = 100,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    payments = PaymentCRUD.get_all(db, skip=skip, limit=limit)
+    res = []
+    for p in payments:
+        res.append({
+            "booking_id": p.booking_id,
+            "payment_id": p.id,
+            "customer_name": getattr(p, "customer_name", None),
+            "customer_email": getattr(p, "customer_email", None),
+            "amount": p.amount,
+            "currency": p.currency,
+            "status": p.status,
+            "payment_method": p.method,
+            "transaction_date": p.created_at,
+            "stripe_payment_intent_id": getattr(p, "stripe_payment_intent_id", None) or p.provider_ref,
+            "receipt_url": getattr(p, "receipt_url", None),
+            "refund_status": getattr(p, "refund_status", "none") or "none",
+        })
+    return res
+
+
+# 3. Suppliers Submodule
+@router.get("/admin/suppliers", response_model=List[schemas.SupplierPaymentResponse])
+def list_supplier_payments(
+    skip: int = 0,
+    limit: int = 100,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    from ...crud import SupplierPaymentCRUD
+    return SupplierPaymentCRUD.get_all(db, skip=skip, limit=limit)
+
+
+@router.post("/admin/suppliers", response_model=schemas.SupplierPaymentResponse, status_code=201)
+def create_supplier_payment(
+    data: schemas.SupplierPaymentCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    from ...crud import SupplierPaymentCRUD, SupplierCRUD
+    sup = SupplierCRUD.get_by_id(db, data.supplier_id)
+    sup_name = sup.name if sup else "Unknown Supplier"
+    return SupplierPaymentCRUD.create(db, {
+        "supplier_id": data.supplier_id,
+        "booking_id": data.booking_id,
+        "supplier_name": sup_name,
+        "amount_payable": data.amount_payable,
+        "currency": data.currency,
+        "payment_status": "pending",
+        "settlement_status": "unsettled",
+    })
+
+
+# 4. Payout Accounts Submodule
+@router.get("/admin/payout-accounts", response_model=List[schemas.PayoutAccountResponse])
+def list_payout_accounts(
+    skip: int = 0,
+    limit: int = 100,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    from ...crud import PayoutAccountCRUD
+    return PayoutAccountCRUD.get_all(db, skip=skip, limit=limit)
+
+
+@router.post("/admin/payout-accounts", response_model=schemas.PayoutAccountResponse, status_code=201)
+def create_payout_account(
+    data: schemas.PayoutAccountCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    from ...crud import PayoutAccountCRUD
+    return PayoutAccountCRUD.create(db, {
+        "user_id": data.user_id or current_user.id,
+        "account_name": data.account_name or f"{current_user.full_name} Account",
+        "account_type": data.account_type,
+        "country": data.country,
+        "currency": data.currency,
+        "is_active": True,
+        "details_submitted": True,
+        "payouts_enabled": True,
+    })
+
+
+@router.get("/admin/payouts", response_model=List[schemas.PayoutResponse])
+def list_payout_history(
+    skip: int = 0,
+    limit: int = 100,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    from ...crud import PayoutCRUD
+    return PayoutCRUD.get_all(db, skip=skip, limit=limit)
+
+
+@router.post("/admin/payouts", response_model=schemas.PayoutResponse, status_code=201)
+def create_payout(
+    data: schemas.PayoutCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    from ...crud import PayoutCRUD
+    import uuid
+    return PayoutCRUD.create(db, {
+        "payout_account_id": data.payout_account_id,
+        "amount": data.amount,
+        "currency": data.currency,
+        "stripe_payout_id": f"po_{uuid.uuid4().hex[:14]}",
+        "transfer_status": "in_transit",
+    })
+
+
+# 5. WeTravel Virtual Cards Submodule
+@router.get("/admin/wetravel-cards", response_model=List[schemas.VirtualCardResponse])
+def list_virtual_cards(
+    skip: int = 0,
+    limit: int = 100,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    from ...crud import VirtualCardCRUD
+    return VirtualCardCRUD.get_all(db, skip=skip, limit=limit)
+
+
+@router.post("/admin/wetravel-cards", response_model=schemas.VirtualCardResponse, status_code=201)
+def create_virtual_card(
+    data: schemas.VirtualCardCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    from ...crud import VirtualCardCRUD
+    import random
+    return VirtualCardCRUD.create(db, {
+        "user_id": current_user.id,
+        "card_holder_name": data.card_holder_name,
+        "last4": str(random.randint(1000, 9999)),
+        "brand": "Visa",
+        "exp_month": random.randint(1, 12),
+        "exp_year": 2028,
+        "status": "active",
+        "spend_limit": data.spend_limit,
+        "spent_amount": 0.0,
+        "currency": data.currency,
+    })
+
 
 
 # ─── PayPal ─────────────────────────────────────────────

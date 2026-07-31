@@ -131,18 +131,21 @@ async def lifespan(app: FastAPI):
         print(f"[Warning] Failed to initialize tours database tables: {e}")
 
     try:
-        from backend.tours_service.app.seed import run as run_tours_seed
         from backend.tours_service.app.db_config import SessionLocal as ToursSessionLocal
         from backend.tours_service.app.models import Destination
-        tours_db = ToursSessionLocal()
         try:
-            if tours_db.query(Destination).count() == 0:
-                print("Seeding tours database...")
-                run_tours_seed()
-            else:
-                print("Tours database already seeded. Skipping.")
-        finally:
-            tours_db.close()
+            from backend.tours_service.app.seed import run as run_tours_seed
+            tours_db = ToursSessionLocal()
+            try:
+                if tours_db.query(Destination).count() == 0:
+                    print("Seeding tours database...")
+                    run_tours_seed()
+                else:
+                    print("Tours database already seeded. Skipping.")
+            finally:
+                tours_db.close()
+        except ModuleNotFoundError:
+            pass
     except Exception as e:
         print(f"[Warning] Failed to seed tours database: {e}")
 
@@ -153,8 +156,17 @@ async def lifespan(app: FastAPI):
         try:
             with wetravel_engine.begin() as conn:
                 conn.execute(text("ALTER TABLE we_travel.destinations ADD COLUMN IF NOT EXISTS destination_type VARCHAR DEFAULT 'tours'"))
+                conn.execute(text("ALTER TABLE we_travel.payments ADD COLUMN IF NOT EXISTS stripe_payment_intent_id VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.payments ADD COLUMN IF NOT EXISTS stripe_checkout_session_id VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.payments ADD COLUMN IF NOT EXISTS receipt_url VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.payments ADD COLUMN IF NOT EXISTS refund_status VARCHAR DEFAULT 'none'"))
+                conn.execute(text("ALTER TABLE we_travel.payments ADD COLUMN IF NOT EXISTS refunded_amount DOUBLE PRECISION DEFAULT 0.0"))
+                conn.execute(text("ALTER TABLE we_travel.payments ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.payments ADD COLUMN IF NOT EXISTS customer_name VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.payments ADD COLUMN IF NOT EXISTS customer_email VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.payments ADD COLUMN IF NOT EXISTS raw_metadata TEXT"))
         except Exception as migration_error:
-            print(f"[Warning] Migration for destinations failed (it may already exist): {migration_error}")
+            print(f"[Warning] Migration for destinations/payments failed: {migration_error}")
         WeTravelBase.metadata.create_all(bind=wetravel_engine)
         print("We Travel database tables initialized.")
     except Exception as e:

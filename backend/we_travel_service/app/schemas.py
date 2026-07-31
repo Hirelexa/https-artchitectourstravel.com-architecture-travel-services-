@@ -125,8 +125,8 @@ class OpportunityUpdate(BaseModel):
 
 class TripBriefResponse(BaseModel):
     id: str
-    title: str
-    destination: str
+    title: Optional[str] = None
+    destination: Optional[str] = None
     cover_image: Optional[str] = None
     start_date: Optional[datetime] = None
     end_date: Optional[datetime] = None
@@ -284,8 +284,8 @@ class ParticipantTaskResponse(ParticipantTaskBase):
 
 
 class TripBase(BaseModel):
-    title: str
-    destination: str
+    title: Optional[str] = None
+    destination: Optional[str] = None
     destination_id: Optional[str] = None
     description: Optional[str] = None
     duration_days: Optional[int] = None
@@ -520,6 +520,13 @@ class PaymentResponse(BaseModel):
     method: str
     status: str
     provider_ref: Optional[str] = None
+    stripe_payment_intent_id: Optional[str] = None
+    stripe_checkout_session_id: Optional[str] = None
+    receipt_url: Optional[str] = None
+    refund_status: Optional[str] = "none"
+    refunded_amount: Optional[float] = 0.0
+    idempotency_key: Optional[str] = None
+    customer_name: Optional[str] = None
     customer_email: Optional[str] = None
     created_at: datetime
 
@@ -576,11 +583,14 @@ class StripeIntentRequest(BaseModel):
     booking_id: str
     amount: float
     currency: str = "usd"
+    idempotency_key: Optional[str] = None
+    customer_email: Optional[str] = None
 
 class StripeRefundRequest(BaseModel):
     payment_id: str
     amount: float
     reason: Optional[str] = None
+    idempotency_key: Optional[str] = None
 
 class PayPalOrderRequest(BaseModel):
     booking_id: str
@@ -589,6 +599,112 @@ class PayPalOrderRequest(BaseModel):
 
 class PayPalCaptureRequest(BaseModel):
     order_id: str
+
+
+# ── Submodule Admin Schemas ──
+class BalanceResponse(BaseModel):
+    total_balance: float
+    available_balance: float
+    pending_balance: float
+
+class BusinessPaymentResponse(BaseModel):
+    booking_id: str
+    payment_id: str
+    customer_name: Optional[str] = None
+    customer_email: Optional[str] = None
+    amount: float
+    currency: str
+    status: str
+    payment_method: str
+    transaction_date: datetime
+    stripe_payment_intent_id: Optional[str] = None
+    receipt_url: Optional[str] = None
+    refund_status: str
+
+class SupplierPaymentCreate(BaseModel):
+    supplier_id: str
+    booking_id: Optional[str] = None
+    amount_payable: float
+    currency: str = "USD"
+
+class SupplierPaymentResponse(BaseModel):
+    id: str
+    supplier_id: str
+    booking_id: Optional[str] = None
+    supplier_name: Optional[str] = None
+    amount_payable: float
+    currency: str
+    payment_status: str
+    settlement_status: str
+    created_at: datetime
+    settled_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+class PayoutAccountCreate(BaseModel):
+    user_id: Optional[str] = None
+    account_name: Optional[str] = None
+    account_type: str = "express"
+    country: str = "US"
+    currency: str = "USD"
+
+class PayoutAccountResponse(BaseModel):
+    id: str
+    user_id: Optional[str] = None
+    stripe_account_id: Optional[str] = None
+    account_name: Optional[str] = None
+    account_type: str
+    country: str
+    currency: str
+    is_active: bool
+    details_submitted: bool
+    payouts_enabled: bool
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+class PayoutCreate(BaseModel):
+    payout_account_id: str
+    amount: float
+    currency: str = "USD"
+
+class PayoutResponse(BaseModel):
+    id: str
+    payout_account_id: Optional[str] = None
+    amount: float
+    currency: str
+    stripe_payout_id: Optional[str] = None
+    transfer_status: str
+    arrival_date: Optional[datetime] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+class VirtualCardCreate(BaseModel):
+    card_holder_name: str
+    spend_limit: float = 1000.0
+    currency: str = "USD"
+
+class VirtualCardResponse(BaseModel):
+    id: str
+    user_id: Optional[str] = None
+    card_holder_name: str
+    last4: str
+    brand: str
+    exp_month: int
+    exp_year: int
+    status: str
+    spend_limit: float
+    spent_amount: float
+    currency: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
 
 
 # ════════════════════════════════════════
