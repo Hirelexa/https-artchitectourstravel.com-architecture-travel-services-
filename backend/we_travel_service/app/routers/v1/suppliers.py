@@ -25,21 +25,49 @@ def create_supplier(
 def list_suppliers(
     skip: int = 0,
     limit: int = 100,
+    lang: str | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return SupplierCRUD.get_all(db, skip=skip, limit=limit)
+    suppliers = SupplierCRUD.get_all(db, skip=skip, limit=limit)
+    if lang:
+        from ...utils.translator import translate_supplier
+        data = []
+        for s in suppliers:
+            s_dict = {
+                "id": s.id,
+                "name": s.name,
+                "type": s.type,
+                "contact_email": s.contact_email,
+                "contact_phone": s.contact_phone,
+                "country": s.country,
+            }
+            data.append(translate_supplier(db, s_dict, lang))
+        return data
+    return suppliers
 
 
 @router.get("/{supplier_id}", response_model=schemas.SupplierResponse)
 def get_supplier(
     supplier_id: str,
+    lang: str | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     supplier = SupplierCRUD.get_by_id(db, supplier_id)
     if not supplier:
         raise HTTPException(status_code=404, detail="Supplier not found")
+    if lang:
+        from ...utils.translator import translate_supplier
+        s_dict = {
+            "id": supplier.id,
+            "name": supplier.name,
+            "type": supplier.type,
+            "contact_email": supplier.contact_email,
+            "contact_phone": supplier.contact_phone,
+            "country": supplier.country,
+        }
+        return translate_supplier(db, s_dict, lang)
     return supplier
 
 
@@ -56,9 +84,25 @@ def add_service(
 @router.get("/{supplier_id}/services", response_model=List[schemas.SupplierServiceResponse])
 def list_services(
     supplier_id: str,
+    lang: str | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     if not SupplierCRUD.get_by_id(db, supplier_id):
         raise HTTPException(status_code=404, detail="Supplier not found")
-    return SupplierCRUD.get_services(db, supplier_id)
+    services = SupplierCRUD.get_services(db, supplier_id)
+    if lang:
+        from ...utils.translator import translate_supplier_service
+        data = []
+        for s in services:
+            s_dict = {
+                "id": s.id,
+                "supplier_id": s.supplier_id,
+                "name": s.name,
+                "description": s.description,
+                "unit_price": s.unit_price,
+                "currency": s.currency,
+            }
+            data.append(translate_supplier_service(db, s_dict, lang))
+        return data
+    return services

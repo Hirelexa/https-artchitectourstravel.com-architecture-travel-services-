@@ -175,3 +175,106 @@ def translate_tour_package(db: Session, package: dict, lang: str | None) -> dict
     package["body"] = translate_text(db, package.get("body"), lang)
     return package
 
+def translate_review(db: Session, review: dict, lang: str | None) -> dict:
+    if not lang:
+        return review
+    review["context"] = translate_text(db, review.get("context"), lang)
+    review["body"] = translate_text(db, review.get("body"), lang)
+    return review
+
+def translate_supplier(db: Session, supplier: dict, lang: str | None) -> dict:
+    if not lang:
+        return supplier
+    supplier["type"] = translate_text(db, supplier.get("type"), lang)
+    if supplier.get("country"):
+        supplier["country"] = translate_text(db, supplier.get("country"), lang)
+    return supplier
+
+def translate_supplier_service(db: Session, service: dict, lang: str | None) -> dict:
+    if not lang:
+        return service
+    service["name"] = translate_text(db, service.get("name"), lang)
+    if service.get("description"):
+        service["description"] = translate_text(db, service.get("description"), lang)
+    return service
+
+def translate_contact(db: Session, contact: dict, lang: str | None) -> dict:
+    if not lang:
+        return contact
+    if contact.get("status"):
+        contact["status"] = translate_text(db, contact.get("status"), lang)
+    if contact.get("source"):
+        contact["source"] = translate_text(db, contact.get("source"), lang)
+    return contact
+
+def translate_note(db: Session, note: dict, lang: str | None) -> dict:
+    if not lang:
+        return note
+    if note.get("body"):
+        note["body"] = translate_text(db, note.get("body"), lang)
+    return note
+
+def translate_opportunity(db: Session, opp: dict, lang: str | None) -> dict:
+    if not lang:
+        return opp
+    if opp.get("title"):
+        opp["title"] = translate_text(db, opp.get("title"), lang)
+    if opp.get("source"):
+        opp["source"] = translate_text(db, opp.get("source"), lang)
+    if opp.get("stage") and isinstance(opp["stage"], dict):
+        if opp["stage"].get("name"):
+            opp["stage"]["name"] = translate_text(db, opp["stage"]["name"], lang)
+    if opp.get("trips") and isinstance(opp["trips"], list):
+        for t in opp["trips"]:
+            if t.get("title"):
+                t["title"] = translate_text(db, t.get("title"), lang)
+            if t.get("destination"):
+                t["destination"] = translate_text(db, t.get("destination"), lang)
+    return opp
+
+def translate_inquiry(db: Session, inquiry: dict, lang: str | None) -> dict:
+    if not lang:
+        return inquiry
+    if inquiry.get("city"):
+        inquiry["city"] = translate_text(db, inquiry.get("city"), lang)
+    if inquiry.get("packageType"):
+        inquiry["packageType"] = translate_text(db, inquiry.get("packageType"), lang)
+    if inquiry.get("interests"):
+        inquiry["interests"] = translate_text(db, inquiry.get("interests"), lang)
+    if inquiry.get("message"):
+        inquiry["message"] = translate_text(db, inquiry.get("message"), lang)
+    return inquiry
+
+def translate_calendar_event(db: Session, event: dict, lang: str | None) -> dict:
+    if not lang:
+        return event
+    # If the calendar event has a nested trip object, translate its destination
+    if event.get("trip") and isinstance(event["trip"], dict):
+        if event["trip"].get("destination"):
+            event["trip"]["destination"] = translate_text(db, event["trip"]["destination"], lang)
+        if event["trip"].get("title"):
+            event["trip"]["title"] = translate_text(db, event["trip"]["title"], lang)
+    return event
+
+def translate_itinerary_doc(db: Session, doc: dict, lang: str | None) -> dict:
+    if not lang:
+        return doc
+    if doc.get("name"):
+        doc["name"] = translate_text(db, doc.get("name"), lang)
+    if doc.get("description"):
+        doc["description"] = translate_text(db, doc.get("description"), lang)
+    if doc.get("category"):
+        doc["category"] = translate_text(db, doc.get("category"), lang)
+    return doc
+
+def translate_library_block(db: Session, block: dict, lang: str | None) -> dict:
+    if not lang:
+        return block
+    if block.get("name"):
+        block["name"] = translate_text(db, block.get("name"), lang)
+    if block.get("block_type"):
+        block["block_type"] = translate_text(db, block.get("block_type"), lang)
+    if block.get("content"):
+        block["content"] = translate_text(db, block.get("content"), lang)
+    return block
+
