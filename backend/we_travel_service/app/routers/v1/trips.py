@@ -1,6 +1,6 @@
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.orm import Session
-from typing import List
+from typing import List, Optional
 
 from ...db_config import get_db
 from ... import schemas
@@ -22,8 +22,13 @@ def create_trip(
 
 
 @router.get("", response_model=List[schemas.TripResponse])
-def list_trips(skip: int = 0, limit: int = 100, db: Session = Depends(get_db)):
-    return TripCRUD.get_all(db, skip=skip, limit=limit)
+def list_trips(skip: int = 0, limit: int = 100, lang: Optional[str] = None, db: Session = Depends(get_db)):
+    trips = TripCRUD.get_all(db, skip=skip, limit=limit)
+    if lang:
+        from ...utils.translator import translate_trip_list_item
+        data = [schemas.TripResponse.model_validate(t).model_dump() for t in trips]
+        return [translate_trip_list_item(db, item, lang) for item in data]
+    return trips
 
 
 @router.get("/categories", response_model=List[str])
@@ -34,10 +39,14 @@ def list_trip_categories(db: Session = Depends(get_db)):
 
 
 @router.get("/{trip_id}", response_model=schemas.TripResponse)
-def get_trip(trip_id: str, db: Session = Depends(get_db)):
+def get_trip(trip_id: str, lang: Optional[str] = None, db: Session = Depends(get_db)):
     trip = TripCRUD.get_by_id(db, trip_id)
     if not trip:
         raise HTTPException(status_code=404, detail="Trip not found")
+    if lang:
+        from ...utils.translator import translate_trip_detail
+        data = schemas.TripResponse.model_validate(trip).model_dump()
+        return translate_trip_detail(db, data, lang)
     return trip
 
 

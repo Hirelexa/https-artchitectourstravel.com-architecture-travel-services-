@@ -35,6 +35,7 @@ def create_contact(
 def list_contacts(
     skip: int = 0,
     limit: int = 100,
+    lang: str | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -46,6 +47,11 @@ def list_contacts(
         row.trips_count = stats["trips_count"]
         row.total_booked = stats["total_booked"]
         row.last_booked_at = stats["last_booked_at"]
+        if lang:
+            from ...utils.translator import translate_text
+            row.status = translate_text(db, row.status, lang)
+            if row.source:
+                row.source = translate_text(db, row.source, lang)
         result.append(row)
     return result
 
@@ -53,6 +59,7 @@ def list_contacts(
 @router.get("/contacts/{contact_id}", response_model=schemas.ContactResponse)
 def get_contact(
     contact_id: str,
+    lang: str | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -64,6 +71,11 @@ def get_contact(
     row.trips_count = stats["trips_count"]
     row.total_booked = stats["total_booked"]
     row.last_booked_at = stats["last_booked_at"]
+    if lang:
+        from ...utils.translator import translate_text
+        row.status = translate_text(db, row.status, lang)
+        if row.source:
+            row.source = translate_text(db, row.source, lang)
     return row
 
 
@@ -116,10 +128,19 @@ def add_note(
 @router.get("/contacts/{contact_id}/notes", response_model=List[schemas.NoteResponse])
 def list_notes(
     contact_id: str,
+    lang: str | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return NoteCRUD.get_by_contact(db, contact_id)
+    notes = NoteCRUD.get_by_contact(db, contact_id)
+    result = []
+    for n in notes:
+        row = schemas.NoteResponse.model_validate(n)
+        if lang:
+            from ...utils.translator import translate_text
+            row.body = translate_text(db, row.body, lang)
+        result.append(row)
+    return result
 
 
 # ─── CRM Tasks ───────────────────────────────────────────
@@ -164,14 +185,24 @@ def create_stage(
 
 @router.get("/pipeline-stages", response_model=List[schemas.PipelineStageResponse])
 def list_stages(
+    lang: str | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return PipelineStageCRUD.get_all(db)
+    stages = PipelineStageCRUD.get_all(db)
+    if lang:
+        from ...utils.translator import translate_text
+        result = []
+        for s in stages:
+            row = schemas.PipelineStageResponse.model_validate(s)
+            row.name = translate_text(db, row.name, lang)
+            result.append(row)
+        return result
+    return stages
 
 
 # ─── Opportunities ───────────────────────────────────────
-def _enrich_opp(opp) -> schemas.OpportunityResponse:
+def _enrich_opp(db: Session, opp, lang: str | None = None) -> schemas.OpportunityResponse:
     row = schemas.OpportunityResponse.model_validate(opp)
     row.email = opp.contact.email if opp.contact else None
     row.trips = [
@@ -179,6 +210,16 @@ def _enrich_opp(opp) -> schemas.OpportunityResponse:
         for ot in opp.opportunity_trips
         if ot.trip
     ]
+    if lang:
+        from ...utils.translator import translate_text
+        row.title = translate_text(db, row.title, lang)
+        if row.source:
+            row.source = translate_text(db, row.source, lang)
+        if row.stage:
+            row.stage.name = translate_text(db, row.stage.name, lang)
+        for t in row.trips:
+            t.title = translate_text(db, t.title, lang)
+            t.destination = translate_text(db, t.destination, lang)
     return row
 
 
@@ -189,18 +230,19 @@ def create_opportunity(
     current_user: User = Depends(get_current_user),
 ):
     opp = OpportunityCRUD.create(db, data)
-    return _enrich_opp(opp)
+    return _enrich_opp(db, opp)
 
 
 @router.get("/opportunities", response_model=List[schemas.OpportunityResponse])
 def list_opportunities(
     skip: int = 0,
     limit: int = 100,
+    lang: str | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     opps = OpportunityCRUD.get_all(db, skip=skip, limit=limit)
-    return [_enrich_opp(o) for o in opps]
+    return [_enrich_opp(db, o, lang) for o in opps]
 
 
 @router.put("/opportunities/{opp_id}", response_model=schemas.OpportunityResponse)
@@ -214,7 +256,7 @@ def update_opportunity(
     if not opp:
         raise HTTPException(status_code=404, detail="Opportunity not found")
     opp = OpportunityCRUD.update(db, opp, data.model_dump(exclude_none=True))
-    return _enrich_opp(opp)
+    return _enrich_opp(db, opp)
 
 
 @router.delete("/opportunities/{opp_id}", status_code=204)
@@ -233,13 +275,20 @@ def delete_opportunity(
 @router.get("/opportunities/{opp_id}/trips", response_model=List[schemas.TripBriefResponse])
 def list_opp_trips(
     opp_id: str,
+    lang: str | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     opp = OpportunityCRUD.get_by_id(db, opp_id)
     if not opp:
         raise HTTPException(status_code=404, detail="Opportunity not found")
-    return [schemas.TripBriefResponse.model_validate(ot.trip) for ot in opp.opportunity_trips if ot.trip]
+    trips = [schemas.TripBriefResponse.model_validate(ot.trip) for ot in opp.opportunity_trips if ot.trip]
+    if lang:
+        from ...utils.translator import translate_text
+        for t in trips:
+            t.title = translate_text(db, t.title, lang)
+            t.destination = translate_text(db, t.destination, lang)
+    return trips
 
 
 @router.post("/opportunities/{opp_id}/trips/{trip_id}", status_code=201)
@@ -272,6 +321,7 @@ def remove_trip_from_opp(
 @router.get("/contacts/{contact_id}/trips", response_model=List[schemas.TripBriefResponse])
 def list_contact_trips(
     contact_id: str,
+    lang: str | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -286,7 +336,12 @@ def list_contact_trips(
     for b in bookings:
         if b.tour and b.tour.trip and b.tour.trip.id not in seen:
             seen.add(b.tour.trip.id)
-            trips.append(schemas.TripBriefResponse.model_validate(b.tour.trip))
+            row = schemas.TripBriefResponse.model_validate(b.tour.trip)
+            if lang:
+                from ...utils.translator import translate_text
+                row.title = translate_text(db, row.title, lang)
+                row.destination = translate_text(db, row.destination, lang)
+            trips.append(row)
     return trips
 
 
@@ -295,10 +350,20 @@ def list_contact_trips(
 def list_calendar_events(
     skip: int = 0,
     limit: int = 500,
+    lang: str | None = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return CRMCalendarEventCRUD.get_all(db, skip=skip, limit=limit)
+    events = CRMCalendarEventCRUD.get_all(db, skip=skip, limit=limit)
+    if lang:
+        from ...utils.translator import translate_text
+        result = []
+        for e in events:
+            row = schemas.CalendarEventResponse.model_validate(e)
+            row.status = translate_text(db, row.status, lang)
+            result.append(row)
+        return result
+    return events
 
 
 @router.post("/calendar-events", response_model=schemas.CalendarEventResponse, status_code=201)
