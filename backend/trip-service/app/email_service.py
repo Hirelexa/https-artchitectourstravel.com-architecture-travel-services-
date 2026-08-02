@@ -35,12 +35,15 @@ def send_email(to: str, subject: str, body: str) -> bool:
     msg["To"] = to
 
     try:
+        # Without a timeout, a stuck/unreachable SMTP host hangs this call
+        # indefinitely — and since this runs from a sync request handler, that
+        # freezes the whole app for every other request too, not just this one.
         if secure:
-            with smtplib.SMTP_SSL(host, port, context=ssl.create_default_context()) as server:
+            with smtplib.SMTP_SSL(host, port, context=ssl.create_default_context(), timeout=15) as server:
                 server.login(user, password)
                 server.sendmail(from_addr, [to], msg.as_string())
         else:
-            with smtplib.SMTP(host, port) as server:
+            with smtplib.SMTP(host, port, timeout=15) as server:
                 server.starttls(context=ssl.create_default_context())
                 server.login(user, password)
                 server.sendmail(from_addr, [to], msg.as_string())

@@ -125,6 +125,13 @@ async def lifespan(app: FastAPI):
     # 2. Tours Service Initialization & Seeding
     try:
         from backend.tours_service.app.db_config import Base as ToursBase, engine as tours_engine
+        from sqlalchemy import text as tours_text
+        try:
+            with tours_engine.begin() as conn:
+                for tours_tbl in ("testimonials", "event_offers", "event_categories", "event_process_steps"):
+                    conn.execute(tours_text(f"ALTER TABLE tours.{tours_tbl} ADD COLUMN IF NOT EXISTS language VARCHAR(10) NOT NULL DEFAULT 'ENG'"))
+        except Exception as migration_error:
+            print(f"[Warning] Migration for tours.*.language failed: {migration_error}")
         ToursBase.metadata.create_all(bind=tours_engine)
         print("Tours database tables initialized.")
     except Exception as e:

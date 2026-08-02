@@ -8,8 +8,20 @@ from ...crud import BookingCRUD, InvoiceCRUD
 from ...services import BookingService
 from ...middleware.auth import get_current_user
 from ...models import User, UserRole
+from ...realtime.publisher import enqueue_and_broadcast
 
 router = APIRouter()
+
+
+def _booking_event_payload(booking) -> dict:
+    return {
+        "id": booking.id,
+        "tour_id": booking.tour_id,
+        "customer_id": booking.customer_id,
+        "status": booking.status.value if booking.status else None,
+        "total_price": booking.total_price,
+        "balance_due": booking.balance_due,
+    }
 
 
 @router.post("", response_model=schemas.BookingResponse, status_code=201)
@@ -18,7 +30,9 @@ def create_booking(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return BookingService.create_booking(db, data, customer_id=current_user.id)
+    booking = BookingService.create_booking(db, data, customer_id=current_user.id)
+    enqueue_and_broadcast(db, "booking.created", _booking_event_payload(booking))
+    return booking
 
 
 @router.get("", response_model=List[schemas.BookingResponse])
@@ -59,7 +73,9 @@ def update_booking_status(
     booking = BookingCRUD.get_by_id(db, booking_id)
     if not booking:
         raise HTTPException(status_code=404, detail="Booking not found")
-    return BookingCRUD.update_status(db, booking, data.status)
+    booking = BookingCRUD.update_status(db, booking, data.status)
+    enqueue_and_broadcast(db, "booking.updated", _booking_event_payload(booking))
+    return booking
 
 
 @router.delete("/{booking_id}", status_code=204)
@@ -74,6 +90,7 @@ def cancel_booking(
     if current_user.role != UserRole.ADMIN and booking.customer_id != current_user.id:
         raise HTTPException(status_code=403, detail="Access denied")
     BookingService.cancel_booking(db, booking_id)
+    enqueue_and_broadcast(db, "booking.updated", {"id": booking_id, "status": "cancelled"})
 
 
 @router.post("/{booking_id}/participants", response_model=schemas.BookingParticipantResponse, status_code=201)
