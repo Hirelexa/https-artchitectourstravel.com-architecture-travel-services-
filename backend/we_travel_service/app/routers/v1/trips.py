@@ -1,6 +1,6 @@
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.orm import Session
-from typing import List
+from typing import List, Optional
 
 from ...db_config import get_db
 from ... import schemas
@@ -8,8 +8,22 @@ from ...crud import TripCRUD, ItineraryCRUD
 from ...services import TripService, EmailService
 from ...middleware.auth import get_current_user
 from ...models import User
+from ...realtime.publisher import enqueue_and_broadcast
 
 router = APIRouter()
+
+
+def _trip_event_payload(trip) -> dict:
+    return {
+        "id": trip.id,
+        "title": trip.title,
+        "slug": trip.slug,
+        "destination": trip.destination,
+        "status": trip.status.value if trip.status else None,
+        "cover_image": trip.cover_image,
+        "start_date": trip.start_date.isoformat() if trip.start_date else None,
+        "end_date": trip.end_date.isoformat() if trip.end_date else None,
+    }
 
 
 @router.post("", response_model=schemas.TripResponse, status_code=201)
@@ -18,12 +32,21 @@ def create_trip(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return TripService.create_trip(db, data)
+    trip = TripService.create_trip(db, data)
+    # Notifies trip-service/tours_service (webhook) and this service's own admin
+    # UI (local SSE broadcast) so the new trip appears everywhere instantly.
+    enqueue_and_broadcast(db, "trip.created", _trip_event_payload(trip))
+    return trip
 
 
 @router.get("", response_model=List[schemas.TripResponse])
-def list_trips(skip: int = 0, limit: int = 100, db: Session = Depends(get_db)):
-    return TripCRUD.get_all(db, skip=skip, limit=limit)
+def list_trips(skip: int = 0, limit: int = 100, lang: Optional[str] = None, db: Session = Depends(get_db)):
+    trips = TripCRUD.get_all(db, skip=skip, limit=limit)
+    if lang:
+        from ...utils.translator import translate_trip_list_item
+        data = [schemas.TripResponse.model_validate(t).model_dump() for t in trips]
+        return [translate_trip_list_item(db, item, lang) for item in data]
+    return trips
 
 
 @router.get("/categories", response_model=List[str])
@@ -34,10 +57,14 @@ def list_trip_categories(db: Session = Depends(get_db)):
 
 
 @router.get("/{trip_id}", response_model=schemas.TripResponse)
-def get_trip(trip_id: str, db: Session = Depends(get_db)):
+def get_trip(trip_id: str, lang: Optional[str] = None, db: Session = Depends(get_db)):
     trip = TripCRUD.get_by_id(db, trip_id)
     if not trip:
         raise HTTPException(status_code=404, detail="Trip not found")
+    if lang:
+        from ...utils.translator import translate_trip_detail
+        data = schemas.TripResponse.model_validate(trip).model_dump()
+        return translate_trip_detail(db, data, lang)
     return trip
 
 
@@ -51,7 +78,9 @@ def update_trip(
     trip = TripCRUD.get_by_id(db, trip_id)
     if not trip:
         raise HTTPException(status_code=404, detail="Trip not found")
-    return TripCRUD.update(db, trip, data.model_dump(exclude_none=True))
+    trip = TripCRUD.update(db, trip, data.model_dump(exclude_none=True))
+    enqueue_and_broadcast(db, "trip.updated", _trip_event_payload(trip))
+    return trip
 
 
 @router.delete("/{trip_id}", status_code=204)
@@ -63,7 +92,9 @@ def delete_trip(
     trip = TripCRUD.get_by_id(db, trip_id)
     if not trip:
         raise HTTPException(status_code=404, detail="Trip not found")
+    deleted_id = trip.id
     TripCRUD.delete(db, trip)
+    enqueue_and_broadcast(db, "trip.deleted", {"id": deleted_id})
 
 
 @router.post("/{trip_id}/publish", response_model=schemas.TripResponse)
@@ -74,6 +105,7 @@ def publish_trip(
     current_user: User = Depends(get_current_user),
 ):
     trip, should_notify = TripService.publish_trip(db, trip_id)
+    enqueue_and_broadcast(db, "trip.updated", _trip_event_payload(trip))
     if should_notify:
         background_tasks.add_task(EmailService.notify_new_trip_background, trip.id)
     return trip

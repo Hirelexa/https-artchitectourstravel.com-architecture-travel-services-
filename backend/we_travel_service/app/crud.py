@@ -800,6 +800,20 @@ class PaymentCRUD:
         return db.query(models.Payment).filter(models.Payment.id == payment_id).first()
 
     @staticmethod
+    def get_by_idempotency_key(db: Session, key: str) -> Optional[models.Payment]:
+        if not key:
+            return None
+        return db.query(models.Payment).filter(models.Payment.idempotency_key == key).first()
+
+    @staticmethod
+    def get_by_stripe_intent_id(db: Session, intent_id: str) -> Optional[models.Payment]:
+        if not intent_id:
+            return None
+        return db.query(models.Payment).filter(
+            (models.Payment.stripe_payment_intent_id == intent_id) | (models.Payment.provider_ref == intent_id)
+        ).first()
+
+    @staticmethod
     def get_by_booking(db: Session, booking_id: str) -> List[models.Payment]:
         return db.query(models.Payment).filter(models.Payment.booking_id == booking_id).all()
 
@@ -817,6 +831,85 @@ class PaymentCRUD:
         db.commit()
         db.refresh(payment)
         return payment
+
+    @staticmethod
+    def update_refund_info(
+        db: Session, payment: models.Payment, refund_status: str, refunded_amount: float
+    ) -> models.Payment:
+        payment.refund_status = refund_status
+        payment.refunded_amount = refunded_amount
+        if refund_status == "refunded" and payment.status == "completed":
+            payment.status = "refunded"
+        elif refund_status == "partial":
+            payment.status = "partially_refunded"
+        db.commit()
+        db.refresh(payment)
+        return payment
+
+
+class SupplierPaymentCRUD:
+    @staticmethod
+    def create(db: Session, data: dict) -> models.SupplierPayment:
+        sp = models.SupplierPayment(**data)
+        db.add(sp)
+        db.commit()
+        db.refresh(sp)
+        return sp
+
+    @staticmethod
+    def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.SupplierPayment]:
+        return db.query(models.SupplierPayment).order_by(models.SupplierPayment.created_at.desc()).offset(skip).limit(limit).all()
+
+    @staticmethod
+    def get_by_booking(db: Session, booking_id: str) -> List[models.SupplierPayment]:
+        return db.query(models.SupplierPayment).filter(models.SupplierPayment.booking_id == booking_id).all()
+
+
+class PayoutAccountCRUD:
+    @staticmethod
+    def create(db: Session, data: dict) -> models.PayoutAccount:
+        pa = models.PayoutAccount(**data)
+        db.add(pa)
+        db.commit()
+        db.refresh(pa)
+        return pa
+
+    @staticmethod
+    def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.PayoutAccount]:
+        return db.query(models.PayoutAccount).order_by(models.PayoutAccount.created_at.desc()).offset(skip).limit(limit).all()
+
+    @staticmethod
+    def get_by_id(db: Session, account_id: str) -> Optional[models.PayoutAccount]:
+        return db.query(models.PayoutAccount).filter(models.PayoutAccount.id == account_id).first()
+
+
+class PayoutCRUD:
+    @staticmethod
+    def create(db: Session, data: dict) -> models.Payout:
+        payout = models.Payout(**data)
+        db.add(payout)
+        db.commit()
+        db.refresh(payout)
+        return payout
+
+    @staticmethod
+    def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.Payout]:
+        return db.query(models.Payout).order_by(models.Payout.created_at.desc()).offset(skip).limit(limit).all()
+
+
+class VirtualCardCRUD:
+    @staticmethod
+    def create(db: Session, data: dict) -> models.VirtualCard:
+        card = models.VirtualCard(**data)
+        db.add(card)
+        db.commit()
+        db.refresh(card)
+        return card
+
+    @staticmethod
+    def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.VirtualCard]:
+        return db.query(models.VirtualCard).order_by(models.VirtualCard.created_at.desc()).offset(skip).limit(limit).all()
+
 
 
 # ════════════════════════════════════════
@@ -1557,6 +1650,19 @@ def _trip_continent(db: Optional[Session], trip: models.Trip) -> Optional[str]:
     return dest.region if dest else None
 
 
+def _trip_city(db: Optional[Session], trip: models.Trip) -> str:
+    # trip.destination is free-text and can be blank on trips created before the
+    # field was required; fall back to the linked Destination's name, then the
+    # trip title, so the public API never returns a null "city" (PublicTourListItem
+    # declares it as a required string).
+    if trip.destination:
+        return trip.destination
+    dest = _trip_destination_record(db, trip)
+    if dest and dest.name:
+        return dest.name
+    return trip.title or ""
+
+
 def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optional[Session] = None) -> dict:
     metadata = _parse_trip_metadata(trip)
     gallery = [url for url in (metadata.get("gallery") or []) if url] or (
@@ -1566,7 +1672,7 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
     return {
         "slug": trip.slug,
         "title": trip.title,
-        "city": trip.destination,
+        "city": _trip_city(db, trip),
         "country": _trip_country(db, trip),
         "continent": _trip_continent(db, trip),
         "heroImage": trip.cover_image or (gallery[0] if gallery else _PLACEHOLDER_IMAGE),

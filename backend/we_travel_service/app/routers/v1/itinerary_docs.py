@@ -11,7 +11,7 @@ from ...models import User
 router = APIRouter()
 
 
-def _fmt(doc) -> dict:
+def _fmt(db: Session, doc, lang: Optional[str] = None) -> dict:
     owner = doc.owner
     owner_name = owner.full_name if owner else None
     if owner_name:
@@ -20,7 +20,7 @@ def _fmt(doc) -> dict:
         initial = owner.email[0].upper()
     else:
         initial = "?"
-    return {
+    item = {
         "id": doc.id,
         "name": doc.name,
         "customer_name": doc.customer_name,
@@ -36,6 +36,10 @@ def _fmt(doc) -> dict:
         "created_at": doc.created_at.isoformat() if doc.created_at else None,
         "updated_at": doc.updated_at.isoformat() if doc.updated_at else None,
     }
+    if lang:
+        from ...utils.translator import translate_itinerary_doc
+        item = translate_itinerary_doc(db, item, lang)
+    return item
 
 
 @router.get("")
@@ -45,13 +49,14 @@ def list_docs(
     category: Optional[str] = Query(None),
     skip: int = 0,
     limit: int = 200,
+    lang: Optional[str] = Query(None),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     docs = ItineraryDocCRUD.get_all(
         db, category=category, status=status, search=search, skip=skip, limit=limit
     )
-    return [_fmt(d) for d in docs]
+    return [_fmt(db, d, lang) for d in docs]
 
 
 @router.post("", status_code=201)
@@ -85,19 +90,20 @@ def create_doc(
             EmailService._send(to=doc.customer_email, subject=subject, body=body)
         except Exception as e:
             print(f"Failed to send email notification during creation: {e}")
-    return _fmt(doc)
+    return _fmt(db, doc)
 
 
 @router.get("/{doc_id}")
 def get_doc(
     doc_id: str,
+    lang: Optional[str] = Query(None),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     doc = ItineraryDocCRUD.get_by_id(db, doc_id)
     if not doc:
         raise HTTPException(status_code=404, detail="Itinerary not found")
-    return _fmt(doc)
+    return _fmt(db, doc, lang)
 
 
 @router.put("/{doc_id}")
@@ -140,7 +146,7 @@ def update_doc(
         except Exception as e:
             print(f"Failed to send email notification during update: {e}")
             
-    return _fmt(doc)
+    return _fmt(db, doc)
 
 
 @router.delete("/{doc_id}", status_code=204)
@@ -165,4 +171,4 @@ def duplicate_doc(
     if not doc:
         raise HTTPException(status_code=404, detail="Itinerary not found")
     new_doc = ItineraryDocCRUD.duplicate(db, doc)
-    return _fmt(new_doc)
+    return _fmt(db, new_doc)

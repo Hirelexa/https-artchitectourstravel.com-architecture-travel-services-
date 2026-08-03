@@ -9,8 +9,30 @@ from ...crud import TourCRUD, DestinationCRUD
 from ...services import GuideService, DestinationService
 from ...middleware.auth import get_current_user
 from ...models import User
+from ...realtime.publisher import enqueue_and_broadcast
 
 router = APIRouter()
+
+
+def _tour_event_payload(tour) -> dict:
+    return {
+        "id": tour.id,
+        "trip_id": tour.trip_id,
+        "departure_date": tour.departure_date.isoformat() if tour.departure_date else None,
+        "return_date": tour.return_date.isoformat() if tour.return_date else None,
+        "status": tour.status,
+        "available_slots": tour.available_slots,
+        "booked_slots": tour.booked_slots,
+    }
+
+
+def _destination_event_payload(dest) -> dict:
+    return {
+        "id": dest.id,
+        "name": getattr(dest, "name", None),
+        "country": getattr(dest, "country", None),
+        "destination_type": getattr(dest, "destination_type", None),
+    }
 
 
 @router.post("", response_model=schemas.TourResponse, status_code=201)
@@ -19,7 +41,11 @@ def create_tour(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return TourCRUD.create(db, data.model_dump())
+    tour = TourCRUD.create(db, data.model_dump())
+    # Notifies tours_service (webhook) and this service's own admin UI (local SSE
+    # broadcast) so the new tour appears everywhere instantly.
+    enqueue_and_broadcast(db, "tour.created", _tour_event_payload(tour))
+    return tour
 
 
 @router.get("", response_model=List[schemas.TourResponse])
@@ -42,7 +68,9 @@ def create_destination(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    return DestinationService.create_destination(db, data.model_dump())
+    dest = DestinationService.create_destination(db, data.model_dump())
+    enqueue_and_broadcast(db, "destination.created", _destination_event_payload(dest))
+    return dest
 
 
 @router.get("/destinations", response_model=List[schemas.DestinationResponse], tags=["Destinations"])
@@ -60,7 +88,9 @@ def update_destination(
     dest = DestinationCRUD.get_by_id(db, destination_id)
     if not dest:
         raise HTTPException(status_code=404, detail="Destination not found")
-    return DestinationCRUD.update(db, dest, data.model_dump(exclude_none=True))
+    dest = DestinationCRUD.update(db, dest, data.model_dump(exclude_none=True))
+    enqueue_and_broadcast(db, "destination.updated", _destination_event_payload(dest))
+    return dest
 
 
 @router.delete("/destinations/{destination_id}", status_code=204, tags=["Destinations"])
@@ -72,8 +102,10 @@ def delete_destination(
     dest = DestinationCRUD.get_by_id(db, destination_id)
     if not dest:
         raise HTTPException(status_code=404, detail="Destination not found")
+    deleted_id = dest.id
     try:
         DestinationCRUD.delete(db, dest)
+        enqueue_and_broadcast(db, "destination.deleted", {"id": deleted_id})
     except IntegrityError:
         db.rollback()
         raise HTTPException(
@@ -100,7 +132,9 @@ def update_tour(
     tour = TourCRUD.get_by_id(db, tour_id)
     if not tour:
         raise HTTPException(status_code=404, detail="Tour not found")
-    return TourCRUD.update(db, tour, data.model_dump(exclude_none=True))
+    tour = TourCRUD.update(db, tour, data.model_dump(exclude_none=True))
+    enqueue_and_broadcast(db, "tour.updated", _tour_event_payload(tour))
+    return tour
 
 
 @router.delete("/{tour_id}", status_code=204)
@@ -112,7 +146,9 @@ def delete_tour(
     tour = TourCRUD.get_by_id(db, tour_id)
     if not tour:
         raise HTTPException(status_code=404, detail="Tour not found")
+    deleted_id = tour.id
     TourCRUD.delete(db, tour)
+    enqueue_and_broadcast(db, "tour.deleted", {"id": deleted_id})
 
 
 @router.post("/{tour_id}/assign-guide", response_model=schemas.GuideAssignmentResponse, status_code=201)

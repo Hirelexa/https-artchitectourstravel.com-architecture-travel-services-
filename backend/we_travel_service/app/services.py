@@ -18,6 +18,7 @@ from .crud import (
     DestinationCRUD, _is_public_trip, _parse_trip_metadata,
     _trip_description, _trip_dates, _trip_price,
 )
+from .realtime.publisher import enqueue_and_broadcast
 from .utils.security import (
     hash_password, verify_password, create_access_token, create_refresh_token, decode_token,
 )
@@ -35,13 +36,18 @@ class AuthService:
     def register(db: Session, data: schemas.UserRegister) -> models.User:
         if UserCRUD.get_by_email(db, data.email):
             raise HTTPException(status_code=400, detail="Email already registered")
-        return UserCRUD.create(
+        user = UserCRUD.create(
             db,
             email=data.email,
             hashed_password=hash_password(data.password),
             role=models.UserRole.CUSTOMER,
             full_name=data.full_name,
         )
+        try:
+            EmailService.send_welcome_email(db, user.id)
+        except Exception:
+            logger.exception("Failed to send welcome email to %s", user.email)
+        return user
 
     @staticmethod
     def login(db: Session, data: schemas.UserLogin) -> dict:
@@ -223,9 +229,16 @@ class BookingService:
         booking = BookingCRUD.create(db, booking_data)
         if discount:
             DiscountCRUD.increment_usage(db, discount)
-        TourCRUD.update(db, tour, {"booked_slots": tour.booked_slots + 1})
+        tour = TourCRUD.update(db, tour, {"booked_slots": tour.booked_slots + 1})
+        enqueue_and_broadcast(db, "availability.updated", {
+            "tour_id": tour.id, "trip_id": tour.trip_id,
+            "available_slots": tour.available_slots, "booked_slots": tour.booked_slots,
+        })
         invoice_number = f"INV-{booking.id[:8].upper()}"
-        InvoiceCRUD.create(db, booking.id, invoice_number)
+        invoice = InvoiceCRUD.create(db, booking.id, invoice_number)
+        enqueue_and_broadcast(db, "invoice.created", {
+            "id": invoice.id, "booking_id": booking.id, "invoice_number": invoice_number,
+        })
         EmailService.send_booking_confirmation(db, booking.id)
         return booking
 
@@ -245,7 +258,11 @@ class BookingService:
             raise HTTPException(status_code=400, detail="Cannot cancel a completed booking")
         tour = TourCRUD.get_by_id(db, booking.tour_id)
         if tour:
-            TourCRUD.update(db, tour, {"booked_slots": max(0, tour.booked_slots - 1)})
+            tour = TourCRUD.update(db, tour, {"booked_slots": max(0, tour.booked_slots - 1)})
+            enqueue_and_broadcast(db, "availability.updated", {
+                "tour_id": tour.id, "trip_id": tour.trip_id,
+                "available_slots": tour.available_slots, "booked_slots": tour.booked_slots,
+            })
         return BookingCRUD.update_status(db, booking, models.BookingStatus.CANCELLED)
 
 
@@ -255,28 +272,188 @@ class BookingService:
 class PaymentService:
     @staticmethod
     def create_stripe_intent(
-        db: Session, booking_id: str, amount: float, currency: str = "usd"
+        db: Session,
+        booking_id: str,
+        amount: float,
+        currency: str = "usd",
+        idempotency_key: Optional[str] = None,
+        customer_email: Optional[str] = None,
     ) -> dict:
         if not settings.STRIPE_SECRET_KEY:
             raise HTTPException(status_code=503, detail="Stripe not configured")
+
+        # 2. Payment must be processed only after a booking is created
+        booking = BookingCRUD.get_by_id(db, booking_id)
+        if not booking:
+            raise HTTPException(status_code=404, detail="Booking record not found. Payment can only be created for existing bookings.")
+
+        # Idempotency check
+        if idempotency_key:
+            existing = PaymentCRUD.get_by_idempotency_key(db, idempotency_key)
+            if existing:
+                return {
+                    "client_secret": None,
+                    "payment_intent_id": existing.stripe_payment_intent_id or existing.provider_ref,
+                    "status": existing.status,
+                    "amount": existing.amount,
+                    "currency": existing.currency,
+                    "message": "Duplicate payment request intercepted via idempotency key",
+                }
+
+        user = UserCRUD.get_by_id(db, booking.customer_id) if booking.customer_id else None
+        cust_name = user.full_name if user else None
+        cust_email = customer_email or (user.email if user else None)
+
         try:
             from .integrations.stripe import StripeClient
             result = StripeClient.create_payment_intent(
                 amount_cents=int(amount * 100),
                 currency=currency,
-                metadata={"booking_id": booking_id},
+                metadata={"booking_id": booking_id, "customer_id": booking.customer_id or ""},
+                idempotency_key=idempotency_key,
+                receipt_email=cust_email,
             )
-            PaymentCRUD.create(db, {
+
+            payment = PaymentCRUD.create(db, {
                 "booking_id": booking_id,
                 "amount": amount,
                 "currency": currency.upper(),
                 "method": "stripe",
                 "status": "pending",
                 "provider_ref": result["payment_intent_id"],
+                "stripe_payment_intent_id": result["payment_intent_id"],
+                "idempotency_key": idempotency_key,
+                "customer_name": cust_name,
+                "customer_email": cust_email,
             })
+            result["payment_id"] = payment.id
             return result
         except Exception as e:
             raise HTTPException(status_code=400, detail=str(e))
+
+    @staticmethod
+    def create_stripe_checkout_session(
+        db: Session,
+        booking_id: str,
+        amount: float,
+        currency: str = "usd",
+        success_url: str = None,
+        cancel_url: str = None,
+        idempotency_key: Optional[str] = None,
+        customer_email: Optional[str] = None,
+    ) -> dict:
+        if not settings.STRIPE_SECRET_KEY:
+            raise HTTPException(status_code=503, detail="Stripe not configured")
+
+        booking = BookingCRUD.get_by_id(db, booking_id)
+        if not booking:
+            raise HTTPException(status_code=404, detail="Booking record not found. Payment can only be created for existing bookings.")
+
+        if idempotency_key:
+            existing = PaymentCRUD.get_by_idempotency_key(db, idempotency_key)
+            if existing:
+                return {
+                    "session_id": existing.stripe_checkout_session_id,
+                    "status": existing.status,
+                    "message": "Duplicate checkout request intercepted via idempotency key",
+                }
+
+        user = UserCRUD.get_by_id(db, booking.customer_id) if booking.customer_id else None
+        cust_name = user.full_name if user else None
+        cust_email = customer_email or (user.email if user else None)
+
+        s_url = success_url or f"{settings.FRONTEND_URL}/booking/success?booking_id={booking_id}"
+        c_url = cancel_url or f"{settings.FRONTEND_URL}/booking/cancel?booking_id={booking_id}"
+
+        try:
+            from .integrations.stripe import StripeClient
+            result = StripeClient.create_checkout_session(
+                booking_id=booking_id,
+                amount_cents=int(amount * 100),
+                currency=currency,
+                success_url=s_url,
+                cancel_url=c_url,
+                customer_email=cust_email,
+                idempotency_key=idempotency_key,
+            )
+
+            payment = PaymentCRUD.create(db, {
+                "booking_id": booking_id,
+                "amount": amount,
+                "currency": currency.upper(),
+                "method": "stripe_checkout",
+                "status": "pending",
+                "provider_ref": result.get("session_id"),
+                "stripe_checkout_session_id": result.get("session_id"),
+                "stripe_payment_intent_id": result.get("payment_intent_id"),
+                "idempotency_key": idempotency_key,
+                "customer_name": cust_name,
+                "customer_email": cust_email,
+            })
+            result["payment_id"] = payment.id
+            return result
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
+    @staticmethod
+    def confirm_payment_intent(db: Session, payment_intent_id: str) -> dict:
+        """Synchronous confirmation path used by the public booking flow right after
+        the browser calls stripe.confirmCardPayment(). Re-fetches the PaymentIntent
+        from Stripe (never trusts the client's claimed status) so a booking is only
+        marked paid once Stripe itself confirms success. This exists alongside the
+        webhook (handle_stripe_webhook) rather than replacing it — the webhook is the
+        durable path if the user closes the tab before this call completes; this call
+        gives the browser an immediate answer instead of waiting on webhook delivery,
+        which real Stripe events can't reach on a local/unexposed dev server anyway.
+        """
+        if not settings.STRIPE_SECRET_KEY:
+            raise HTTPException(status_code=503, detail="Stripe not configured")
+
+        from .integrations.stripe import StripeClient
+        stripe = StripeClient._get_stripe()
+        try:
+            intent = stripe.PaymentIntent.retrieve(payment_intent_id)
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=f"Could not verify payment: {e}")
+
+        intent_status = intent.get("status") if hasattr(intent, "get") else getattr(intent, "status", None)
+
+        payment = PaymentCRUD.get_by_stripe_intent_id(db, payment_intent_id)
+        if not payment:
+            raise HTTPException(status_code=404, detail="Payment not found for this payment intent")
+
+        booking = BookingCRUD.get_by_id(db, payment.booking_id)
+
+        if intent_status == "succeeded":
+            if payment.status != "completed":
+                charges = (intent.get("charges") or {}).get("data", []) if hasattr(intent, "get") else []
+                receipt_url = charges[0].get("receipt_url") if charges else None
+                PaymentCRUD.update_status(db, payment, "completed", provider_ref=payment_intent_id)
+                if receipt_url:
+                    payment.receipt_url = receipt_url
+                    db.commit()
+                if booking:
+                    BookingCRUD.update_status(db, booking, models.BookingStatus.CONFIRMED)
+                    booking.deposit_paid = booking.total_price
+                    booking.balance_due = 0.0
+                    db.commit()
+                    try:
+                        EmailService.send_payment_receipt(db, payment.id)
+                        EmailService.send_invoice(db, booking.id)
+                    except Exception as email_err:
+                        logger.warning("Error sending receipt email: %s", email_err)
+                enqueue_and_broadcast(db, "payment.completed", {
+                    "id": payment.id, "booking_id": payment.booking_id, "amount": payment.amount,
+                })
+        elif intent_status in ("requires_payment_method", "canceled"):
+            PaymentCRUD.update_status(db, payment, "failed")
+
+        return {
+            "status": intent_status,
+            "paymentStatus": payment.status,
+            "bookingId": payment.booking_id,
+            "bookingStatus": booking.status.value if booking and hasattr(booking.status, "value") else (booking.status if booking else None),
+        }
 
     @staticmethod
     def handle_stripe_webhook(db: Session, payload: bytes, sig_header: str) -> dict:
@@ -285,25 +462,108 @@ class PaymentService:
         try:
             from .integrations.stripe import StripeClient
             event = StripeClient.construct_webhook_event(payload, sig_header)
-            if event["type"] == "payment_intent.succeeded":
-                intent = event["data"]["object"]
-                payments = (
-                    db.query(models.Payment)
-                    .filter(models.Payment.provider_ref == intent["id"])
-                    .all()
-                )
+            event_type = event.get("type")
+
+            if event_type == "payment_intent.succeeded":
+                intent = event.get("data", {}).get("object", {})
+                intent_id = intent.get("id")
+                booking_id = intent.get("metadata", {}).get("booking_id")
+                
+                # Extract receipt URL if available
+                charges = intent.get("charges", {}).get("data", [])
+                receipt_url = charges[0].get("receipt_url") if charges else intent.get("receipt_url")
+
+                payments = []
+                if intent_id:
+                    p = PaymentCRUD.get_by_stripe_intent_id(db, intent_id)
+                    if p:
+                        payments.append(p)
+                if not payments and booking_id:
+                    payments = PaymentCRUD.get_by_booking(db, booking_id)
+
                 for payment in payments:
-                    PaymentCRUD.update_status(db, payment, "completed")
+                    PaymentCRUD.update_status(db, payment, "completed", provider_ref=intent_id)
+                    if receipt_url:
+                        payment.receipt_url = receipt_url
+                    if intent_id:
+                        payment.stripe_payment_intent_id = intent_id
+                    db.commit()
+
                     booking = BookingCRUD.get_by_id(db, payment.booking_id)
                     if booking:
                         BookingCRUD.update_status(db, booking, models.BookingStatus.CONFIRMED)
                         booking.deposit_paid = booking.total_price
                         booking.balance_due = 0.0
                         db.commit()
-                        EmailService.send_payment_receipt(db, payment.id)
-                        EmailService.send_invoice(db, booking.id)
-            return {"status": "processed"}
+
+                        # Automatically sync supplier payable if supplier exists
+                        try:
+                            suppliers = db.query(models.Supplier).all()
+                            if suppliers:
+                                target_supplier = suppliers[0]
+                                existing_sp = db.query(models.SupplierPayment).filter(
+                                    models.SupplierPayment.booking_id == booking.id
+                                ).first()
+                                if not existing_sp:
+                                    SupplierPaymentCRUD.create(db, {
+                                        "supplier_id": target_supplier.id,
+                                        "booking_id": booking.id,
+                                        "supplier_name": target_supplier.name,
+                                        "amount_payable": round(booking.total_price * 0.7, 2), # 70% payable to supplier
+                                        "currency": payment.currency,
+                                        "payment_status": "paid",
+                                        "settlement_status": "unsettled",
+                                    })
+                        except Exception as sup_err:
+                            logger.warning("Error auto-syncing supplier payment: %s", sup_err)
+
+                        try:
+                            EmailService.send_payment_receipt(db, payment.id)
+                            EmailService.send_invoice(db, booking.id)
+                        except Exception as email_err:
+                            logger.warning("Error sending receipt email: %s", email_err)
+
+            elif event_type == "payment_intent.payment_failed":
+                intent = event.get("data", {}).get("object", {})
+                intent_id = intent.get("id")
+                booking_id = intent.get("metadata", {}).get("booking_id")
+
+                payment = PaymentCRUD.get_by_stripe_intent_id(db, intent_id) if intent_id else None
+                if payment:
+                    PaymentCRUD.update_status(db, payment, "failed")
+                
+                if booking_id:
+                    booking = BookingCRUD.get_by_id(db, booking_id)
+                    if booking:
+                        last_err = intent.get("last_payment_error", {}).get("message", "Payment failed")
+                        booking.notes = (booking.notes or "") + f"\n[Stripe Payment Failed]: {last_err}"
+                        db.commit()
+
+            elif event_type in ("charge.refunded", "payment_intent.refunded"):
+                obj = event.get("data", {}).get("object", {})
+                intent_id = obj.get("payment_intent") or obj.get("id")
+                amount_refunded = (obj.get("amount_refunded") or obj.get("amount") or 0) / 100.0
+                is_full = obj.get("refunded", False) or (obj.get("status") == "succeeded")
+
+                payment = PaymentCRUD.get_by_stripe_intent_id(db, intent_id) if intent_id else None
+                if payment:
+                    refund_status = "refunded" if is_full or (amount_refunded >= payment.amount) else "partial"
+                    PaymentCRUD.update_refund_info(db, payment, refund_status, amount_refunded)
+                    booking = BookingCRUD.get_by_id(db, payment.booking_id)
+                    if booking:
+                        booking.balance_due = min(booking.total_price, booking.balance_due + amount_refunded)
+                        db.commit()
+
+            elif event_type == "payment_intent.canceled":
+                intent = event.get("data", {}).get("object", {})
+                intent_id = intent.get("id")
+                payment = PaymentCRUD.get_by_stripe_intent_id(db, intent_id) if intent_id else None
+                if payment:
+                    PaymentCRUD.update_status(db, payment, "cancelled")
+
+            return {"status": "processed", "event_type": event_type}
         except Exception as e:
+            logger.error("Error handling Stripe webhook: %s", str(e), exc_info=True)
             raise HTTPException(status_code=400, detail=str(e))
 
     @staticmethod
@@ -425,47 +685,163 @@ class EmailService:
             return False
 
     @staticmethod
+    def _booking_trip_and_tour(db: Session, booking: models.Booking):
+        tour = db.query(models.Tour).filter(models.Tour.id == booking.tour_id).first()
+        trip = db.query(models.Trip).filter(models.Trip.id == tour.trip_id).first() if tour else None
+        return trip, tour
+
+    @staticmethod
     def send_booking_confirmation(db: Session, booking_id: str):
+        """Fires right after a booking record is created (admin/portal flow, before
+        payment). Deliberately omits the payment-summary card — see
+        send_payment_receipt for the post-payment version with amount/transaction ID."""
+        from .email_templates import booking_confirmation_email
+
         booking = BookingCRUD.get_by_id(db, booking_id)
         if not booking:
             return
         user = UserCRUD.get_by_id(db, booking.customer_id)
-        if user:
-            EmailService._send(
-                user.email,
-                "Booking Confirmation",
-                f"Your booking {booking_id} is confirmed. Total: {booking.total_price}",
-            )
+        if not user:
+            return
+        trip, tour = EmailService._booking_trip_and_tour(db, booking)
+
+        subject, html = booking_confirmation_email(
+            customer_name=user.full_name or user.email,
+            trip_name=(trip.title if trip else None) or "Your trip",
+            destination=trip.destination if trip else "",
+            departure_date=tour.departure_date if tour else None,
+            return_date=tour.return_date if tour else None,
+            duration_days=trip.duration_days if trip else None,
+            travelers=len(booking.participants) or 1,
+            meeting_point=None,
+            hero_image=trip.cover_image if trip else None,
+            booking_id=booking.id,
+            amount_paid=0.0,
+            currency="EUR",
+            payment_method="—",
+            transaction_id=None,
+            trip_url=f"{settings.TRIPS_SITE_URL}/trips/{trip.slug}" if trip and trip.slug else None,
+        )
+        # Booking-created (pre-payment) email doesn't need the payment card at all —
+        # reuse of the confirmation layout above still gives duration/dates/travelers,
+        # which is what matters at this stage.
+        EmailService._send(user.email, "Booking received — " + subject.split("—", 1)[-1].strip(), html)
 
     @staticmethod
     def send_payment_receipt(db: Session, payment_id: str):
+        """The 'Booking Confirmation Email (Payment Successful)' — fired once a
+        Stripe/PayPal payment actually completes."""
+        from .email_templates import booking_confirmation_email
+
         payment = PaymentCRUD.get_by_id(db, payment_id)
         if not payment:
             return
         booking = BookingCRUD.get_by_id(db, payment.booking_id)
-        if booking:
-            user = UserCRUD.get_by_id(db, booking.customer_id)
-            if user:
-                EmailService._send(
-                    user.email,
-                    "Payment Receipt",
-                    f"Payment of {payment.amount} {payment.currency} received.",
-                )
+        if not booking:
+            return
+        user = UserCRUD.get_by_id(db, booking.customer_id)
+        if not user:
+            return
+        trip, tour = EmailService._booking_trip_and_tour(db, booking)
+
+        subject, html = booking_confirmation_email(
+            customer_name=payment.customer_name or user.full_name or user.email,
+            trip_name=(trip.title if trip else None) or "Your trip",
+            destination=trip.destination if trip else "",
+            departure_date=tour.departure_date if tour else None,
+            return_date=tour.return_date if tour else None,
+            duration_days=trip.duration_days if trip else None,
+            travelers=len(booking.participants) or 1,
+            meeting_point=None,
+            hero_image=trip.cover_image if trip else None,
+            booking_id=booking.id,
+            amount_paid=payment.amount,
+            currency=payment.currency or "EUR",
+            payment_method=payment.method or "card",
+            transaction_id=payment.stripe_payment_intent_id or payment.provider_ref,
+            trip_url=f"{settings.TRIPS_SITE_URL}/trips/{trip.slug}" if trip and trip.slug else None,
+        )
+        EmailService._send(user.email, subject, html)
 
     @staticmethod
     def send_invoice(db: Session, booking_id: str):
+        from .email_templates import invoice_email
+
         invoice = InvoiceCRUD.get_by_booking(db, booking_id)
         if not invoice:
             return
         booking = BookingCRUD.get_by_id(db, invoice.booking_id)
-        if booking:
-            user = UserCRUD.get_by_id(db, booking.customer_id)
-            if user:
-                EmailService._send(
-                    user.email,
-                    f"Invoice {invoice.number}",
-                    f"Your invoice {invoice.number} is ready.",
-                )
+        if not booking:
+            return
+        user = UserCRUD.get_by_id(db, booking.customer_id)
+        if not user:
+            return
+        trip, _tour = EmailService._booking_trip_and_tour(db, booking)
+        payment = (
+            db.query(models.Payment)
+            .filter(models.Payment.booking_id == booking.id, models.Payment.status == "completed")
+            .order_by(models.Payment.created_at.desc())
+            .first()
+        )
+        currency = (payment.currency if payment else None) or "EUR"
+        travelers = len(booking.participants) or 1
+
+        line_items = [
+            (
+                (trip.title if trip else None) or "Trip package",
+                f"{travelers} traveler{'s' if travelers != 1 else ''}",
+                booking.total_price or 0.0,
+            )
+        ]
+
+        subject, html = invoice_email(
+            customer_name=(payment.customer_name if payment else None) or user.full_name or user.email,
+            customer_email=user.email,
+            invoice_number=invoice.number,
+            booking_id=booking.id,
+            trip_name=(trip.title if trip else None) or "Your trip",
+            issued_at=invoice.issued_at,
+            line_items=line_items,
+            subtotal=booking.total_price or 0.0,
+            tax_amount=None,
+            total=booking.total_price or 0.0,
+            currency=currency,
+            payment_method=(payment.method if payment else None) or "—",
+            transaction_id=(payment.stripe_payment_intent_id or payment.provider_ref) if payment else None,
+            # Public, unauthenticated route — the guest-checkout customer this email
+            # goes to has no portal login, unlike GET /api/v1/payments/invoices/{id}/pdf.
+            download_url=f"{settings.APP_URL}/we-travel/api/v1/public/bookings/{booking.id}/invoice.pdf",
+        )
+        EmailService._send(user.email, subject, html)
+
+    @staticmethod
+    def send_welcome_email(db: Session, user_id: str):
+        from .email_templates import welcome_email
+
+        user = UserCRUD.get_by_id(db, user_id)
+        if not user:
+            return
+
+        featured_trip = (
+            db.query(models.Trip)
+            .filter(models.Trip.status != models.TripStatus.DRAFT, models.Trip.slug.isnot(None))
+            .order_by(models.Trip.created_at.desc())
+            .first()
+        )
+        featured_image = None
+        if featured_trip:
+            metadata = _parse_trip_metadata(featured_trip)
+            featured_image = featured_trip.cover_image or next(iter(metadata.get("gallery") or []), None)
+            if not (featured_image and str(featured_image).startswith("http")):
+                featured_image = None
+
+        subject, html = welcome_email(
+            customer_name=user.full_name or user.email,
+            trips_url=settings.TRIPS_SITE_URL,
+            featured_trip_name=(featured_trip.title or featured_trip.destination) if featured_trip and featured_image else None,
+            featured_trip_image=featured_image,
+        )
+        EmailService._send(user.email, subject, html)
 
     @staticmethod
     def send_password_reset(db: Session, user_id: str, token: str):
@@ -475,37 +851,9 @@ class EmailService:
             EmailService._send(user.email, "Password Reset", f"Reset your password: {reset_url}")
 
     @staticmethod
-    def _trip_card_html(card_trip: models.Trip) -> str:
-        """One cell of the 2-up 'more trips' grid — table-based so it actually
-        renders as a grid in Outlook/Gmail/Apple Mail, not just modern browsers."""
-        metadata = _parse_trip_metadata(card_trip)
-        image = card_trip.cover_image or next(iter(metadata.get("gallery") or []), None)
-        name = card_trip.title or card_trip.destination or "Trip"
-        teaser = next(iter(_trip_description(card_trip, metadata)), "")
-        if len(teaser) > 70:
-            teaser = teaser[:67].rsplit(" ", 1)[0] + "…"
-        price = _trip_price(card_trip, metadata)
-        url = f"{settings.TRIPS_SITE_URL}/trips/{card_trip.slug}"
-
-        image_html = (
-            f'<img src="{image}" width="220" alt="{name}" style="width:100%; max-width:220px; height:120px; object-fit:cover; display:block; border-radius:8px;">'
-            if image and str(image).startswith("http")
-            else f'<div style="width:100%; max-width:220px; height:120px; border-radius:8px; background:#E5E7EB;"></div>'
-        )
-
-        return f"""
-        <td width="50%" valign="top" style="padding: 0 8px 24px;">
-          <a href="{url}" style="text-decoration:none; color:inherit;">
-            {image_html}
-            <div style="font-size:0.95rem; font-weight:700; color:#1F2937; margin-top:10px;">{name}</div>
-            {f'<div style="font-size:0.8rem; color:#6B7280; margin-top:4px; line-height:1.4;">{teaser}</div>' if teaser else ''}
-            <div style="font-size:0.78rem; color:#0EA5B7; font-weight:700; margin-top:6px;">{price + ' · ' if price else ''}View trip →</div>
-          </a>
-        </td>
-        """
-
-    @staticmethod
     def _new_trip_email(db: Session, trip: models.Trip) -> tuple[str, str]:
+        from .email_templates import new_trip_email
+
         metadata = _parse_trip_metadata(trip)
         trip_name = trip.title or trip.destination or "a new trip"
         trip_url = f"{settings.TRIPS_SITE_URL}/trips/{trip.slug}"
@@ -518,91 +866,18 @@ class EmailService:
             f"{trip.duration_days} day{'s' if trip.duration_days != 1 else ''}" if trip.duration_days else None
         )
         price = _trip_price(trip, metadata)
-
         hero_image = trip.cover_image or next(iter(metadata.get("gallery") or []), None)
-        has_hero = bool(hero_image and str(hero_image).startswith("http"))
 
-        price_badge = (
-            f'<span style="background:#0EA5B7; color:#fff; font-size:0.72rem; font-weight:800; padding:6px 12px; border-radius:999px; display:inline-block;">{price}</span>'
-            if price else ""
+        return new_trip_email(
+            trip_name=trip_name,
+            destination=trip.destination or "",
+            dates_label=dates_line,
+            duration_days=trip.duration_days,
+            price=price,
+            hero_image=hero_image,
+            description=short_description or None,
+            trip_url=trip_url,
         )
-
-        # Table `background` attribute (old-school HTML, honored by Outlook) plus a CSS
-        # background-image (honored by Gmail/Apple Mail) — the two together cover the
-        # email clients that matter without needing a VML fallback.
-        hero_html = f"""
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" background="{hero_image}"
-          style="background-image:url('{hero_image}'); background-size:cover; background-position:center; border-radius:12px; height:260px;">
-          <tr><td style="padding:16px; text-align:right;">{price_badge}</td></tr>
-          <tr><td valign="bottom" style="padding:0;">
-            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:rgba(17,24,39,0.55); border-radius:0 0 12px 12px;">
-              <tr><td style="padding:16px 20px;">
-                <div style="font-size:0.68rem; font-weight:700; letter-spacing:0.1em; color:#fff; text-transform:uppercase; opacity:0.9;">New trip</div>
-                <div style="font-size:1.5rem; font-weight:800; color:#fff; line-height:1.2;">{trip_name}</div>
-              </td></tr>
-            </table>
-          </td></tr>
-        </table>
-        """ if has_hero else ""
-
-        # A handful of other live trips to feature underneath, mirroring how
-        # marketing "new arrival" emails cross-sell related listings.
-        other_trips = (
-            db.query(models.Trip)
-            .filter(models.Trip.id != trip.id, models.Trip.status != models.TripStatus.DRAFT, models.Trip.slug.isnot(None))
-            .order_by(models.Trip.created_at.desc())
-            .limit(8)
-            .all()
-        )
-        other_trips = [t for t in other_trips if _is_public_trip(t, _parse_trip_metadata(t))][:4]
-
-        if other_trips:
-            rows_html = ""
-            for i in range(0, len(other_trips), 2):
-                pair = other_trips[i:i + 2]
-                cells = "".join(EmailService._trip_card_html(t) for t in pair)
-                if len(pair) == 1:
-                    cells += '<td width="50%">&nbsp;</td>'
-                rows_html += f'<tr>{cells}</tr>'
-            more_trips_section = f"""
-            <tr><td style="padding: 8px 24px 0;">
-              <div style="border-top:1px solid #E5E7EB; margin: 8px 0 24px;"></div>
-              <div style="font-size:0.7rem; font-weight:700; letter-spacing:0.1em; color:#0EA5B7; text-transform:uppercase; margin-bottom:6px;">More trips</div>
-              <div style="font-size:1.3rem; font-weight:800; color:#1F2937; margin-bottom:18px;">You might also like</div>
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>{rows_html}</tr></table>
-            </td></tr>
-            """
-        else:
-            more_trips_section = ""
-
-        subject = f"New trip published: {trip_name}"
-        body = f"""
-        <div style="background:#F3F4F1; padding: 24px 12px; font-family: Arial, Helvetica, sans-serif;">
-        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px; margin:0 auto; background:#fff; border-radius:16px; overflow:hidden;">
-          <tr><td style="background:#1F2937; padding: 18px 24px;">
-            <span style="color:#fff; font-size:1rem; font-weight:800; letter-spacing:0.05em;">🅰 ARTCHITECTOURS</span>
-          </td></tr>
-          <tr><td style="padding: 24px 24px 0;">
-            {hero_html}
-            {'' if has_hero else '<div style="font-size:0.7rem; font-weight:700; letter-spacing:0.1em; color:#0EA5B7; text-transform:uppercase; margin: 0 0 8px;">New trip</div>'}
-            {'' if has_hero else f'<div style="font-size:1.6rem; font-weight:800; color:#1F2937; line-height:1.2; margin-bottom:12px;">{trip_name}</div>'}
-            <div style="height:20px; line-height:20px;">&nbsp;</div>
-            {f'<p style="margin: 0 0 16px; line-height: 1.6; color: #4B5563; font-size:0.9rem;">{short_description}</p>' if short_description else ''}
-            <table role="presentation" cellpadding="0" cellspacing="0" style="margin-bottom:20px;"><tr>
-              {f'<td style="padding-right:24px;"><div style="font-size:0.68rem; color:#9CA3AF; text-transform:uppercase; letter-spacing:0.05em;">Dates</div><div style="font-size:0.85rem; color:#1F2937; font-weight:700;">{dates_line}</div></td>' if dates_line else ''}
-              {f'<td><div style="font-size:0.68rem; color:#9CA3AF; text-transform:uppercase; letter-spacing:0.05em;">Price</div><div style="font-size:0.85rem; color:#1F2937; font-weight:700;">{price}</div></td>' if price else ''}
-            </tr></table>
-            <a href="{trip_url}" style="background: #0EA5B7; color: #fff; padding: 13px 32px; border-radius: 8px; text-decoration: none; font-weight: 700; font-size:0.85rem; display: inline-block; margin-bottom: 8px;">View Trip</a>
-          </td></tr>
-          {more_trips_section}
-          <tr><td style="background:#1F2937; padding: 20px 24px; margin-top: 16px;">
-            <p style="margin:0 0 8px; font-size:0.72rem; color:#9CA3AF; line-height:1.6;">You're receiving this email because you subscribed to Artchitectours trip updates.</p>
-            <p style="margin:0; font-size:0.72rem; color:#6B7280;">Artchitectours · Barcelona, Spain</p>
-          </td></tr>
-        </table>
-        </div>
-        """.strip()
-        return subject, body
 
     @staticmethod
     def notify_subscribers_of_new_trip(db: Session, trip: models.Trip):
@@ -762,6 +1037,9 @@ class PayPalWebhookService:
                         BookingCRUD.update_status(db, booking, models.BookingStatus.CONFIRMED)
                         EmailService.send_payment_receipt(db, payment.id)
                         EmailService.send_invoice(db, booking.id)
+                    enqueue_and_broadcast(db, "payment.completed", {
+                        "id": payment.id, "booking_id": payment.booking_id, "amount": payment.amount,
+                    })
         return {"status": "processed", "event_type": event_type}
 
 
@@ -771,23 +1049,31 @@ class PayPalWebhookService:
 class RefundService:
     @staticmethod
     def create_stripe_refund(
-        db: Session, payment_id: str, amount: float, reason: Optional[str] = None
+        db: Session, payment_id: str, amount: float, reason: Optional[str] = None, idempotency_key: Optional[str] = None
     ) -> dict:
         if not settings.STRIPE_SECRET_KEY:
             raise HTTPException(status_code=503, detail="Stripe not configured")
         payment = PaymentCRUD.get_by_id(db, payment_id)
         if not payment:
             raise HTTPException(status_code=404, detail="Payment not found")
-        if payment.status != "completed":
-            raise HTTPException(status_code=400, detail="Only completed payments can be refunded")
+        if payment.status not in ("completed", "partially_refunded"):
+            raise HTTPException(status_code=400, detail="Only completed or partially refunded payments can be refunded")
         try:
             from .integrations.stripe import StripeClient
+            target_intent = payment.stripe_payment_intent_id or payment.provider_ref
             result = StripeClient.create_refund(
-                payment_intent_id=payment.provider_ref,
+                payment_intent_id=target_intent,
                 amount_cents=int(amount * 100),
+                reason=reason,
+                idempotency_key=idempotency_key,
             )
             refund = RefundCRUD.create(db, payment_id=payment.id, amount=amount, reason=reason)
             RefundCRUD.update_status(db, refund, result["status"])
+
+            new_refunded = (payment.refunded_amount or 0.0) + amount
+            new_status = "refunded" if new_refunded >= payment.amount else "partial"
+            PaymentCRUD.update_refund_info(db, payment, new_status, new_refunded)
+
             return {"refund_id": refund.id, "provider_refund_id": result["refund_id"], "status": result["status"]}
         except Exception as e:
             raise HTTPException(status_code=400, detail=str(e))

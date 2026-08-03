@@ -41,6 +41,8 @@ def init_db():
     for service in services:
         try:
             importlib.import_module(f"backend.{service}.app.models")
+        except ModuleNotFoundError:
+            pass
         except Exception as e:
             print(f"[Warning] Failed to import models for {service}: {e}")
 

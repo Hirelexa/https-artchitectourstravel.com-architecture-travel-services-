@@ -24,7 +24,8 @@ class Settings(BaseSettings):
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
     # Stripe
-    STRIPE_SECRET_KEY: Optional[str] = None
+    STRIPE_PUBLISHABLE_KEY: Optional[str] = "pk_test_51PrEHfP2HFbEuYg0jBzH6EVrrt23f6XnqNxIuDlE2GgGRowegTbveyqReAvWLiPKCJn0XgQ14EXOpiUSLZBQcrSK00tpfU4UWU"
+    STRIPE_SECRET_KEY: Optional[str] = "sk_test_51PrEHfP2HFbEuYg0ccIu1DjEAJ8A9mcMKoye7nILwyRpqI5xMQY1ecIyVErKVDedHCihZJ4sGORBMICThTfwjKxr008WVio2qs"
     STRIPE_WEBHOOK_SECRET: Optional[str] = None
 
     # PayPal
@@ -51,6 +52,15 @@ class Settings(BaseSettings):
 
     # Redis
     REDIS_URL: str = "redis://localhost:6379/0"
+
+    # Cross-service webhook mesh (realtime sync between trip/tours/we_travel services)
+    WEBHOOK_SHARED_SECRET: str = "dev-webhook-shared-secret-change-me"
+    # trip-service runs standalone on its own port (docker-compose "trip-service"),
+    # while tours_service/we_travel_service only run mounted inside the combined
+    # root `main.py` app (port 8000) at /tours and /we-travel respectively.
+    TRIP_SERVICE_URL: str = "http://localhost:8007"
+    TOURS_SERVICE_URL: str = "http://localhost:8000/tours"
+    WE_TRAVEL_SERVICE_URL: str = "http://localhost:8000/we-travel"
 
     # App
     APP_ENV: str = "development"
