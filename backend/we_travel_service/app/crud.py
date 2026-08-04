@@ -2022,12 +2022,75 @@ class PublicTourCRUD:
 #  onto the same shape tours_service's seeded destinations use, so
 #  architectural-canvas can merge both sources into one listing.
 # ════════════════════════════════════════
+_COUNTRY_TO_CONTINENT = {
+    "Austria": "Europe",
+    "Belgium": "Europe",
+    "Czech Republic": "Europe",
+    "Denmark": "Europe",
+    "Finland": "Europe",
+    "France": "Europe",
+    "Georgia": "Europe",
+    "Germany": "Europe",
+    "Greece": "Europe",
+    "Hungary": "Europe",
+    "Italy": "Europe",
+    "Latvia": "Europe",
+    "Lithuania": "Europe",
+    "Netherlands": "Europe",
+    "Norway": "Europe",
+    "Poland": "Europe",
+    "Portugal": "Europe",
+    "Romania": "Europe",
+    "Russia": "Europe",
+    "Slovenia": "Europe",
+    "Spain": "Europe",
+    "Sweden": "Europe",
+    "Switzerland": "Europe",
+    "Turkey": "Europe",
+    "United Kingdom": "Europe",
+    "Armenia": "Europe",
+    
+    "China": "Asia",
+    "India": "Asia",
+    "Indonesia": "Asia",
+    "Japan": "Asia",
+    "Malaysia": "Asia",
+    "Singapore": "Asia",
+    "South Korea": "Asia",
+    "Thailand": "Asia",
+    
+    "Azerbaijan": "Middle East",
+    "Bahrain": "Middle East",
+    "Iran": "Middle East",
+    "Qatar": "Middle East",
+    "United Arab Emirates": "Middle East",
+    
+    "Morocco": "Africa",
+    "South Africa": "Africa",
+    
+    "Canada": "North & Central America",
+    "Cuba": "North & Central America",
+    "Mexico": "North & Central America",
+    "Panama": "North & Central America",
+    "United States": "North & Central America",
+    
+    "Argentina": "South America",
+    "Brazil": "South America",
+    "Chile": "South America",
+    "Colombia": "South America",
+    "Peru": "South America",
+    "Uruguay": "South America",
+    "Venezuela": "South America",
+    
+    "Australia": "Oceania",
+}
+
 def destination_to_public_out(dest: models.Destination) -> dict:
     return {
         "slug": dest.slug,
         "name": dest.name,
         "country": dest.country,
-        "continent": dest.region or "Other",
+        "continent": _COUNTRY_TO_CONTINENT.get(dest.country) or dest.region or "Other",
         "image": dest.cover_image or _PLACEHOLDER_IMAGE,
         "description": dest.description or "",
         "sourceUrl": None,
@@ -2090,13 +2153,12 @@ class PublicDestinationCRUD:
 
     @staticmethod
     def list_public_regions(db: Session) -> list:
-        rows = (
-            db.query(models.Destination.region, func.count(models.Destination.id))
-            .filter(models.Destination.slug.isnot(None), models.Destination.region.isnot(None))
-            .group_by(models.Destination.region)
-            .order_by(models.Destination.region)
-            .all()
-        )
-        return [{"region": name, "count": count} for name, count in rows]
+        destinations = db.query(models.Destination).filter(models.Destination.slug.isnot(None)).all()
+        counts = {}
+        for d in destinations:
+            continent = _COUNTRY_TO_CONTINENT.get(d.country) or d.region or "Other"
+            if continent:
+                counts[continent] = counts.get(continent, 0) + 1
+        return [{"region": name, "count": count} for name, count in sorted(counts.items())]
 
 

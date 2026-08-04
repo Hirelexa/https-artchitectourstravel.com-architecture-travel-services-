@@ -1,3 +1,5 @@
+import asyncio
+import redis
 from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 
@@ -11,9 +13,9 @@ async def stream(request: Request):
     async def event_generator():
         redis_client = get_async_redis()
         pubsub = redis_client.pubsub()
-        await pubsub.subscribe(CHANNEL)
         try:
-            yield "retry: 3000\n\n"
+            await pubsub.subscribe(CHANNEL)
+            yield "retry: 10000\n\n"
             while True:
                 if await request.is_disconnected():
                     break
@@ -22,9 +24,19 @@ async def stream(request: Request):
                     yield f"data: {message['data']}\n\n"
                 else:
                     yield ": keepalive\n\n"
+        except (redis.RedisError, ConnectionError, OSError) as e:
+            print(f"[Realtime Stream - tours] Redis connection failed (is Redis running?): {e}")
+            yield "event: error\ndata: Realtime updates unavailable (Redis offline)\n\n"
+            return
         finally:
-            await pubsub.unsubscribe(CHANNEL)
-            await pubsub.aclose()
+            try:
+                await pubsub.unsubscribe(CHANNEL)
+            except Exception:
+                pass
+            try:
+                await pubsub.aclose()
+            except Exception:
+                pass
 
     return StreamingResponse(
         event_generator(),
