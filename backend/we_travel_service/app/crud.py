@@ -464,7 +464,7 @@ class TripCRUD:
 
     @staticmethod
     def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.Trip]:
-        trips = db.query(models.Trip).offset(skip).limit(limit).all()
+        trips = db.query(models.Trip).order_by(models.Trip.created_at.desc()).offset(skip).limit(limit).all()
         return [TripCRUD._complete_if_past(db, t) for t in trips]
 
     @staticmethod
@@ -497,6 +497,31 @@ class TripCRUD:
         db.query(models.TripPublishNotification).filter(models.TripPublishNotification.trip_id == trip.id).delete()
         db.query(models.TripReview).filter(models.TripReview.trip_id == trip.id).delete()
         db.query(models.Resource).filter(models.Resource.trip_id == trip.id).delete()
+
+        tour_ids = [
+            row[0] for row in
+            db.query(models.Tour.id).filter(models.Tour.trip_id == trip.id).all()
+        ]
+        if tour_ids:
+            booking_ids = [
+                row[0] for row in
+                db.query(models.Booking.id).filter(models.Booking.tour_id.in_(tour_ids)).all()
+            ]
+            if booking_ids:
+                payment_ids = [
+                    row[0] for row in
+                    db.query(models.Payment.id).filter(models.Payment.booking_id.in_(booking_ids)).all()
+                ]
+                if payment_ids:
+                    db.query(models.Refund).filter(models.Refund.payment_id.in_(payment_ids)).delete(synchronize_session=False)
+                db.query(models.Payment).filter(models.Payment.booking_id.in_(booking_ids)).delete(synchronize_session=False)
+                db.query(models.SupplierPayment).filter(models.SupplierPayment.booking_id.in_(booking_ids)).delete(synchronize_session=False)
+                db.query(models.Invoice).filter(models.Invoice.booking_id.in_(booking_ids)).delete(synchronize_session=False)
+                db.query(models.BookingParticipant).filter(models.BookingParticipant.booking_id.in_(booking_ids)).delete(synchronize_session=False)
+                db.query(models.TripReview).filter(models.TripReview.booking_id.in_(booking_ids)).delete(synchronize_session=False)
+                db.query(models.Booking).filter(models.Booking.tour_id.in_(tour_ids)).delete(synchronize_session=False)
+            db.query(models.GuideAssignment).filter(models.GuideAssignment.tour_id.in_(tour_ids)).delete(synchronize_session=False)
+
         db.query(models.Tour).filter(models.Tour.trip_id == trip.id).delete()
         db.delete(trip)
         db.commit()
