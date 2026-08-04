@@ -8,6 +8,7 @@ load_dotenv(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env"))
 
 from fastapi import FastAPI, Depends
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from backend.database import init_db, SessionLocal, get_db
 
@@ -237,6 +238,10 @@ app.mount("/tours", tours_service.app)
 app.mount("/we-travel", we_travel_service.app)
 app.mount("/brevo", brevo_services.app)
 
+# Serve local uploads static files from root
+os.makedirs("uploads", exist_ok=True)
+app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")
+
 # Trip service defines its own routes with an absolute "/api/v1/trip/..." prefix
 # already baked in, so restore that prefix after Starlette strips it on mount.
 app.mount("/api/v1/trip", PrefixRestorerMiddleware(trip_service.app, "/api/v1/trip"))
@@ -313,7 +318,7 @@ if __name__ == "__main__":
     import uvicorn
 
     port = int(os.getenv("PORT", "8000"))
-    uvicorn.run("main:app", host="0.0.0.0", port=port, reload=True)
+    uvicorn.run("main:app", host="0.0.0.0", port=port, reload=True, reload_dirs=["backend"])
 
 # Force reload trigger 2026-07-20-blog-tag-fixed
 
