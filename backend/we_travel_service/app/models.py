@@ -201,6 +201,8 @@ class Trip(Base):
     end_date       = Column(DateTime(timezone=True), nullable=True)
     status         = Column(Enum(TripStatus), default=TripStatus.DRAFT)
     trip_metadata  = Column(Text, nullable=True)
+    customizable   = Column(Boolean, default=False, nullable=True)
+    duration       = Column(String, nullable=True)
     created_at     = Column(DateTime(timezone=True), server_default=func.now())
     updated_at     = Column(DateTime(timezone=True), onupdate=func.now())
 
