@@ -1,0 +1,226 @@
+{
+  "we_travel.trips": {
+    "columns": [
+      "id",
+      "title",
+      "destination",
+      "destination_id",
+      "description",
+      "duration_days",
+      "min_pax",
+      "max_pax",
+      "cover_image",
+      "includes",
+      "excludes",
+      "category",
+      "slug",
+      "start_date",
+      "end_date",
+      "status",
+      "trip_metadata",
+      "created_at",
+      "updated_at"
+    ],
+    "rows": [
+      [
+        "e3616637-2683-4aff-9814-2c255fbd6002",
+        "Jakarta: The Old City of Batavia",
+        "jakarta",
+        null,
+        "The Kota Tua of Jakarta, also known as the Old Batavia, is a small area in Jakarta, Indonesia. This special area has an area of 1.3 square kilometers across North Jakarta and West Jakarta. Nicknamed “Jewel of Asia” and “Queen of the East” in the 16th century by European sailors, Old Jakarta is considered a trade center for the Asian continent because of its strategic location and abundant resources.\n\nIn this guided tour by an architect we’ll start at Fatahillah Square and its surroundings. We’ll start seeing three museums: the Fatahillah Museum, the Jakarta History Museum and the Museum of Fine Arts and Ceramics.\n\nThen we’ll head to the famous restaurant Cafe Batavia, one of the landmarks of the old city.\n\nCross Kali Besar, a large river that has been renovated to be cleaner and more attractive to go to Jembatan Kota Intan, an old historic bridge.\n\nAnd lastly we can take the public transport to go to the harbor of Pelabuhan Sunda Kelapa.\n\nIn this guided tour with an architect you will be able to discover some of the landmarks and historic places of the well-known Old Batavia, the Old City of Jakarta.",
+        1,
+        5,
+        25,
+        "https://www.artchitectours.com/wp-content/uploads/2020/02/Jakarta_Batavia_%C2%A9-CEphoto-Uwe-Aranas.jpg",
+        null,
+        null,
+        "Shared Group",
+        "jakarta-the-old-city-of-batavia",
+        null,
+        null,
+        "UPCOMING",
+        "{\"about\":\"The Kota Tua of Jakarta, also known as the Old Batavia, is a small area in Jakarta, Indonesia. This special area has an area of 1.3 square kilometers across North Jakarta and West Jakarta. Nicknamed “Jewel of Asia” and “Queen of the East” in the 16th century by European sailors, Old Jakarta is considered a trade center for the Asian continent because of its strategic location and abundant resources.\\n\\nIn this guided tour by an architect we’ll start at Fatahillah Square and its surroundings. We’ll start seeing three museums: the Fatahillah Museum, the Jakarta History Museum and the Museum of Fine Arts and Ceramics.\\n\\nThen we’ll head to the famous restaurant Cafe Batavia, one of the landmarks of the old city.\\n\\nCross Kali Besar, a large river that has been renovated to be cleaner and more attractive to go to Jembatan Kota Intan, an old historic bridge.\\n\\nAnd lastly we can take the public transport to go to the harbor of Pelabuhan Sunda Kelapa.\\n\\nIn this guided tour with an architect you will be able to discover some of the landmarks and historic places of the well-known Old Batavia, the Old City of Jakarta.\",\"tripType\":\"trip\",\"tripOffered\":\"oneTime\",\"visibility\":\"public\",\"gallery\":[\"https://www.artchitectours.com/wp-content/uploads/2020/02/Jakarta_Batavia_%C2%A9-CEphoto-Uwe-Aranas.jpg\",\"https://www.artchitectours.com/wp-content/uploads/2020/02/Jakarta_Batavia_Copyright_Wikimedia_Martijn.jpg\"],\"includedItems\":[],\"notIncludedItems\":[],\"highlights\":[],\"hotels\":[{\"id\":\"hotel-1785396019560\",\"image\":\"\",\"title\":\"\",\"location\":\"\",\"price\":\"\",\"rating\":\"\"}],\"transport\":[],\"customParagraphs\":[],\"packages\":[],\"addons\":[],\"offeringAddons\":true,\"carbonOffset\":false,\"carbonPayer\":\"participant\",\"carbonPercentage\":1,\"checkoutQuestions\":[],\"tasks\":[],\"eSignature\":{\"enabled\":false},\"settings\":{},\"groupSize\":{\"min\":5,\"max\":25}}",
+        "2026-07-29 06:13:27.097517+00:00",
+        "2026-07-30 07:20:35.650572+00:00"
+      ],
+      [
+        "ace8919b-4000-4821-a3e9-e194cc5cd059",
+        "JAKARTA- CITY CENTER",
+        "jakarta",
+        null,
+        "n the middle of the city of Jakarta there are many contemporary high-rises buildings with large malls. We’ll discover some of them in this guided tour by a professional architect.\n\nStarting at Hotel Indonesia Roundabout with the Selamat Datang Monument, which it’s surrounded by some of the tallest buildings in Indonesia. Really close we find two shopping malls, the Plaza Indonesia and the Grand Indonesia by CallisonRTKL, the site is made up of a series of courtyards and gardens that connect the spaces throughout the project while maintaining the historical integrity of the existing buildings and buffering the project from the city streets.\n\nThen we’ll head to Thamrin Nine by Kohn Pedersen Fox Associates, the tallest office building in Indonesia, completed in 2022. The development is most identifiable through the juxtaposition of two paired geometric towers. Their architectural composition is defined by strong cubic forms and projecting rectangular volumes.\n\nNext to it there’s the UOB Plaza building. Then we’ll head to Wisma 46 Tower (Denton Corker Marshall). The 48 storey office tower is 262m tall and has a modern design with a curved shape like a pen and fully covered by square patterned glass.\n\nThen we’ll walk along Jalan Sudirman to enjoy the very wide sidewalks between tall buildings, stop by to see the futuristic Gelora Bung Karno pedestrian bridge.\n\nWe’ll end our tour with a project really close to the last one, the largest Indonesia’s rejuvenated sport complex Gelora Bung Karno and some commercial centre with loads of shops, offices and hotels nearby.\n\nDiscover this city center tour in Jakarta with a professional guide architect and enjoy the tall skyscrapers and majestic buildings from the city.",
+        5,
+        5,
+        25,
+        "https://www.artchitectours.com/wp-content/uploads/2020/02/Jakarta_City_Center_Copyright_Wikimedia_musnahterinjak.jpg",
+        null,
+        null,
+        "Shared Group",
+        "jakarta-city-center",
+        null,
+        null,
+        "UPCOMING",
+        "{\"tripType\":\"tour\",\"gallery\":[]}",
+        "2026-07-30 09:51:27.349027+00:00",
+        null
+      ]
+    ]
+  },
+  "we_travel.destinations": {
+    "columns": [
+      "id",
+      "slug",
+      "name",
+      "country",
+      "region",
+      "description",
+      "cover_image",
+      "is_featured",
+      "destination_type"
+    ],
+    "rows": []
+  },
+  "we_travel.itineraries": {
+    "columns": [
+      "id",
+      "trip_id",
+      "day_number",
+      "title",
+      "description",
+      "overnight_city"
+    ],
+    "rows": [
+      [
+        "2e944ffd-3590-4480-a1bf-a25cba5ef10d",
+        "e3616637-2683-4aff-9814-2c255fbd6002",
+        1,
+        "Fatahillah Square & Colonial Core",
+        "Fatahillah Square (Taman Fatahillah): Start early to beat the heat in the main cobblestone plaza of old Batavia",
+        null
+      ],
+      [
+        "bff6465f-8584-403c-8a85-c99e9ecd1ad9",
+        "e3616637-2683-4aff-9814-2c255fbd6002",
+        1,
+        "Lunch at Café Batavia: Dine in an iconic 1830s two-story colonial building overlooking the main square.",
+        "Lunch at Café Batavia: Dine in an iconic 1830s two-story colonial building overlooking the main square.",
+        null
+      ]
+    ]
+  },
+  "we_travel.trip_packages": {
+    "columns": [
+      "id",
+      "trip_id",
+      "name",
+      "price",
+      "type",
+      "min_pax",
+      "max_pax",
+      "description"
+    ],
+    "rows": []
+  },
+  "we_travel.site_reviews": {
+    "columns": [
+      "id",
+      "trip_title",
+      "month",
+      "year",
+      "content",
+      "created_at"
+    ],
+    "rows": []
+  },
+  "we_travel.payments": {
+    "columns": [
+      "id",
+      "booking_id",
+      "amount",
+      "currency",
+      "method",
+      "status",
+      "provider_ref",
+      "created_at"
+    ],
+    "rows": [
+      [
+        "5cd6aa50-9951-4a75-a6bf-b045e39e8f73",
+        "5fed634c-d5b8-4d3a-93b5-503fde4bc5e5",
+        0.0,
+        "EUR",
+        "card",
+        "pending",
+        null,
+        "2026-07-30 09:57:28.401909+00:00"
+      ]
+    ]
+  },
+  "we_travel.blog_posts": {
+    "columns": [
+      "id",
+      "title",
+      "slug",
+      "body",
+      "excerpt",
+      "cover_image",
+      "is_published",
+      "published_at",
+      "author_id",
+      "tags"
+    ],
+    "rows": []
+  },
+  "we_travel.users": {
+    "columns": [
+      "id",
+      "email",
+      "hashed_password",
+      "full_name",
+      "role",
+      "is_active",
+      "created_at"
+    ],
+    "rows": [
+      [
+        "c27107c8-5905-4984-bc6a-2cc4f178646d",
+        "admin@artchitectourstravel.com",
+        "$2b$12$AyU8gfNltF0H8kSDY/rWh.qxbPyQM4o1.TT9vVMKecg.qpdq8WjCa",
+        "Admin Artchitectours",
+        "ADMIN",
+        true,
+        "2026-07-27 16:56:26.548622+00:00"
+      ],
+      [
+        "0ffa23fc-ce29-42b9-848a-ac63816866e2",
+        "john.cooper@gmail.com",
+        "$2b$12$LlJaF9477Vrt3eqeYK72i.jYbLSwJ/RCsSp4IP7cllOMBWdlA2xTu",
+        "john cooper",
+        "CUSTOMER",
+        true,
+        "2026-07-30 09:57:28.085240+00:00"
+      ]
+    ]
+  },
+  "trip.trips": {
+    "columns": [
+      "id",
+      "slug",
+      "destination",
+      "country",
+      "region",
+      "image_url",
+      "month",
+      "dates",
+      "price",
+      "status",
+      "duration",
+      "map_x",
+      "map_y",
+      "wetravel_uuid",
+      "we_travel_trip_id",
+      "created_at"
+    ],
+    "rows": []
+  }
+}
