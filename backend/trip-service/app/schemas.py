@@ -173,13 +173,16 @@ class InquiryCreateSchema(BaseModel):
     firstName: str
     lastName: str
     email: EmailStr
-    phone: str
+    phone: Optional[str] = None
     destination: Optional[str] = None
     groupSize: Optional[int] = None
-    inquiryType: str
-    message: str
-    language: str
-    subscribeNewsletter: bool = False
+    inquiryType: Optional[str] = "Newsletter Subscription"
+    message: Optional[str] = "Newsletter subscription request."
+    language: Optional[str] = "English"
+    subscribeNewsletter: bool = True
+    interests: Optional[str] = None
+    country: Optional[str] = None
+    favorite_destinations: Optional[str] = None
 
 
 class InquiryResponseSchema(BaseModel):
@@ -224,15 +227,18 @@ class InquiryListItemSchema(BaseModel):
     firstName: str
     lastName: str
     email: EmailStr
-    phone: str
+    phone: Optional[str] = None
     destination: Optional[str] = None
     groupSize: Optional[int] = None
-    inquiryType: str
-    message: str
-    language: str
+    inquiryType: Optional[str] = None
+    message: Optional[str] = None
+    language: Optional[str] = None
     subscribeNewsletter: bool
     status: str
     createdAt: datetime
+    interests: Optional[str] = None
+    country: Optional[str] = None
+    favorite_destinations: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
