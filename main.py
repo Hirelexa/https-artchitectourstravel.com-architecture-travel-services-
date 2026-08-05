@@ -177,6 +177,88 @@ async def lifespan(app: FastAPI):
             print(f"[Warning] Migration for destinations/payments failed: {migration_error}")
         WeTravelBase.metadata.create_all(bind=wetravel_engine)
         print("We Travel database tables initialized.")
+
+        # Migration to add new metadata columns to trips
+        try:
+            with wetravel_engine.begin() as conn:
+                conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS customizable BOOLEAN DEFAULT FALSE"))
+                conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS duration VARCHAR"))
+                
+                # Base backfill updates
+                conn.execute(text("UPDATE we_travel.trips SET customizable = TRUE WHERE customizable IS NULL OR customizable = FALSE"))
+                conn.execute(text("UPDATE we_travel.trips SET min_pax = 1 WHERE min_pax IS NULL"))
+                conn.execute(text("UPDATE we_travel.trips SET max_pax = 25 WHERE max_pax IS NULL"))
+                conn.execute(text("UPDATE we_travel.trips SET duration = '4h' WHERE duration IS NULL AND (duration_days IS NULL OR duration_days <= 1)"))
+        except Exception as migration_error:
+            print(f"[Warning] Migration for trips columns failed: {migration_error}")
+
+        # Description parsing backfill
+        try:
+            import re
+            with wetravel_engine.connect() as conn:
+                trips = conn.execute(text("SELECT id, description FROM we_travel.trips WHERE duration = '4h' OR min_pax = 1 OR max_pax = 25")).fetchall()
+                for trip_id, desc in trips:
+                    if not desc:
+                        continue
+                    
+                    # Customizable
+                    customizable = None
+                    custom_match = re.search(r"Customizable\s+tour:\s*([Yy]es|[Nn]o)", desc, re.IGNORECASE)
+                    if custom_match:
+                        customizable = custom_match.group(1).strip().lower() == "yes"
+                    
+                    # Pax
+                    min_pax = None
+                    max_pax = None
+                    min_match = re.search(r"Minimum\s+group\s+size:\s*(\d+)", desc, re.IGNORECASE)
+                    if min_match:
+                        min_pax = int(min_match.group(1))
+                    max_match = re.search(r"Maximum\s+group\s+size:\s*(\d+)", desc, re.IGNORECASE)
+                    if max_match:
+                        max_pax = int(max_match.group(1))
+                    if max_pax is None:
+                        rec_match = re.search(r"(?:Max\.\s+)?recommended\s+group\s+size\s+per\s+guide:\s*(\d+)", desc, re.IGNORECASE)
+                        if rec_match:
+                            max_pax = int(rec_match.group(1))
+                            if min_pax is None:
+                                min_pax = 1
+                    
+                    # Duration
+                    duration = None
+                    duration_match = re.search(r"Duration:\s*([^\r\n]+?)(?=\s*(?:Languages|Customizable|Max\.|recommended|Minimum|Maximum|DESCRIPTION\s*-|$))", desc, re.IGNORECASE)
+                    if duration_match:
+                        raw_duration = duration_match.group(1).strip()
+                        hour_match = re.search(r"(\d+)\s*(?:hour|hr)s?", raw_duration, re.IGNORECASE)
+                        if hour_match:
+                            duration = f"{hour_match.group(1)}h"
+                        else:
+                            day_match = re.search(r"(\d+)\s*days?", raw_duration, re.IGNORECASE)
+                            if day_match:
+                                duration = f"{day_match.group(1)} Days"
+                            else:
+                                duration = raw_duration
+                    
+                    update_parts = []
+                    params = {"trip_id": trip_id}
+                    if customizable is not None:
+                        update_parts.append("customizable = :customizable")
+                        params["customizable"] = customizable
+                    if min_pax is not None:
+                        update_parts.append("min_pax = :min_pax")
+                        params["min_pax"] = min_pax
+                    if max_pax is not None:
+                        update_parts.append("max_pax = :max_pax")
+                        params["max_pax"] = max_pax
+                    if duration is not None:
+                        update_parts.append("duration = :duration")
+                        params["duration"] = duration
+                    
+                    if update_parts:
+                        query = f"UPDATE we_travel.trips SET {', '.join(update_parts)} WHERE id = :trip_id"
+                        conn.execute(text(query), params)
+                conn.commit()
+        except Exception as parse_err:
+            print(f"[Warning] Failed to run trips description parsing migration: {parse_err}")
     except Exception as e:
         print(f"[Warning] Failed to initialize we_travel database tables: {e}")
 
