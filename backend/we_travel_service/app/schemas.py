@@ -300,6 +300,8 @@ class TripBase(BaseModel):
     end_date: Optional[datetime] = None
     status: Optional[TripStatus] = TripStatus.DRAFT
     trip_metadata: Optional[str] = None
+    customizable: Optional[bool] = False
+    duration: Optional[str] = None
 
 class TripCreate(TripBase):
     pass
@@ -321,6 +323,8 @@ class TripUpdate(BaseModel):
     end_date: Optional[datetime] = None
     status: Optional[TripStatus] = None
     trip_metadata: Optional[str] = None
+    customizable: Optional[bool] = None
+    duration: Optional[str] = None
 
 class TripResponse(TripBase):
     id: str
@@ -1318,6 +1322,11 @@ class PublicTourListItem(BaseModel):
     # yet) — see crud._trip_calendar_info. Never hardcoded/static.
     dates: Optional[str] = None
     month: Optional[str] = None
+    duration_days: Optional[int] = None
+    duration: Optional[str] = None
+    min_pax: Optional[int] = None
+    max_pax: Optional[int] = None
+    customizable: Optional[bool] = None
 
 class PublicTourProgramDay(BaseModel):
     date: str

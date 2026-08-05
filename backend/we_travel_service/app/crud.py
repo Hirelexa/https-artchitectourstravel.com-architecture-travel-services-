@@ -1592,7 +1592,12 @@ def _matches_site(metadata: dict, site: Optional[str]) -> bool:
 
 def _trip_meta_rows(trip: models.Trip) -> list:
     rows = []
-    if trip.duration_days:
+    if trip.duration:
+        rows.append({
+            "label": "Duration",
+            "value": trip.duration,
+        })
+    elif trip.duration_days:
         rows.append({
             "label": "Duration",
             "value": f"{trip.duration_days} Day" + ("s" if trip.duration_days != 1 else ""),
@@ -1602,6 +1607,11 @@ def _trip_meta_rows(trip: models.Trip) -> list:
         rows.append({"label": "Group size", "value": value})
     if trip.category:
         rows.append({"label": "Category", "value": trip.category})
+    if trip.customizable is not None:
+        rows.append({
+            "label": "Customizable",
+            "value": "Yes" if trip.customizable else "No"
+        })
     return rows
 
 
@@ -1686,6 +1696,11 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
         "month": month,
         "departureDate": departure_date,
         "returnDate": return_date,
+        "duration_days": trip.duration_days,
+        "duration": trip.duration,
+        "min_pax": trip.min_pax,
+        "max_pax": trip.max_pax,
+        "customizable": trip.customizable,
     }
 
 
@@ -1938,7 +1953,7 @@ def trip_to_public_detail(trip: models.Trip, related_slugs: list, db: Optional[S
     item["description"] = _trip_description(trip, metadata)
     item["sourceUrl"] = None
     item["price"] = _trip_price(trip, metadata)
-    item["duration"] = f"{trip.duration_days} day" + ("s" if trip.duration_days != 1 else "") if trip.duration_days else None
+    item["duration"] = trip.duration if trip.duration else (f"{trip.duration_days} day" + ("s" if trip.duration_days != 1 else "") if trip.duration_days else None)
     item["status"] = _PUBLIC_STATUS_MAP.get(trip.status)
     item["program"] = _trip_program(trip)
     item["highlights"] = _metadata_string_list(metadata.get("highlights"))
