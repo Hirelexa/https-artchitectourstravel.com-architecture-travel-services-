@@ -221,6 +221,9 @@ def create_inquiry(db: Session, inquiry_in: schemas.InquiryCreateSchema) -> mode
         message=inquiry_in.message,
         language=inquiry_in.language,
         subscribe_newsletter=inquiry_in.subscribeNewsletter,
+        interests=inquiry_in.interests,
+        country=inquiry_in.country,
+        favorite_destinations=inquiry_in.favorite_destinations,
     )
     db.add(db_inquiry)
     db.commit()
@@ -300,6 +303,9 @@ def serialize_inquiry(inquiry: models.TripInquiry) -> dict:
         "subscribeNewsletter": inquiry.subscribe_newsletter,
         "status": inquiry.status,
         "createdAt": inquiry.created_at,
+        "interests": inquiry.interests,
+        "country": inquiry.country,
+        "favorite_destinations": inquiry.favorite_destinations,
     }
 
 
