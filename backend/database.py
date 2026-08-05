@@ -47,3 +47,12 @@ def init_db():
             print(f"[Warning] Failed to import models for {service}: {e}")
 
     Base.metadata.create_all(bind=engine)
+
+    # Migration: add dynamic newsletter columns to trip.inquiries
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE trip.inquiries ADD COLUMN IF NOT EXISTS interests VARCHAR"))
+            conn.execute(text("ALTER TABLE trip.inquiries ADD COLUMN IF NOT EXISTS country VARCHAR"))
+            conn.execute(text("ALTER TABLE trip.inquiries ADD COLUMN IF NOT EXISTS favorite_destinations VARCHAR"))
+    except Exception as migration_err:
+        print("[Warning] Failed to run inquiries columns migration:", migration_err)

@@ -123,6 +123,9 @@ class TripInquiry(Base):
     language = Column(String, nullable=False)
     subscribe_newsletter = Column(Boolean, nullable=False, default=False)
     status = Column(String, nullable=False, default="received", server_default="received")
+    interests = Column(String, nullable=True)
+    country = Column(String, nullable=True)
+    favorite_destinations = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 

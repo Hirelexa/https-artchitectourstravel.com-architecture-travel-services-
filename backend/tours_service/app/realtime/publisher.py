@@ -44,12 +44,15 @@ def enqueue_and_broadcast(
     db.commit()
 
     for outbox_id in outbox_ids:
-        try:
-            from backend.workers.app.tasks import deliver_webhook_event
-            deliver_webhook_event.delay(SERVICE_NAME, outbox_id)
-        except Exception:
-            # No Celery worker/broker reachable — the outbox row stays "pending"
-            # and a running worker will pick it up once it comes online.
-            logger.warning("Could not dispatch deliver_webhook_event for outbox row %s", outbox_id, exc_info=True)
+        import threading
+        def dispatch(oid):
+            try:
+                from backend.workers.app.tasks import deliver_webhook_event
+                deliver_webhook_event.delay(SERVICE_NAME, oid)
+            except Exception:
+                # No Celery worker/broker reachable — the outbox row stays "pending"
+                # and a running worker will pick it up once it comes online.
+                logger.warning("Could not dispatch deliver_webhook_event for outbox row %s", oid, exc_info=True)
+        threading.Thread(target=dispatch, args=(outbox_id,), daemon=True).start()
 
     return event_id

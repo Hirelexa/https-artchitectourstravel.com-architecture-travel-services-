@@ -614,5 +614,16 @@ def update_page_gallery(db: Session, gallery: models.PageGallery, image_urls: st
 
 
 def upload_image(file_bytes: bytes, filename: str) -> str:
-    result = cloudinary.uploader.upload(io.BytesIO(file_bytes), folder="architectural-canvas", filename=filename)
-    return result["secure_url"]
+    import os
+    import uuid
+    ext = os.path.splitext(filename)[1].lower()
+    if not ext:
+        ext = ".jpg"
+    unique_name = f"{uuid.uuid4().hex}{ext}"
+    upload_dir = "uploads"
+    os.makedirs(upload_dir, exist_ok=True)
+    file_path = os.path.join(upload_dir, unique_name)
+    with open(file_path, "wb") as f:
+        f.write(file_bytes)
+    port = os.getenv("PORT", "8000")
+    return f"http://localhost:{port}/uploads/{unique_name}"
