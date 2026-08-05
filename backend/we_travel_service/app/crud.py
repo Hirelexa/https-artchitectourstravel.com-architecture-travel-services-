@@ -1617,7 +1617,12 @@ def _matches_site(metadata: dict, site: Optional[str]) -> bool:
 
 def _trip_meta_rows(trip: models.Trip) -> list:
     rows = []
-    if trip.duration_days:
+    if trip.duration:
+        rows.append({
+            "label": "Duration",
+            "value": trip.duration,
+        })
+    elif trip.duration_days:
         rows.append({
             "label": "Duration",
             "value": f"{trip.duration_days} Day" + ("s" if trip.duration_days != 1 else ""),
@@ -1627,6 +1632,11 @@ def _trip_meta_rows(trip: models.Trip) -> list:
         rows.append({"label": "Group size", "value": value})
     if trip.category:
         rows.append({"label": "Category", "value": trip.category})
+    if trip.customizable is not None:
+        rows.append({
+            "label": "Customizable",
+            "value": "Yes" if trip.customizable else "No"
+        })
     return rows
 
 
@@ -1711,6 +1721,11 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
         "month": month,
         "departureDate": departure_date,
         "returnDate": return_date,
+        "duration_days": trip.duration_days,
+        "duration": trip.duration,
+        "min_pax": trip.min_pax,
+        "max_pax": trip.max_pax,
+        "customizable": trip.customizable,
     }
 
 
@@ -1963,7 +1978,7 @@ def trip_to_public_detail(trip: models.Trip, related_slugs: list, db: Optional[S
     item["description"] = _trip_description(trip, metadata)
     item["sourceUrl"] = None
     item["price"] = _trip_price(trip, metadata)
-    item["duration"] = f"{trip.duration_days} day" + ("s" if trip.duration_days != 1 else "") if trip.duration_days else None
+    item["duration"] = trip.duration if trip.duration else (f"{trip.duration_days} day" + ("s" if trip.duration_days != 1 else "") if trip.duration_days else None)
     item["status"] = _PUBLIC_STATUS_MAP.get(trip.status)
     item["program"] = _trip_program(trip)
     item["highlights"] = _metadata_string_list(metadata.get("highlights"))
@@ -2047,12 +2062,75 @@ class PublicTourCRUD:
 #  onto the same shape tours_service's seeded destinations use, so
 #  architectural-canvas can merge both sources into one listing.
 # ════════════════════════════════════════
+_COUNTRY_TO_CONTINENT = {
+    "Austria": "Europe",
+    "Belgium": "Europe",
+    "Czech Republic": "Europe",
+    "Denmark": "Europe",
+    "Finland": "Europe",
+    "France": "Europe",
+    "Georgia": "Europe",
+    "Germany": "Europe",
+    "Greece": "Europe",
+    "Hungary": "Europe",
+    "Italy": "Europe",
+    "Latvia": "Europe",
+    "Lithuania": "Europe",
+    "Netherlands": "Europe",
+    "Norway": "Europe",
+    "Poland": "Europe",
+    "Portugal": "Europe",
+    "Romania": "Europe",
+    "Russia": "Europe",
+    "Slovenia": "Europe",
+    "Spain": "Europe",
+    "Sweden": "Europe",
+    "Switzerland": "Europe",
+    "Turkey": "Europe",
+    "United Kingdom": "Europe",
+    "Armenia": "Europe",
+    
+    "China": "Asia",
+    "India": "Asia",
+    "Indonesia": "Asia",
+    "Japan": "Asia",
+    "Malaysia": "Asia",
+    "Singapore": "Asia",
+    "South Korea": "Asia",
+    "Thailand": "Asia",
+    
+    "Azerbaijan": "Middle East",
+    "Bahrain": "Middle East",
+    "Iran": "Middle East",
+    "Qatar": "Middle East",
+    "United Arab Emirates": "Middle East",
+    
+    "Morocco": "Africa",
+    "South Africa": "Africa",
+    
+    "Canada": "North & Central America",
+    "Cuba": "North & Central America",
+    "Mexico": "North & Central America",
+    "Panama": "North & Central America",
+    "United States": "North & Central America",
+    
+    "Argentina": "South America",
+    "Brazil": "South America",
+    "Chile": "South America",
+    "Colombia": "South America",
+    "Peru": "South America",
+    "Uruguay": "South America",
+    "Venezuela": "South America",
+    
+    "Australia": "Oceania",
+}
+
 def destination_to_public_out(dest: models.Destination) -> dict:
     return {
         "slug": dest.slug,
         "name": dest.name,
         "country": dest.country,
-        "continent": dest.region or "Other",
+        "continent": _COUNTRY_TO_CONTINENT.get(dest.country) or dest.region or "Other",
         "image": dest.cover_image or _PLACEHOLDER_IMAGE,
         "description": dest.description or "",
         "sourceUrl": None,
@@ -2115,13 +2193,12 @@ class PublicDestinationCRUD:
 
     @staticmethod
     def list_public_regions(db: Session) -> list:
-        rows = (
-            db.query(models.Destination.region, func.count(models.Destination.id))
-            .filter(models.Destination.slug.isnot(None), models.Destination.region.isnot(None))
-            .group_by(models.Destination.region)
-            .order_by(models.Destination.region)
-            .all()
-        )
-        return [{"region": name, "count": count} for name, count in rows]
+        destinations = db.query(models.Destination).filter(models.Destination.slug.isnot(None)).all()
+        counts = {}
+        for d in destinations:
+            continent = _COUNTRY_TO_CONTINENT.get(d.country) or d.region or "Other"
+            if continent:
+                counts[continent] = counts.get(continent, 0) + 1
+        return [{"region": name, "count": count} for name, count in sorted(counts.items())]
 
 

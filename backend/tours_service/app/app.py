@@ -17,6 +17,28 @@ from .realtime.publisher import enqueue_and_broadcast
 from .realtime.receiver import router as webhooks_router
 from .realtime.stream import router as realtime_stream_router
 
+def normalize_lang_code(lang: str | None) -> str:
+    if not lang:
+        return "ENG"
+    lang_clean = lang.strip().lower()
+    mapping = {
+        "en": "ENG",
+        "eng": "ENG",
+        "english": "ENG",
+        "es": "ESP",
+        "esp": "ESP",
+        "spanish": "ESP",
+        "fr": "FRA",
+        "fra": "FRA",
+        "french": "FRA",
+        "pt": "PORT",
+        "port": "PORT",
+        "portuguese": "PORT",
+        "ca": "CAT",
+        "cat": "CAT",
+        "catalan": "CAT"
+    }
+    return mapping.get(lang_clean, "ENG")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -191,9 +213,13 @@ def delete_tour_package(package_id: int, db: Session = Depends(get_db)):
 
 
 @app.get("/api/reviews", response_model=schemas.ReviewsResponse)
-def list_reviews(context: str | None = None, limit: int | None = None, db: Session = Depends(get_db)):
+def list_reviews(context: str | None = None, limit: int | None = None, lang: str | None = None, db: Session = Depends(get_db)):
     items, total = crud.list_reviews(db, context=context, limit=limit)
-    return {"data": [crud.review_to_out(item) for item in items], "meta": {"total": total}}
+    data = [crud.review_to_out(item) for item in items]
+    if lang:
+        from backend.we_travel_service.app.utils.translator import translate_review
+        data = [translate_review(db, item, lang) for item in data]
+    return {"data": data, "meta": {"total": total}}
 
 
 @app.post("/api/reviews", response_model=schemas.ReviewOut, status_code=201)
@@ -230,8 +256,9 @@ def delete_review(review_id: int, db: Session = Depends(get_db)):
 
 
 @app.get("/api/testimonials", response_model=schemas.TestimonialsResponse)
-def list_testimonials(tag: str | None = None, limit: int | None = None, lang: str = "ENG", db: Session = Depends(get_db)):
-    items = crud.list_testimonials(db, tag=tag, limit=limit, lang=lang)
+def list_testimonials(tag: str | None = None, limit: int | None = None, lang: str | None = None, db: Session = Depends(get_db)):
+    normalized_lang = normalize_lang_code(lang)
+    items = crud.list_testimonials(db, tag=tag, limit=limit, lang=normalized_lang)
     return {"data": [crud.testimonial_to_out(item) for item in items]}
 
 
@@ -355,14 +382,16 @@ def delete_news(news_id: int, db: Session = Depends(get_db)):
 
 
 @app.get("/api/events-info", response_model=schemas.EventsInfoResponse)
-def get_events_info(lang: str = "ENG", db: Session = Depends(get_db)):
-    return crud.get_events_info(db, lang=lang)
+def get_events_info(lang: str | None = None, db: Session = Depends(get_db)):
+    normalized_lang = normalize_lang_code(lang)
+    return crud.get_events_info(db, lang=normalized_lang)
 
 
 # Event Categories CRUD
 @app.get("/api/event-categories", response_model=schemas.EventCategoryListResponse)
-def list_event_categories(lang: str = "ENG", db: Session = Depends(get_db)):
-    items = db.query(models.EventCategory).filter(models.EventCategory.language == lang).order_by(models.EventCategory.sort_order).all()
+def list_event_categories(lang: str | None = None, db: Session = Depends(get_db)):
+    normalized_lang = normalize_lang_code(lang)
+    items = db.query(models.EventCategory).filter(models.EventCategory.language == normalized_lang).order_by(models.EventCategory.sort_order).all()
     return {"data": items}
 
 
@@ -390,8 +419,9 @@ def delete_event_category(category_id: int, db: Session = Depends(get_db)):
 
 # Event Offers CRUD
 @app.get("/api/event-offers", response_model=schemas.EventOfferListResponse)
-def list_event_offers(lang: str = "ENG", db: Session = Depends(get_db)):
-    items = db.query(models.EventOffer).filter(models.EventOffer.language == lang).order_by(models.EventOffer.sort_order).all()
+def list_event_offers(lang: str | None = None, db: Session = Depends(get_db)):
+    normalized_lang = normalize_lang_code(lang)
+    items = db.query(models.EventOffer).filter(models.EventOffer.language == normalized_lang).order_by(models.EventOffer.sort_order).all()
     return {"data": items}
 
 
@@ -425,8 +455,9 @@ def delete_event_offer(offer_id: int, db: Session = Depends(get_db)):
 
 # Event Process Steps CRUD
 @app.get("/api/event-process-steps", response_model=schemas.EventProcessStepListResponse)
-def list_event_process_steps(lang: str = "ENG", db: Session = Depends(get_db)):
-    items = db.query(models.EventProcessStep).filter(models.EventProcessStep.language == lang).order_by(models.EventProcessStep.sort_order).all()
+def list_event_process_steps(lang: str | None = None, db: Session = Depends(get_db)):
+    normalized_lang = normalize_lang_code(lang)
+    items = db.query(models.EventProcessStep).filter(models.EventProcessStep.language == normalized_lang).order_by(models.EventProcessStep.sort_order).all()
     return {"data": items}
 
 
@@ -650,7 +681,7 @@ def create_inquiry(
 
 
 @app.get("/api/inquiries", response_model=schemas.InquiriesResponse)
-def list_inquiries(status: str | None = None, db: Session = Depends(get_db)):
+def list_inquiries(status: str | None = None, lang: str | None = None, db: Session = Depends(get_db)):
     query = db.query(models.Inquiry)
     if status:
         query = query.filter(models.Inquiry.status == status)
@@ -658,7 +689,7 @@ def list_inquiries(status: str | None = None, db: Session = Depends(get_db)):
 
     data_list = []
     for i in inquiries:
-        data_list.append({
+        item = {
             "id": str(i.id),
             "formType": i.form_type,
             "status": i.status,
@@ -673,7 +704,11 @@ def list_inquiries(status: str | None = None, db: Session = Depends(get_db)):
             "message": i.message,
             "source": i.source,
             "createdAt": i.created_at,
-        })
+        }
+        if lang:
+            from backend.we_travel_service.app.utils.translator import translate_inquiry
+            item = translate_inquiry(db, item, lang)
+        data_list.append(item)
     return {"data": data_list}
 
 

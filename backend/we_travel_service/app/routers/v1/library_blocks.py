@@ -11,7 +11,7 @@ from ...models import User
 router = APIRouter()
 
 
-def _fmt(block) -> dict:
+def _fmt(db: Session, block, lang: Optional[str] = None) -> dict:
     owner = block.owner
     owner_name = owner.full_name if owner else None
     if owner_name:
@@ -20,7 +20,7 @@ def _fmt(block) -> dict:
         initial = owner.email[0].upper()
     else:
         initial = "?"
-    return {
+    item = {
         "id": block.id,
         "name": block.name,
         "block_type": block.block_type,
@@ -31,6 +31,10 @@ def _fmt(block) -> dict:
         "created_at": block.created_at.isoformat() if block.created_at else None,
         "updated_at": block.updated_at.isoformat() if block.updated_at else None,
     }
+    if lang:
+        from ...utils.translator import translate_library_block
+        item = translate_library_block(db, item, lang)
+    return item
 
 
 @router.get("")
@@ -39,11 +43,12 @@ def list_blocks(
     block_type: Optional[str] = Query(None),
     skip: int = 0,
     limit: int = 200,
+    lang: Optional[str] = Query(None),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     blocks = LibraryBlockCRUD.get_all(db, block_type=block_type, search=search, skip=skip, limit=limit)
-    return [_fmt(b) for b in blocks]
+    return [_fmt(db, b, lang) for b in blocks]
 
 
 @router.post("", status_code=201)
@@ -53,19 +58,20 @@ def create_block(
     current_user: User = Depends(get_current_user),
 ):
     block = LibraryBlockCRUD.create(db, data.model_dump(), current_user.id)
-    return _fmt(block)
+    return _fmt(db, block)
 
 
 @router.get("/{block_id}")
 def get_block(
     block_id: str,
+    lang: Optional[str] = Query(None),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     block = LibraryBlockCRUD.get_by_id(db, block_id)
     if not block:
         raise HTTPException(status_code=404, detail="Library block not found")
-    return _fmt(block)
+    return _fmt(db, block, lang)
 
 
 @router.put("/{block_id}")
@@ -79,7 +85,7 @@ def update_block(
     if not block:
         raise HTTPException(status_code=404, detail="Library block not found")
     block = LibraryBlockCRUD.update(db, block, data.model_dump(exclude_none=True))
-    return _fmt(block)
+    return _fmt(db, block)
 
 
 @router.delete("/{block_id}", status_code=204)
@@ -104,4 +110,4 @@ def duplicate_block(
     if not block:
         raise HTTPException(status_code=404, detail="Library block not found")
     new_block = LibraryBlockCRUD.duplicate(db, block)
-    return _fmt(new_block)
+    return _fmt(db, new_block)
