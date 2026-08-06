@@ -1332,6 +1332,7 @@ class PublicTourProgramDay(BaseModel):
     date: str
     title: str
     body: str
+    images: List[str] = []
 
 class PublicHotelItem(BaseModel):
     image: Optional[str] = None

@@ -1842,10 +1842,14 @@ def _trip_calendar_info(trip: models.Trip) -> tuple:
 
 
 def _trip_program(trip: models.Trip) -> list:
-    return [
-        {"date": f"Day {it.day_number}", "title": it.title, "body": it.description or ""}
-        for it in sorted(trip.itineraries, key=lambda i: i.day_number)
-    ]
+    out = []
+    for it in sorted(trip.itineraries, key=lambda i: i.day_number):
+        try:
+            images = json.loads(it.images) if it.images else []
+        except (TypeError, ValueError):
+            images = []
+        out.append({"date": f"Day {it.day_number}", "title": it.title, "body": it.description or "", "images": images})
+    return out
 
 
 def _trip_booking_conditions(trip: models.Trip, metadata: dict) -> list:
@@ -2130,7 +2134,7 @@ def destination_to_public_out(dest: models.Destination) -> dict:
         "slug": dest.slug,
         "name": dest.name,
         "country": dest.country,
-        "continent": _COUNTRY_TO_CONTINENT.get(dest.country) or dest.region or "Other",
+        "continent": dest.region or _COUNTRY_TO_CONTINENT.get(dest.country) or "Other",
         "image": dest.cover_image or _PLACEHOLDER_IMAGE,
         "description": dest.description or "",
         "sourceUrl": None,
@@ -2196,7 +2200,7 @@ class PublicDestinationCRUD:
         destinations = db.query(models.Destination).filter(models.Destination.slug.isnot(None)).all()
         counts = {}
         for d in destinations:
-            continent = _COUNTRY_TO_CONTINENT.get(d.country) or d.region or "Other"
+            continent = d.region or _COUNTRY_TO_CONTINENT.get(d.country) or "Other"
             if continent:
                 counts[continent] = counts.get(continent, 0) + 1
         return [{"region": name, "count": count} for name, count in sorted(counts.items())]
