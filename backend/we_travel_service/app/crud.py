@@ -2135,6 +2135,7 @@ def destination_to_public_out(dest: models.Destination) -> dict:
         "description": dest.description or "",
         "sourceUrl": None,
         "is_featured": dest.is_featured or False,
+        "destination_type": dest.destination_type,
     }
 
 
@@ -2170,12 +2171,7 @@ class PublicDestinationCRUD:
         if is_featured is not None:
             query = query.filter(models.Destination.is_featured == is_featured)
         if destination_type:
-            from sqlalchemy import or_
-            query = query.filter(or_(
-                models.Destination.destination_type == destination_type,
-                models.Destination.destination_type == "both",
-                models.Destination.destination_type.is_(None)
-            ))
+            query = query.filter(models.Destination.destination_type == destination_type)
         query = query.order_by(models.Destination.name)
 
         total = query.count()

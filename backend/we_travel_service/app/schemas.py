@@ -1383,6 +1383,7 @@ class PublicDestinationOut(BaseModel):
     description: str
     sourceUrl: Optional[str] = None
     is_featured: Optional[bool] = False
+    destination_type: Optional[str] = None
 
 class PublicDestinationListResponse(BaseModel):
     data: List[PublicDestinationOut]
