@@ -308,6 +308,10 @@ class Itinerary(Base):
     title          = Column(String)
     description    = Column(Text, nullable=True)
     overnight_city = Column(String, nullable=True)
+    # JSON array of real photo URLs for this specific day (sourced from the trip's
+    # WordPress content, e.g. a per-day [gallery] shortcode or day-N image) — powers
+    # the itinerary hover-to-preview image on the trip detail page.
+    images         = Column(Text, nullable=True)
 
     trip = relationship("Trip", back_populates="itineraries")
 
