@@ -21,6 +21,17 @@ def _personalize(content: str, contact: models.Contact) -> str:
     )
 
 
+def render_template(subject: str, content: str, context: dict) -> tuple[str, str]:
+    """Fills {{placeholder}} tokens in a Template's subject/content with values
+    from context. Missing keys are left as-is rather than raising, since
+    templates are free-form admin content."""
+    def _fill(text: str) -> str:
+        for key, value in context.items():
+            text = text.replace("{{" + key + "}}", str(value if value is not None else ""))
+        return text
+    return _fill(subject), _fill(content)
+
+
 def send_email(to: str, subject: str, html_content: str) -> bool:
     if BrevoClient.is_configured():
         return BrevoClient.send(to, subject, html_content)

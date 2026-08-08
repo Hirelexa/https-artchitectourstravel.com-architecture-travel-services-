@@ -2,7 +2,7 @@ import time
 from collections import defaultdict
 from contextlib import asynccontextmanager
 
-from fastapi import Depends, FastAPI, File, Request, Response, UploadFile, BackgroundTasks
+from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile, BackgroundTasks
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -667,6 +667,10 @@ def create_inquiry(
                         text("INSERT INTO brevo.contact_list_memberships (id, contact_id, list_id, added_at) VALUES (:id, :contact_id, :list_id, NOW())"),
                         {"id": mem_id, "contact_id": contact_id_to_member, "list_id": list_id}
                     )
+
+        # Persist the link so a Contact's admin view can show inquiries from them.
+        inquiry.brevo_contact_id = contact_id_to_member
+        db.add(inquiry)
         db.commit()
     except Exception as crm_err:
         print("CRM Lead Integration Error (Tours Portal):", crm_err)
@@ -681,10 +685,14 @@ def create_inquiry(
 
 
 @app.get("/api/inquiries", response_model=schemas.InquiriesResponse)
-def list_inquiries(status: str | None = None, lang: str | None = None, db: Session = Depends(get_db)):
+def list_inquiries(
+    status: str | None = None, lang: str | None = None, contact_id: str | None = None, db: Session = Depends(get_db)
+):
     query = db.query(models.Inquiry)
     if status:
         query = query.filter(models.Inquiry.status == status)
+    if contact_id:
+        query = query.filter(models.Inquiry.brevo_contact_id == contact_id)
     inquiries = query.order_by(models.Inquiry.created_at.desc()).all()
 
     data_list = []
@@ -704,6 +712,7 @@ def list_inquiries(status: str | None = None, lang: str | None = None, db: Sessi
             "message": i.message,
             "source": i.source,
             "createdAt": i.created_at,
+            "brevoContactId": i.brevo_contact_id,
         }
         if lang:
             from backend.we_travel_service.app.utils.translator import translate_inquiry
@@ -760,6 +769,90 @@ def update_page_gallery(page_slug: str, data_in: schemas.PageGalleryUpdate, db: 
     gallery = crud.get_or_create_page_gallery(db, page_slug)
     image_urls = data_in.image_urls if data_in.image_urls is not None else ""
     return crud.update_page_gallery(db, gallery, image_urls)
+
+
+# CMS Pages API (generic page/section content, e.g. homepage hero)
+@app.get("/api/cms/pages", response_model=schemas.CmsPageListResponse)
+def list_cms_pages(db: Session = Depends(get_db)):
+    return {"data": crud.list_cms_pages(db)}
+
+
+@app.get("/api/cms/pages/{page_slug}", response_model=schemas.CmsPageOut)
+def get_cms_page(page_slug: str, db: Session = Depends(get_db)):
+    page = crud.get_cms_page(db, page_slug)
+    if not page:
+        raise HTTPException(status_code=404, detail="Page not found")
+    return page
+
+
+@app.put("/api/cms/pages/{page_slug}/sections/{section_key}", response_model=schemas.CmsSectionOut)
+def upsert_cms_section(page_slug: str, section_key: str, data_in: schemas.CmsSectionUpsert, db: Session = Depends(get_db)):
+    page = crud.get_or_create_cms_page(db, page_slug)
+    return crud.upsert_cms_section(db, page, section_key, data_in.model_dump(exclude_none=True))
+
+
+# CMS Section Items API (repeatable rows within a section — marquee
+# phrases, tiles, links, discount tiers, etc.)
+@app.post("/api/cms/pages/{page_slug}/sections/{section_key}/items", response_model=schemas.CmsSectionItemOut, status_code=201)
+def create_cms_section_item(page_slug: str, section_key: str, data_in: schemas.CmsSectionItemUpsert, db: Session = Depends(get_db)):
+    page = crud.get_or_create_cms_page(db, page_slug)
+    section = crud.get_or_create_cms_section(db, page, section_key)
+    return crud.create_cms_section_item(db, section, data_in.model_dump(exclude_none=True))
+
+
+@app.put("/api/cms/pages/{page_slug}/sections/{section_key}/items/{item_id}", response_model=schemas.CmsSectionItemOut)
+def update_cms_section_item(page_slug: str, section_key: str, item_id: int, data_in: schemas.CmsSectionItemUpsert, db: Session = Depends(get_db)):
+    item = crud.get_cms_section_item(db, item_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Item not found")
+    return crud.update_cms_section_item(db, item, data_in.model_dump(exclude_none=True))
+
+
+@app.delete("/api/cms/pages/{page_slug}/sections/{section_key}/items/{item_id}", status_code=204)
+def delete_cms_section_item(page_slug: str, section_key: str, item_id: int, db: Session = Depends(get_db)):
+    item = crud.get_cms_section_item(db, item_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Item not found")
+    crud.delete_cms_section_item(db, item)
+
+
+# CMS Forms API (dynamic form builder — admin can add/edit/delete/reorder
+# fields on the Tours site's contact-style forms without a code change)
+@app.get("/api/cms/forms", response_model=schemas.CmsFormListResponse)
+def list_cms_forms(db: Session = Depends(get_db)):
+    return {"data": crud.list_cms_forms(db)}
+
+
+@app.get("/api/cms/forms/{form_key}", response_model=schemas.CmsFormOut)
+def get_cms_form(form_key: str, db: Session = Depends(get_db)):
+    form = crud.get_cms_form(db, form_key)
+    if not form:
+        raise HTTPException(status_code=404, detail="Form not found")
+    return form
+
+
+@app.post("/api/cms/forms/{form_key}/fields", response_model=schemas.CmsFormFieldOut, status_code=201)
+def create_cms_form_field(form_key: str, data_in: schemas.CmsFormFieldUpsert, db: Session = Depends(get_db)):
+    if not data_in.name or not data_in.label:
+        raise HTTPException(status_code=422, detail="name and label are required")
+    form = crud.get_or_create_cms_form(db, form_key)
+    return crud.create_cms_form_field(db, form, data_in.model_dump(exclude_none=True))
+
+
+@app.put("/api/cms/forms/{form_key}/fields/{field_id}", response_model=schemas.CmsFormFieldOut)
+def update_cms_form_field(form_key: str, field_id: int, data_in: schemas.CmsFormFieldUpsert, db: Session = Depends(get_db)):
+    field = crud.get_cms_form_field(db, field_id)
+    if not field:
+        raise HTTPException(status_code=404, detail="Field not found")
+    return crud.update_cms_form_field(db, field, data_in.model_dump(exclude_none=True))
+
+
+@app.delete("/api/cms/forms/{form_key}/fields/{field_id}", status_code=204)
+def delete_cms_form_field(form_key: str, field_id: int, db: Session = Depends(get_db)):
+    field = crud.get_cms_form_field(db, field_id)
+    if not field:
+        raise HTTPException(status_code=404, detail="Field not found")
+    crud.delete_cms_form_field(db, field)
 
 
 # ---------------------------------------------------------------------------

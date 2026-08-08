@@ -1206,11 +1206,106 @@ class SiteReviewUpdate(BaseModel):
 
 class SiteReviewResponse(BaseModel):
     id: str
-    trip_title: str
-    month: str
-    year: int
+    trip_title: Optional[str] = None
+    month: Optional[str] = None
+    year: Optional[int] = None
     content: str
     created_at: datetime
+    # Present only for Google-sourced reviews (see utils/google_reviews.py) —
+    # manually-entered SiteReview rows never set these.
+    author_name: Optional[str] = None
+    rating: Optional[float] = None
+
+    class Config:
+        from_attributes = True
+
+
+# ════════════════════════════════════════
+#  CMS PAGES (generic page/section content for the trips website)
+# ════════════════════════════════════════
+class CmsSectionUpsert(BaseModel):
+    title: Optional[str] = None
+    subtitle: Optional[str] = None
+    body: Optional[str] = None
+    image_url: Optional[str] = None
+    sort_order: Optional[int] = None
+
+
+class CmsSectionItemUpsert(BaseModel):
+    title: Optional[str] = None
+    subtitle: Optional[str] = None
+    body: Optional[str] = None
+    image_url: Optional[str] = None
+    link_url: Optional[str] = None
+    sort_order: Optional[int] = None
+
+
+class CmsSectionItemResponse(BaseModel):
+    id: str
+    title: Optional[str] = None
+    subtitle: Optional[str] = None
+    body: Optional[str] = None
+    image_url: Optional[str] = None
+    link_url: Optional[str] = None
+    sort_order: int
+
+    class Config:
+        from_attributes = True
+
+
+class CmsSectionResponse(BaseModel):
+    id: str
+    section_key: str
+    title: Optional[str] = None
+    subtitle: Optional[str] = None
+    body: Optional[str] = None
+    image_url: Optional[str] = None
+    sort_order: int
+    updated_at: datetime
+    items: List[CmsSectionItemResponse] = []
+
+    class Config:
+        from_attributes = True
+
+
+class CmsPageResponse(BaseModel):
+    id: str
+    slug: str
+    title: Optional[str] = None
+    is_published: bool
+    sections: List[CmsSectionResponse] = []
+
+    class Config:
+        from_attributes = True
+
+
+class CmsFormFieldUpsert(BaseModel):
+    name: Optional[str] = None
+    label: Optional[str] = None
+    field_type: Optional[str] = None
+    required: Optional[bool] = None
+    options: Optional[List[str]] = None
+    sort_order: Optional[int] = None
+
+
+class CmsFormFieldResponse(BaseModel):
+    id: str
+    name: str
+    label: str
+    field_type: str
+    required: bool
+    options: Optional[List[str]] = None
+    sort_order: int
+
+    class Config:
+        from_attributes = True
+
+
+class CmsFormResponse(BaseModel):
+    id: str
+    form_key: str
+    title: Optional[str] = None
+    fields: List[CmsFormFieldResponse] = []
 
     class Config:
         from_attributes = True

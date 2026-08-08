@@ -131,6 +131,7 @@ async def lifespan(app: FastAPI):
             with tours_engine.begin() as conn:
                 for tours_tbl in ("testimonials", "event_offers", "event_categories", "event_process_steps"):
                     conn.execute(tours_text(f"ALTER TABLE tours.{tours_tbl} ADD COLUMN IF NOT EXISTS language VARCHAR(10) NOT NULL DEFAULT 'ENG'"))
+                conn.execute(tours_text("ALTER TABLE tours.inquiries ADD COLUMN IF NOT EXISTS brevo_contact_id VARCHAR(64)"))
         except Exception as migration_error:
             print(f"[Warning] Migration for tours.*.language failed: {migration_error}")
         ToursBase.metadata.create_all(bind=tours_engine)
@@ -156,6 +157,281 @@ async def lifespan(app: FastAPI):
             pass
     except Exception as e:
         print(f"[Warning] Failed to seed tours database: {e}")
+
+    try:
+        from backend.tours_service.app.db_config import SessionLocal as ToursSessionLocal2
+        from backend.tours_service.app.models import CmsPage as ToursCmsPage, CmsSection as ToursCmsSection
+        tours_db = ToursSessionLocal2()
+        try:
+            page = tours_db.query(ToursCmsPage).filter(ToursCmsPage.slug == "home").first()
+            if not page:
+                page = ToursCmsPage(slug="home", title="Tours Homepage")
+                tours_db.add(page)
+                tours_db.commit()
+                tours_db.refresh(page)
+            hero = tours_db.query(ToursCmsSection).filter(ToursCmsSection.page_id == page.id, ToursCmsSection.section_key == "hero").first()
+            if not hero:
+                tours_db.add(ToursCmsSection(
+                    page_id=page.id,
+                    section_key="hero",
+                    title="Discover\nCities Through\nArchitecture",
+                    subtitle="Private architecture tours, events, talks and workshops led by local architects",
+                    sort_order=0,
+                ))
+                tours_db.commit()
+                print("Seeded Tours homepage CMS hero section.")
+        finally:
+            tours_db.close()
+    except Exception as e:
+        print(f"[Warning] Failed to seed tours CMS pages: {e}")
+
+    try:
+        import json as _json
+        from backend.tours_service.app.db_config import SessionLocal as ToursSessionLocal3
+        from backend.tours_service.app.models import CmsForm as ToursCmsForm, CmsFormField as ToursCmsFormField
+        tours_db = ToursSessionLocal3()
+        try:
+            form = tours_db.query(ToursCmsForm).filter(ToursCmsForm.form_key == "contact").first()
+            if not form:
+                form = ToursCmsForm(form_key="contact", title="Contact Form")
+                tours_db.add(form)
+                tours_db.commit()
+                tours_db.refresh(form)
+            if tours_db.query(ToursCmsFormField).filter(ToursCmsFormField.form_id == form.id).count() == 0:
+                contact_fields = [
+                    ("firstName", "First name", "text", True, None),
+                    ("lastName", "Last name", "text", True, None),
+                    ("email", "Email", "email", True, None),
+                    ("phone", "Phone", "tel", False, None),
+                    ("destination", "Destination", "text", True, None),
+                    ("groupSize", "Group size", "number", True, None),
+                    ("inquiryType", "Inquiry type", "select", False, ["Tours", "Conferences", "Trips", "Events", "Presentations and workshops", "Collaboration", "Other"]),
+                    ("message", "Message", "textarea", False, None),
+                    ("subscribeNewsletter", "Newsletter", "select", True, ["true::Yes, I want to subscribe", "false::No"]),
+                    ("language", "Language", "select", True, ["English", "Spanish", "French", "Portuguese", "Other"]),
+                ]
+                for i, (name, label, field_type, required, options) in enumerate(contact_fields):
+                    tours_db.add(ToursCmsFormField(
+                        form_id=form.id,
+                        name=name,
+                        label=label,
+                        field_type=field_type,
+                        required=required,
+                        options_json=_json.dumps(options) if options else None,
+                        sort_order=i,
+                    ))
+                tours_db.commit()
+                print("Seeded Tours contact form fields.")
+        finally:
+            tours_db.close()
+    except Exception as e:
+        print(f"[Warning] Failed to seed tours CMS forms: {e}")
+
+    try:
+        from backend.tours_service.app.db_config import SessionLocal as ToursSessionLocal4
+        from backend.tours_service.app.models import CmsPage as ToursCmsPage2, CmsSection as ToursCmsSection2, CmsSectionItem as ToursCmsSectionItem2
+        tours_db = ToursSessionLocal4()
+        try:
+            footer_page = tours_db.query(ToursCmsPage2).filter(ToursCmsPage2.slug == "global-footer").first()
+            if not footer_page:
+                footer_page = ToursCmsPage2(slug="global-footer", title="Global Footer")
+                tours_db.add(footer_page)
+                tours_db.commit()
+                tours_db.refresh(footer_page)
+            if not tours_db.query(ToursCmsSection2).filter(ToursCmsSection2.page_id == footer_page.id, ToursCmsSection2.section_key == "copyright").first():
+                tours_db.add(ToursCmsSection2(page_id=footer_page.id, section_key="copyright", sort_order=0))
+                tours_db.commit()
+                print("Seeded Tours global footer section (blank — falls back to dynamic year + i18n text).")
+
+            contact_page = tours_db.query(ToursCmsPage2).filter(ToursCmsPage2.slug == "contact").first()
+            if not contact_page:
+                contact_page = ToursCmsPage2(slug="contact", title="Contact Page")
+                tours_db.add(contact_page)
+                tours_db.commit()
+                tours_db.refresh(contact_page)
+
+            if not tours_db.query(ToursCmsSection2).filter(ToursCmsSection2.page_id == contact_page.id, ToursCmsSection2.section_key == "exclusive_box").first():
+                tours_db.add(ToursCmsSection2(
+                    page_id=contact_page.id,
+                    section_key="exclusive_box",
+                    title="EXCLUSIVE AND PRIVATE ARCHITECTURE TOURS",
+                    body="\n\n".join([
+                        "Our tours with architects are private and customized for each client. We do not offer programmed tours.",
+                        "The proposed itineraries are ideas for routes in each city; we will personalize everything according to your preferences and interests.",
+                        "We kindly ask for advance notice, as we're unable to accommodate last-minute requests. This allows us to plan carefully and deliver the best possible experience.",
+                        "Contact us to request a quote for your individual tour or for your group.",
+                    ]),
+                    sort_order=0,
+                ))
+                tours_db.commit()
+                print("Seeded Tours contact page exclusive_box section.")
+
+            contact_info_section = tours_db.query(ToursCmsSection2).filter(ToursCmsSection2.page_id == contact_page.id, ToursCmsSection2.section_key == "contact_info").first()
+            if not contact_info_section:
+                contact_info_section = ToursCmsSection2(
+                    page_id=contact_page.id,
+                    section_key="contact_info",
+                    title="info@artchitectours.com",
+                    subtitle="Artchitectourstravel",
+                    body="Mon–Fri, 9:30am–6pm CET",
+                    sort_order=1,
+                )
+                tours_db.add(contact_info_section)
+                tours_db.commit()
+                tours_db.refresh(contact_info_section)
+                for i, (label, href, display) in enumerate([
+                    ("Spain", "tel:+34935196690", "+34 935 196 690"),
+                    ("U.S.", "tel:+16467412375", "+1 646 741 23 75"),
+                    ("U.K.", "tel:+442033182153", "+44 20 33 18 21 53"),
+                    ("France", "tel:+33184886993", "+33 184 886 993"),
+                    ("Brazil", "tel:+55113958474", "+55 113 958 8474"),
+                    ("Mexico", "tel:+525541614970", "+52 554 161 4970"),
+                ]):
+                    tours_db.add(ToursCmsSectionItem2(section_id=contact_info_section.id, title=label, link_url=href, body=display, sort_order=i))
+                tours_db.commit()
+                print("Seeded Tours contact page contact_info section.")
+        finally:
+            tours_db.close()
+    except Exception as e:
+        print(f"[Warning] Failed to seed tours CMS contact page: {e}")
+
+    try:
+        from backend.tours_service.app.db_config import SessionLocal as ToursSessionLocal5
+        from backend.tours_service.app.models import CmsPage as ToursCmsPage3, CmsSection as ToursCmsSection3, CmsSectionItem as ToursCmsSectionItem3
+        tours_db = ToursSessionLocal5()
+        try:
+            csr_page = tours_db.query(ToursCmsPage3).filter(ToursCmsPage3.slug == "csr").first()
+            if not csr_page:
+                csr_page = ToursCmsPage3(slug="csr", title="CSR Page")
+                tours_db.add(csr_page)
+                tours_db.commit()
+                tours_db.refresh(csr_page)
+
+            if not tours_db.query(ToursCmsSection3).filter(ToursCmsSection3.page_id == csr_page.id, ToursCmsSection3.section_key == "intro").first():
+                tours_db.add(ToursCmsSection3(
+                    page_id=csr_page.id,
+                    section_key="intro",
+                    title="Corporate Social Responsibility",
+                    body="At Artchitectours, we recognize the profound impact of travel and architecture on local communities and the environment. Our commitment to CSR reflects our dedication to ethical and sustainable practices.",
+                    sort_order=0,
+                ))
+                tours_db.commit()
+                print("Seeded Tours CSR intro section.")
+
+            principles_section = tours_db.query(ToursCmsSection3).filter(ToursCmsSection3.page_id == csr_page.id, ToursCmsSection3.section_key == "principles").first()
+            if not principles_section:
+                principles_section = ToursCmsSection3(page_id=csr_page.id, section_key="principles", sort_order=1)
+                tours_db.add(principles_section)
+                tours_db.commit()
+                tours_db.refresh(principles_section)
+                for i, (title, body) in enumerate([
+                    ("Sustainable Travel", "We prioritize eco-friendly travel options and support local businesses to minimize our carbon footprint."),
+                    ("Community Connection", "Our tours are designed to respect local cultures and foster genuine engagement with the communities we visit."),
+                    ("Education & Awareness", "We raise awareness about architectural conservation and sustainable design through our travel programs."),
+                    ("Local Partnerships", "A portion of our profits is allocated to local organizations focused on conservation, education and community development."),
+                    ("Employee Development", "We invest in training our own team, so socially responsible practice runs through every trip we design."),
+                ]):
+                    tours_db.add(ToursCmsSectionItem3(section_id=principles_section.id, title=title, body=body, sort_order=i))
+                tours_db.commit()
+                print("Seeded Tours CSR principles section.")
+        finally:
+            tours_db.close()
+    except Exception as e:
+        print(f"[Warning] Failed to seed tours CMS CSR page: {e}")
+
+    try:
+        from backend.tours_service.app.db_config import SessionLocal as ToursSessionLocal6
+        from backend.tours_service.app.models import CmsPage as ToursCmsPage4, CmsSection as ToursCmsSection4, CmsSectionItem as ToursCmsSectionItem4
+        tours_db = ToursSessionLocal6()
+        try:
+            events_page = tours_db.query(ToursCmsPage4).filter(ToursCmsPage4.slug == "events").first()
+            if not events_page:
+                events_page = ToursCmsPage4(slug="events", title="Events Page")
+                tours_db.add(events_page)
+                tours_db.commit()
+                tours_db.refresh(events_page)
+
+            if not tours_db.query(ToursCmsSection4).filter(ToursCmsSection4.page_id == events_page.id, ToursCmsSection4.section_key == "intro").first():
+                tours_db.add(ToursCmsSection4(
+                    page_id=events_page.id,
+                    section_key="intro",
+                    body="\n\n".join([
+                        "At Artchitectours, we organise professional events for the architecture and construction industry, including congresses, conventions, trade fairs, seminars, and presentations tailored to our clients' needs.",
+                        "We provide end-to-end event management, taking care of every detail—from sourcing the most suitable speakers and developing the programme to arranging venues, accommodation, transportation, gala dinners, hostesses, gifts, and all event logistics and administration—ensuring a seamless experience from start to finish.",
+                    ]),
+                    sort_order=0,
+                ))
+                tours_db.commit()
+                print("Seeded Tours events intro section.")
+
+            timeline_section = tours_db.query(ToursCmsSection4).filter(ToursCmsSection4.page_id == events_page.id, ToursCmsSection4.section_key == "timeline").first()
+            if not timeline_section:
+                timeline_section = ToursCmsSection4(page_id=events_page.id, section_key="timeline", sort_order=1)
+                tours_db.add(timeline_section)
+                tours_db.commit()
+                tours_db.refresh(timeline_section)
+                timeline_data = [
+                    ("Congresses", [
+                        "We are an events agency formed by architects, specialized in construction, architecture, urbanism and design.",
+                        "Trust in us and in our architects team to design, support, promote, quote, prepare and make possible your recurring architecture congress or conference for your company's members, association, organism, work mates...",
+                        "Discuss the previously fixed issues to the best price, in the best location, with the best logistic team possible and in harmony with the architecture events agency focused in your profile, it is possible with an alliance with us.",
+                        "From medium and small studios until big international associations have trusted in Artchitectours for their annual congresses organization in Nantes, London, Barcelona, Seville, San Petersburg, Moscow, etc., with guaranteed success.",
+                    ]),
+                    ("Conventions", [
+                        "A successful convention is about more than bringing people together—it requires the right venue, seamless logistics, engaging speakers, and memorable experiences.",
+                        "At Artchitectours, we specialise in conventions for the architecture, design, and construction industry. From venues, accommodation, and transportation to catering, speakers, workshops, technical visits, and on-site coordination, we manage every detail so you can focus on your attendees.",
+                        "If your company, association, or organisation is planning a convention, get in touch with us. We'll deliver a tailored event with outstanding quality and excellent value.",
+                    ]),
+                    ("Seminars", [
+                        "Bring out the best of your Company Seminar or teaching organism, even if it is your objective, the research and learning, professional actualization or a space to reflect.",
+                        "By working together teachers and disciples, the last ones get trained in research or in the practice of any discipline.",
+                        "In Artchitectours we help you with your Seminar's organization, taking part of your company's responsibility away. Our experience in events, conventions and architecture seminars will help your company to reach the suitable interaction between specialists and participants, favoring a stronger deepening in the desired field.",
+                        "Our contact with specialists from the architectonic, urbanistic and design sector as well as our experience working together can be a good contribution in case of need of a specialist to develop the seminar.",
+                    ]),
+                    ("Fairs", [
+                        "We support the organization of construction, design and architecture fairs with additional and complementary services to your sale stands and buyers.",
+                        "We have introduced complementary services in some fairs of the sector, like Feria Construmat, Piscina and Wellness, Smart City Expo... Between them we can find:",
+                        "Guided visits in the event host city, mobilize the exhibitors in the city, making their knowledge in architecture, urbanism and design of the city grow. It provides a high added value with exclusive visits with presentations done by experts in infrastructures and buildings with forbidden access.",
+                        "Guided Itineraries inside the Fair are a win win formula in which the visitor has easy access to information, making the visitor reach all the corners of the fair. The visitor has also got distinguished access to key expositors depending on the tour's subject, they have access to special offers and discounts. On the other side the expositor assures the visit of potential groups of buyers to their stand, and also to stand out the rivals.",
+                        "Organization of competitions related with the Fair. Competitions for students or for professionals from the creation, design, documents and materials, promotion, follow-up, present the awards...",
+                        "Event's promotion supporting with the design, the social network, sending Newsletters...",
+                        "After work events. It is about forming group and creating synergies for after the Fair, wine tasting, musical dinners, TED talks, group Runnings, etc. Any exhibitor travelling will like to participate in the group activities to discover the city and its residents.",
+                    ]),
+                ]
+                for i, (label, paragraphs) in enumerate(timeline_data):
+                    tours_db.add(ToursCmsSectionItem4(section_id=timeline_section.id, title=label, body="\n\n".join(paragraphs), sort_order=i))
+                tours_db.commit()
+                print("Seeded Tours events timeline section.")
+        finally:
+            tours_db.close()
+    except Exception as e:
+        print(f"[Warning] Failed to seed tours CMS events page: {e}")
+
+    try:
+        from backend.tours_service.app.db_config import SessionLocal as ToursSessionLocal7
+        from backend.tours_service.app.models import CmsPage as ToursCmsPage5, CmsSection as ToursCmsSection5
+        tours_db = ToursSessionLocal7()
+        try:
+            tp_page = tours_db.query(ToursCmsPage5).filter(ToursCmsPage5.slug == "tour-packages").first()
+            if not tp_page:
+                tp_page = ToursCmsPage5(slug="tour-packages", title="Tour Packages Page")
+                tours_db.add(tp_page)
+                tours_db.commit()
+                tours_db.refresh(tp_page)
+            if not tours_db.query(ToursCmsSection5).filter(ToursCmsSection5.page_id == tp_page.id, ToursCmsSection5.section_key == "intro").first():
+                tours_db.add(ToursCmsSection5(
+                    page_id=tp_page.id,
+                    section_key="intro",
+                    title="Tour Packages",
+                    body="We offer a selection of carefully designed architecture tour itineraries with standard durations of 4 or 8 hours. Each tour can be tailored to your group's size, interests, and schedule, ensuring a personalized experience. For longer stays, our itineraries can also be combined to create multi-day architecture journeys.",
+                    sort_order=0,
+                ))
+                tours_db.commit()
+                print("Seeded Tours tour-packages intro section.")
+        finally:
+            tours_db.close()
+    except Exception as e:
+        print(f"[Warning] Failed to seed tours CMS tour-packages page: {e}")
 
     # 3. We Travel Service Initialization & Seeding
     try:
@@ -268,6 +544,12 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[Warning] Failed to seed we_travel database: {e}")
 
+    try:
+        from backend.we_travel_service.seed import seed_cms_pages
+        seed_cms_pages()
+    except Exception as e:
+        print(f"[Warning] Failed to seed we_travel CMS pages: {e}")
+
     # 4. Brevo Services Initialization
     try:
         from backend.brevo_services.app.db_config import (
@@ -278,6 +560,20 @@ async def lifespan(app: FastAPI):
         ensure_brevo_schema()
         BrevoBase.metadata.create_all(bind=brevo_engine)
         print("Brevo services database tables initialized.")
+
+        # brevo_services.app's own lifespan (which also does this) never fires
+        # here — it's mounted as a sub-app via app.mount(), and Starlette
+        # doesn't forward the parent's lifespan to mounted sub-apps — so the
+        # predefined transactional templates have to be ensured from this
+        # startup block instead, same as the schema/table init just above.
+        from backend.brevo_services.app.db_config import SessionLocal as BrevoSessionLocal
+        from backend.brevo_services.seed import ensure_predefined_templates
+        brevo_db = BrevoSessionLocal()
+        try:
+            ensure_predefined_templates(brevo_db)
+            print("Brevo predefined transactional templates ensured.")
+        finally:
+            brevo_db.close()
     except Exception as e:
         print(f"[Warning] Failed to initialize brevo_services database tables: {e}")
 

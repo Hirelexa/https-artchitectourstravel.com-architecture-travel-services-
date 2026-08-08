@@ -409,6 +409,158 @@ class SiteReviewCRUD:
         db.commit()
 
 
+class CmsPageCRUD:
+    @staticmethod
+    def get_all(db: Session, published_only: bool = False) -> List[models.CmsPage]:
+        q = db.query(models.CmsPage)
+        if published_only:
+            q = q.filter(models.CmsPage.is_published == True)  # noqa: E712
+        return q.order_by(models.CmsPage.slug).all()
+
+    @staticmethod
+    def get_by_slug(db: Session, slug: str) -> Optional[models.CmsPage]:
+        return db.query(models.CmsPage).filter(models.CmsPage.slug == slug).first()
+
+    @staticmethod
+    def get_or_create(db: Session, slug: str, title: Optional[str] = None) -> models.CmsPage:
+        page = CmsPageCRUD.get_by_slug(db, slug)
+        if page:
+            return page
+        page = models.CmsPage(slug=slug, title=title)
+        db.add(page)
+        db.commit()
+        db.refresh(page)
+        return page
+
+    @staticmethod
+    def upsert_section(db: Session, page: models.CmsPage, section_key: str, data: dict) -> models.CmsSection:
+        section = (
+            db.query(models.CmsSection)
+            .filter(models.CmsSection.page_id == page.id, models.CmsSection.section_key == section_key)
+            .first()
+        )
+        if section:
+            for k, v in data.items():
+                if v is not None:
+                    setattr(section, k, v)
+        else:
+            section = models.CmsSection(page_id=page.id, section_key=section_key, **{k: v for k, v in data.items() if v is not None})
+            db.add(section)
+        db.commit()
+        db.refresh(section)
+        return section
+
+    @staticmethod
+    def get_or_create_section(db: Session, page: models.CmsPage, section_key: str) -> models.CmsSection:
+        section = (
+            db.query(models.CmsSection)
+            .filter(models.CmsSection.page_id == page.id, models.CmsSection.section_key == section_key)
+            .first()
+        )
+        if section:
+            return section
+        section = models.CmsSection(page_id=page.id, section_key=section_key)
+        db.add(section)
+        db.commit()
+        db.refresh(section)
+        return section
+
+
+class CmsSectionItemCRUD:
+    @staticmethod
+    def get_by_id(db: Session, item_id: str) -> Optional[models.CmsSectionItem]:
+        return db.query(models.CmsSectionItem).filter(models.CmsSectionItem.id == item_id).first()
+
+    @staticmethod
+    def create(db: Session, section_id: str, data: dict) -> models.CmsSectionItem:
+        if data.get("sort_order") is None:
+            max_order = (
+                db.query(models.CmsSectionItem)
+                .filter(models.CmsSectionItem.section_id == section_id)
+                .count()
+            )
+            data = {**data, "sort_order": max_order}
+        item = models.CmsSectionItem(section_id=section_id, **{k: v for k, v in data.items() if v is not None})
+        db.add(item)
+        db.commit()
+        db.refresh(item)
+        return item
+
+    @staticmethod
+    def update(db: Session, item: models.CmsSectionItem, data: dict) -> models.CmsSectionItem:
+        for k, v in data.items():
+            if v is not None:
+                setattr(item, k, v)
+        db.commit()
+        db.refresh(item)
+        return item
+
+    @staticmethod
+    def delete(db: Session, item: models.CmsSectionItem):
+        db.delete(item)
+        db.commit()
+
+
+class CmsFormCRUD:
+    @staticmethod
+    def get_all(db: Session) -> List[models.CmsForm]:
+        return db.query(models.CmsForm).order_by(models.CmsForm.form_key).all()
+
+    @staticmethod
+    def get_by_key(db: Session, form_key: str) -> Optional[models.CmsForm]:
+        return db.query(models.CmsForm).filter(models.CmsForm.form_key == form_key).first()
+
+    @staticmethod
+    def get_or_create(db: Session, form_key: str, title: Optional[str] = None) -> models.CmsForm:
+        form = CmsFormCRUD.get_by_key(db, form_key)
+        if form:
+            return form
+        form = models.CmsForm(form_key=form_key, title=title)
+        db.add(form)
+        db.commit()
+        db.refresh(form)
+        return form
+
+    @staticmethod
+    def get_field(db: Session, field_id: str) -> Optional[models.CmsFormField]:
+        return db.query(models.CmsFormField).filter(models.CmsFormField.id == field_id).first()
+
+    @staticmethod
+    def create_field(db: Session, form: models.CmsForm, data: dict) -> models.CmsFormField:
+        import json
+        data = dict(data)
+        if "options" in data:
+            opts = data.pop("options")
+            data["options_json"] = json.dumps(opts) if opts is not None else None
+        if data.get("sort_order") is None:
+            count = db.query(models.CmsFormField).filter(models.CmsFormField.form_id == form.id).count()
+            data["sort_order"] = count
+        field = models.CmsFormField(form_id=form.id, **{k: v for k, v in data.items() if v is not None})
+        db.add(field)
+        db.commit()
+        db.refresh(field)
+        return field
+
+    @staticmethod
+    def update_field(db: Session, field: models.CmsFormField, data: dict) -> models.CmsFormField:
+        import json
+        data = dict(data)
+        if "options" in data:
+            opts = data.pop("options")
+            data["options_json"] = json.dumps(opts) if opts is not None else None
+        for k, v in data.items():
+            if v is not None:
+                setattr(field, k, v)
+        db.commit()
+        db.refresh(field)
+        return field
+
+    @staticmethod
+    def delete_field(db: Session, field: models.CmsFormField):
+        db.delete(field)
+        db.commit()
+
+
 # ════════════════════════════════════════
 #  RESOURCES (Inventory)
 # ════════════════════════════════════════

@@ -88,6 +88,11 @@ class TransactionalStatus(str, enum.Enum):
     BOUNCED = "bounced"
 
 
+class MessageDirection(str, enum.Enum):
+    OUTBOUND = "outbound"
+    INBOUND = "inbound"
+
+
 # ════════════════════════════════════════
 #  CONTACTS — folders, attributes, lists
 # ════════════════════════════════════════
@@ -144,6 +149,26 @@ class Contact(Base):
     list_memberships = relationship("ListMembership", back_populates="contact", cascade="all, delete-orphan")
 
 
+class ContactExternalData(Base):
+    """Admin-entered data that doesn't come from the public inquiry/newsletter
+    forms — e.g. passport/travel-document details. One row per contact; saving
+    it also merges these fields into Contact.attributes so they show up
+    wherever attributes already render (contact detail view, segments)."""
+    __tablename__ = "contact_external_data"
+    id               = Column(String, primary_key=True, default=generate_uuid)
+    contact_id       = Column(String, ForeignKey("contacts.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    passport_number  = Column(String, nullable=True)
+    passport_expiry  = Column(String, nullable=True)
+    nationality      = Column(String, nullable=True)
+    document_type    = Column(String, nullable=True)
+    notes            = Column(Text, nullable=True)
+    added_by         = Column(String, nullable=True)
+    created_at       = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at       = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    contact = relationship("Contact")
+
+
 class ListMembership(Base):
     __tablename__ = "contact_list_memberships"
     id         = Column(String, primary_key=True, default=generate_uuid)
@@ -187,6 +212,26 @@ class CampaignSend(Base):
 
     contact  = relationship("Contact")
     campaign = relationship("Campaign", back_populates="sends")
+
+
+# ════════════════════════════════════════
+#  CONVERSATIONS — inquiry reply thread per contact
+# ════════════════════════════════════════
+class ContactMessage(Base):
+    __tablename__ = "contact_messages"
+    id          = Column(String, primary_key=True, default=generate_uuid)
+    # A contact's message history is theirs — deleting the contact clears it too.
+    contact_id  = Column(String, ForeignKey("contacts.id", ondelete="CASCADE"), nullable=False, index=True)
+    # Soft reference to the originating inquiry, e.g. "tours:<uuid>" / "trip:<uuid>" —
+    # those tables live in other services' schemas so this can't be a real FK.
+    inquiry_ref = Column(String, nullable=True, index=True)
+    direction   = Column(pg_enum(MessageDirection, "brevo_message_direction"), nullable=False)
+    subject     = Column(String, nullable=True)
+    body        = Column(Text, nullable=False)
+    created_by  = Column(String, nullable=True)  # admin user id for outbound messages
+    created_at  = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+    contact = relationship("Contact")
 
 
 # ════════════════════════════════════════

@@ -239,6 +239,7 @@ class InquiryListItemSchema(BaseModel):
     interests: Optional[str] = None
     country: Optional[str] = None
     favorite_destinations: Optional[str] = None
+    brevoContactId: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------

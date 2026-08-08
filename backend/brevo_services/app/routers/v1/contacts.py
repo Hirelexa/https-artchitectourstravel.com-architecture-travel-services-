@@ -134,6 +134,27 @@ def delete_list(
         raise HTTPException(status_code=404, detail="List not found")
 
 
+@router.post("/lists/{list_id}/members/bulk", response_model=schemas.BulkAddMembersResponse)
+def add_members_bulk(
+    list_id: str,
+    data: schemas.BulkAddMembersRequest,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(require_admin),
+):
+    # NOTE: must stay registered before "/lists/{list_id}/members/{contact_id}" —
+    # otherwise that route would swallow this one with contact_id="bulk".
+    added, skipped = crud.ContactCRUD.add_to_list_bulk(db, data.contact_ids, list_id)
+    if added:
+        triggered = crud.AutomationCRUD.get_active_by_trigger(
+            db, models.AutomationTriggerType.CONTACT_ADDED_TO_LIST, list_id
+        )
+        for automation in triggered:
+            for contact_id in data.contact_ids:
+                background_tasks.add_task(services.run_automation_for_contact, automation.id, contact_id)
+    return schemas.BulkAddMembersResponse(added=added, skipped=skipped)
+
+
 @router.post("/lists/{list_id}/members/{contact_id}", status_code=204)
 def add_member(
     list_id: str,
@@ -173,11 +194,16 @@ def list_contacts(
     list_id: Optional[str] = None,
     folder_id: Optional[str] = None,
     search: Optional[str] = None,
+    status: Optional[str] = None,
+    language: Optional[str] = None,
+    client_type: Optional[str] = None,
+    newsletter: Optional[str] = None,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_current_user),
 ):
     items, total = crud.ContactCRUD.get_all(
-        db, skip=skip, limit=limit, list_id=list_id, folder_id=folder_id, search=search
+        db, skip=skip, limit=limit, list_id=list_id, folder_id=folder_id, search=search,
+        status=status, language=language, client_type=client_type, newsletter=newsletter,
     )
     return schemas.PaginatedContacts(items=items, total=total, skip=skip, limit=limit)
 
@@ -222,3 +248,55 @@ def delete_contact(
 ):
     if not crud.ContactCRUD.delete(db, contact_id):
         raise HTTPException(status_code=404, detail="Contact not found")
+
+
+# ════════════════════════════════════════
+#  EXTERNAL DATA — admin-entered (passport etc.), always updates the Contact
+# ════════════════════════════════════════
+@router.get("/{contact_id}/external-data", response_model=Optional[schemas.ContactExternalDataResponse])
+def get_external_data(
+    contact_id: str, db: Session = Depends(get_db), current_user: CurrentUser = Depends(require_admin)
+):
+    if not crud.ContactCRUD.get_by_id(db, contact_id):
+        raise HTTPException(status_code=404, detail="Contact not found")
+    return crud.ContactExternalDataCRUD.get_by_contact(db, contact_id)
+
+
+@router.put("/{contact_id}/external-data", response_model=schemas.ContactExternalDataResponse)
+def upsert_external_data(
+    contact_id: str,
+    data: schemas.ContactExternalDataUpsert,
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(require_admin),
+):
+    if not crud.ContactCRUD.get_by_id(db, contact_id):
+        raise HTTPException(status_code=404, detail="Contact not found")
+    return crud.ContactExternalDataCRUD.upsert(db, contact_id, data, added_by=current_user.id)
+
+
+# ════════════════════════════════════════
+#  MESSAGES — inquiry reply conversation thread
+# ════════════════════════════════════════
+@router.get("/{contact_id}/messages", response_model=List[schemas.ContactMessageResponse])
+def get_messages(
+    contact_id: str, db: Session = Depends(get_db), current_user: CurrentUser = Depends(get_current_user)
+):
+    if not crud.ContactCRUD.get_by_id(db, contact_id):
+        raise HTTPException(status_code=404, detail="Contact not found")
+    return crud.ContactMessageCRUD.get_thread(db, contact_id)
+
+
+@router.post("/{contact_id}/messages", response_model=schemas.ContactMessageResponse, status_code=201)
+def send_message(
+    contact_id: str,
+    data: schemas.ContactMessageCreate,
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    contact = crud.ContactCRUD.get_by_id(db, contact_id)
+    if not contact:
+        raise HTTPException(status_code=404, detail="Contact not found")
+    msg = crud.ContactMessageCRUD.add_outbound(db, contact_id, data, created_by=current_user.id)
+    if not data.already_sent:
+        services.send_email(contact.email, data.subject or "Re: your inquiry", data.body)
+    return msg

@@ -51,6 +51,57 @@ PREDEFINED_TEMPLATES = [
     },
 ]
 
+# Transactional-purpose predefined templates, looked up by name at send time by
+# tours_service/trip-service (inquiry confirmation, newsletter welcome) and by
+# the admin reply UI (reply acknowledgement) — kept separate from the
+# marketing PREDEFINED_TEMPLATES above so their names are a stable contract.
+TRANSACTIONAL_PREDEFINED_TEMPLATES = [
+    {
+        "name": "Inquiry Confirmation",
+        "subject": "We've received your inquiry, {{first_name}}!",
+        "content": (
+            "<h2>Thanks for reaching out, {{first_name}}!</h2>"
+            "<p>We've received your inquiry and a member of our team will get back to you shortly.</p>"
+            "<p><strong>Your message:</strong> {{message}}</p>"
+        ),
+    },
+    {
+        "name": "Newsletter Welcome",
+        "subject": "You're subscribed, {{first_name}}!",
+        "content": (
+            "<h2>Welcome to our newsletter, {{first_name}}!</h2>"
+            "<p>You'll now receive our latest updates, offers, and travel inspiration straight to your inbox.</p>"
+        ),
+    },
+    {
+        "name": "Reply Acknowledgement",
+        "subject": "Re: {{original_subject}}",
+        "content": (
+            "<p>Hi {{first_name}},</p>"
+            "<p>{{reply_body}}</p>"
+            "<p>Thanks,<br/>The Team</p>"
+        ),
+    },
+]
+
+
+def ensure_predefined_templates(db) -> None:
+    """Idempotently makes sure the transactional predefined templates exist,
+    independent of the one-time full seed_db() below — safe to call on every
+    startup, including against a database that was already seeded/used
+    before these templates existed."""
+    existing_names = {
+        name for (name,) in db.query(Template.name).filter(Template.is_predefined.is_(True)).all()
+    }
+    added = False
+    for t in TRANSACTIONAL_PREDEFINED_TEMPLATES:
+        if t["name"] in existing_names:
+            continue
+        db.add(Template(name=t["name"], subject=t["subject"], content=t["content"], is_predefined=True))
+        added = True
+    if added:
+        db.commit()
+
 
 def seed_db():
     db = SessionLocal()
