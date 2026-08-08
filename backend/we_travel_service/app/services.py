@@ -1224,6 +1224,33 @@ class AnalyticsService:
             *eur_completed, models.Payment.created_at >= year_start
         ).scalar()
 
+        # Last 6 calendar months, aggregated in the DB (not sliced from a fetched page),
+        # keyed by year-month so amounts from different years never collide in the same bucket.
+        month_starts = []
+        cursor = month_start
+        for _ in range(6):
+            month_starts.append(cursor)
+            prev_month = cursor.month - 1 or 12
+            prev_year = cursor.year - 1 if cursor.month == 1 else cursor.year
+            cursor = cursor.replace(year=prev_year, month=prev_month)
+        month_starts.reverse()
+
+        monthly_series = []
+        for i, bucket_start in enumerate(month_starts):
+            next_month = bucket_start.month + 1 if bucket_start.month < 12 else 1
+            next_year = bucket_start.year + 1 if bucket_start.month == 12 else bucket_start.year
+            bucket_end = bucket_start.replace(year=next_year, month=next_month)
+            bucket_total = db.query(sqlfunc.coalesce(sqlfunc.sum(models.Payment.amount), 0)).filter(
+                *eur_completed,
+                models.Payment.created_at >= bucket_start,
+                models.Payment.created_at < bucket_end,
+            ).scalar()
+            monthly_series.append({
+                "month": bucket_start.strftime("%Y-%m"),
+                "label": bucket_start.strftime("%b"),
+                "total": float(bucket_total),
+            })
+
         return {
             "period": "all_time",
             "total": float(total),
@@ -1234,6 +1261,7 @@ class AnalyticsService:
             "daily_eur": float(daily_eur),
             "monthly_eur": float(monthly_eur),
             "yearly_eur": float(yearly_eur),
+            "monthly_series": monthly_series,
         }
 
     @staticmethod

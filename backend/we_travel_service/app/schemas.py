@@ -877,6 +877,11 @@ class DashboardStats(BaseModel):
     trip_bookings: int
     tour_bookings: int
 
+class RevenueMonthPoint(BaseModel):
+    month: str
+    label: str
+    total: float
+
 class RevenueStats(BaseModel):
     period: str
     total: float
@@ -887,6 +892,7 @@ class RevenueStats(BaseModel):
     daily_eur: float
     monthly_eur: float
     yearly_eur: float
+    monthly_series: List[RevenueMonthPoint] = []
 
 class BookingStats(BaseModel):
     total: int
