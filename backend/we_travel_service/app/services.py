@@ -1112,27 +1112,87 @@ class AnalyticsService:
     @staticmethod
     def get_dashboard_stats(db: Session) -> dict:
         from sqlalchemy import func as sqlfunc
+
         total_bookings = db.query(models.Booking).count()
         confirmed = db.query(models.Booking).filter(models.Booking.status == models.BookingStatus.CONFIRMED).count()
         pending = db.query(models.Booking).filter(models.Booking.status == models.BookingStatus.PENDING).count()
         cancelled = db.query(models.Booking).filter(models.Booking.status == models.BookingStatus.CANCELLED).count()
+        stored_completed = db.query(models.Booking).filter(models.Booking.status == models.BookingStatus.COMPLETED).count()
+
         revenue_row = db.query(sqlfunc.coalesce(sqlfunc.sum(models.Payment.amount), 0)).filter(
             models.Payment.status == "completed"
         ).scalar()
+        revenue_eur_row = db.query(sqlfunc.coalesce(sqlfunc.sum(models.Payment.amount), 0)).filter(
+            models.Payment.status == "completed",
+            models.Payment.currency == "EUR",
+        ).scalar()
+
+        # A CONFIRMED booking is "scheduled" while its tour's departure is still ahead,
+        # and effectively "completed" once the departure date has passed. Derived at
+        # read time only — existing booking status write paths are untouched.
+        now = datetime.utcnow()
+        confirmed_tour_join = db.query(models.Booking).join(
+            models.Tour, models.Booking.tour_id == models.Tour.id
+        ).filter(models.Booking.status == models.BookingStatus.CONFIRMED)
+        scheduled = confirmed_tour_join.filter(
+            (models.Tour.departure_date.is_(None)) | (models.Tour.departure_date >= now)
+        ).count()
+        confirmed_past_departure = confirmed_tour_join.filter(
+            models.Tour.departure_date.isnot(None), models.Tour.departure_date < now
+        ).count()
+        completed = stored_completed + confirmed_past_departure
+
+        active_trips = db.query(models.Trip).filter(models.Trip.status == models.TripStatus.ACTIVE).count()
+
+        # Matches the "trips"/"tours"/"both" convention already used elsewhere in the
+        # app (e.g. CataloguePage.jsx, CreateTourPage.jsx) — "both" counts toward
+        # both categories, it is not a third bucket.
+        total_destinations = db.query(models.Destination).count()
+        trip_destinations = db.query(models.Destination).filter(
+            models.Destination.destination_type.in_(["trips", "both"])
+        ).count()
+        tour_destinations = db.query(models.Destination).filter(
+            models.Destination.destination_type.in_(["tours", "both"])
+        ).count()
+
+        booking_destination_join = db.query(models.Booking).join(
+            models.Tour, models.Booking.tour_id == models.Tour.id
+        ).join(
+            models.Trip, models.Tour.trip_id == models.Trip.id
+        ).join(
+            models.Destination, models.Trip.destination_id == models.Destination.id
+        )
+        trip_bookings = booking_destination_join.filter(
+            models.Destination.destination_type.in_(["trips", "both"])
+        ).count()
+        tour_bookings = booking_destination_join.filter(
+            models.Destination.destination_type.in_(["tours", "both"])
+        ).count()
+
         return {
             "total_bookings": total_bookings,
             "confirmed_bookings": confirmed,
             "pending_bookings": pending,
             "cancelled_bookings": cancelled,
+            "completed_bookings": completed,
+            "scheduled_bookings": scheduled,
             "total_revenue": float(revenue_row),
+            "total_revenue_eur": float(revenue_eur_row),
             "total_contacts": db.query(models.Contact).count(),
             "total_tours": db.query(models.Tour).count(),
             "total_trips": db.query(models.Trip).count(),
+            "active_trips": active_trips,
+            "total_destinations": total_destinations,
+            "trip_destinations": trip_destinations,
+            "tour_destinations": tour_destinations,
+            "trip_bookings": trip_bookings,
+            "tour_bookings": tour_bookings,
         }
 
     @staticmethod
     def get_revenue_stats(db: Session) -> dict:
         from sqlalchemy import func as sqlfunc
+
         total = db.query(sqlfunc.coalesce(sqlfunc.sum(models.Payment.amount), 0)).filter(
             models.Payment.status == "completed"
         ).scalar()
@@ -1145,12 +1205,35 @@ class AnalyticsService:
             models.Payment.method == "paypal",
         ).scalar()
         count = db.query(models.Payment).filter(models.Payment.status == "completed").count()
+
+        eur_completed = models.Payment.status == "completed", models.Payment.currency == "EUR"
+        total_eur = db.query(sqlfunc.coalesce(sqlfunc.sum(models.Payment.amount), 0)).filter(*eur_completed).scalar()
+
+        now = datetime.utcnow()
+        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+        year_start = now.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
+
+        daily_eur = db.query(sqlfunc.coalesce(sqlfunc.sum(models.Payment.amount), 0)).filter(
+            *eur_completed, models.Payment.created_at >= today_start
+        ).scalar()
+        monthly_eur = db.query(sqlfunc.coalesce(sqlfunc.sum(models.Payment.amount), 0)).filter(
+            *eur_completed, models.Payment.created_at >= month_start
+        ).scalar()
+        yearly_eur = db.query(sqlfunc.coalesce(sqlfunc.sum(models.Payment.amount), 0)).filter(
+            *eur_completed, models.Payment.created_at >= year_start
+        ).scalar()
+
         return {
             "period": "all_time",
             "total": float(total),
             "stripe_total": float(stripe_total),
             "paypal_total": float(paypal_total),
             "payment_count": count,
+            "total_eur": float(total_eur),
+            "daily_eur": float(daily_eur),
+            "monthly_eur": float(monthly_eur),
+            "yearly_eur": float(yearly_eur),
         }
 
     @staticmethod

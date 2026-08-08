@@ -361,6 +361,11 @@ class TourResponse(BaseModel):
     available_slots: Optional[int] = None
     booked_slots: Optional[int] = 0
     guide_id: Optional[str] = None
+    # Denormalized from the parent Trip, populated by list_tours() only —
+    # lets the dashboard show a real title/destination for a Tour departure
+    # instead of inventing placeholder text.
+    trip_title: Optional[str] = None
+    trip_destination: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -858,10 +863,19 @@ class DashboardStats(BaseModel):
     confirmed_bookings: int
     pending_bookings: int
     cancelled_bookings: int
+    completed_bookings: int
+    scheduled_bookings: int
     total_revenue: float
+    total_revenue_eur: float
     total_contacts: int
     total_tours: int
     total_trips: int
+    active_trips: int
+    total_destinations: int
+    trip_destinations: int
+    tour_destinations: int
+    trip_bookings: int
+    tour_bookings: int
 
 class RevenueStats(BaseModel):
     period: str
@@ -869,6 +883,10 @@ class RevenueStats(BaseModel):
     stripe_total: float
     paypal_total: float
     payment_count: int
+    total_eur: float
+    daily_eur: float
+    monthly_eur: float
+    yearly_eur: float
 
 class BookingStats(BaseModel):
     total: int
