@@ -21,10 +21,21 @@ def _personalize(content: str, contact: models.Contact) -> str:
     )
 
 
-def send_email(to: str, subject: str, html_content: str) -> bool:
+def render_template(subject: str, content: str, context: dict) -> tuple[str, str]:
+    """Fills {{placeholder}} tokens in a Template's subject/content with values
+    from context. Missing keys are left as-is rather than raising, since
+    templates are free-form admin content."""
+    def _fill(text: str) -> str:
+        for key, value in context.items():
+            text = text.replace("{{" + key + "}}", str(value if value is not None else ""))
+        return text
+    return _fill(subject), _fill(content)
+
+
+def send_email(to: str, subject: str, html_content: str, sender: dict = None, reply_to: dict = None, attachments: list = None) -> bool:
     if BrevoClient.is_configured():
-        return BrevoClient.send(to, subject, html_content)
-    return SMTPClient.send(to, subject, html_content)
+        return BrevoClient.send(to, subject, html_content, sender=sender, reply_to=reply_to, attachments=attachments)
+    return SMTPClient.send(to, subject, html_content, sender=sender, reply_to=reply_to, attachments=attachments)
 
 
 def send_campaign_emails(campaign_id: str) -> None:
@@ -183,8 +194,11 @@ def run_automation_for_contact(automation_id: str, contact_id: str) -> None:
 # ════════════════════════════════════════
 #  TRANSACTIONAL
 # ════════════════════════════════════════
-def send_transactional_email(db, to_email: str, subject: str, content: str, template_id=None) -> models.TransactionalEmailLog:
-    ok = send_email(to_email, subject, content)
+def send_transactional_email(
+    db, to_email: str, subject: str, content: str, template_id=None,
+    sender: dict = None, reply_to: dict = None, attachments: list = None,
+) -> models.TransactionalEmailLog:
+    ok = send_email(to_email, subject, content, sender=sender, reply_to=reply_to, attachments=attachments)
     log = models.TransactionalEmailLog(
         to_email=to_email, subject=subject, template_id=template_id,
         status=models.TransactionalStatus.DELIVERED if ok else models.TransactionalStatus.FAILED,

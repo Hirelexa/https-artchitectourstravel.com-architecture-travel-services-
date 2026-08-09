@@ -8,6 +8,7 @@ from ...crud import SiteReviewCRUD
 from ...middleware.auth import get_current_user
 from ...models import User
 from ...realtime.publisher import enqueue_and_broadcast
+from ...utils.google_reviews import fetch_google_reviews
 
 router = APIRouter()
 
@@ -21,9 +22,34 @@ def _site_review_event_payload(review) -> dict:
     }
 
 
-# Public — the trips website fetches these unauthenticated.
+# Public — the trips website fetches these unauthenticated. Prefers live
+# Google reviews (see utils/google_reviews.py) when GOOGLE_PLACES_API_KEY /
+# GOOGLE_PLACE_ID are configured; otherwise falls back to the manually
+# entered SiteReview list below, exactly as before.
 @router.get("", response_model=List[schemas.SiteReviewResponse])
 def list_site_reviews(skip: int = 0, limit: int = 200, lang: Optional[str] = None, db: Session = Depends(get_db)):
+    google_reviews = fetch_google_reviews()
+    if google_reviews is not None:
+        from datetime import datetime, timezone
+        out = []
+        for i, r in enumerate(google_reviews[skip: skip + limit]):
+            created_at = (
+                datetime.fromtimestamp(r["created_at"], tz=timezone.utc)
+                if r.get("created_at")
+                else datetime.now(timezone.utc)
+            )
+            out.append({
+                "id": f"google-{i}",
+                "trip_title": None,
+                "month": None,
+                "year": None,
+                "content": r["content"],
+                "created_at": created_at,
+                "author_name": r["author_name"],
+                "rating": r.get("rating"),
+            })
+        return out
+
     reviews = SiteReviewCRUD.get_all(db, skip=skip, limit=limit)
     out = []
     for r in reviews:

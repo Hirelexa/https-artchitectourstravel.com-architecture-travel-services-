@@ -174,6 +174,10 @@ class ContactCRUD:
         list_id: Optional[str] = None,
         folder_id: Optional[str] = None,
         search: Optional[str] = None,
+        status: Optional[str] = None,
+        language: Optional[str] = None,
+        client_type: Optional[str] = None,
+        newsletter: Optional[str] = None,
     ) -> Tuple[List[models.Contact], int]:
         q = db.query(models.Contact)
         if list_id:
@@ -185,9 +189,22 @@ class ContactCRUD:
         if search:
             like = f"%{search}%"
             q = q.filter(models.Contact.email.ilike(like))
+        if status:
+            q = q.filter(models.Contact.status == status)
+        # Contact.attributes is a JSON blob (no portable JSON operator across the
+        # sqlite-in-tests / postgres-in-prod split this codebase supports), so these
+        # three filter in Python rather than in SQL — fine at admin-panel scale.
         total = q.count()
-        items = q.order_by(models.Contact.created_at.desc()).offset(skip).limit(limit).all()
-        return items, total
+        items = q.order_by(models.Contact.created_at.desc()).all()
+        if language:
+            items = [c for c in items if str((c.attributes or {}).get("idioma") or "").lower() == language.lower()]
+        if client_type:
+            items = [c for c in items if str((c.attributes or {}).get("tipo_de_cliente") or "").lower() == client_type.lower()]
+        if newsletter:
+            items = [c for c in items if str((c.attributes or {}).get("bd_newsletter") or "").lower() == newsletter.lower()]
+        if language or client_type or newsletter:
+            total = len(items)
+        return items[skip:skip + limit], total
 
     @staticmethod
     def get_by_id(db: Session, contact_id: str) -> Optional[models.Contact]:
@@ -257,6 +274,100 @@ class ContactCRUD:
             models.ListMembership.contact_id == contact_id, models.ListMembership.list_id == list_id
         ).delete()
         db.commit()
+
+    @staticmethod
+    def add_to_list_bulk(db: Session, contact_ids: List[str], list_id: str) -> Tuple[int, int]:
+        """Adds each contact to the list, skipping ones already a member.
+        Returns (added, skipped)."""
+        existing_ids = {
+            row[0] for row in db.query(models.ListMembership.contact_id)
+            .filter(models.ListMembership.list_id == list_id, models.ListMembership.contact_id.in_(contact_ids))
+            .all()
+        }
+        added = 0
+        for contact_id in contact_ids:
+            if contact_id in existing_ids:
+                continue
+            db.add(models.ListMembership(contact_id=contact_id, list_id=list_id))
+            existing_ids.add(contact_id)
+            added += 1
+        if added:
+            db.commit()
+        return added, len(contact_ids) - added
+
+
+class ContactExternalDataCRUD:
+    @staticmethod
+    def get_by_contact(db: Session, contact_id: str) -> Optional[models.ContactExternalData]:
+        return db.query(models.ContactExternalData).filter(
+            models.ContactExternalData.contact_id == contact_id
+        ).first()
+
+    @staticmethod
+    def upsert(
+        db: Session, contact_id: str, data: schemas.ContactExternalDataUpsert, added_by: Optional[str]
+    ) -> models.ContactExternalData:
+        obj = ContactExternalDataCRUD.get_by_contact(db, contact_id)
+        updates = data.model_dump(exclude_unset=True)
+        if not obj:
+            obj = models.ContactExternalData(contact_id=contact_id, added_by=added_by)
+            db.add(obj)
+        for field, value in updates.items():
+            setattr(obj, field, value)
+        obj.added_by = added_by
+        db.commit()
+        db.refresh(obj)
+
+        # External data updates must update the Contact — merge into attributes
+        # so it renders wherever the existing attributes JSON already renders.
+        contact = ContactCRUD.get_by_id(db, contact_id)
+        if contact:
+            attrs = dict(contact.attributes or {})
+            attrs["external_data"] = {
+                "passport_number": obj.passport_number,
+                "passport_expiry": obj.passport_expiry,
+                "nationality": obj.nationality,
+                "document_type": obj.document_type,
+                "notes": obj.notes,
+            }
+            contact.attributes = attrs
+            db.commit()
+        return obj
+
+
+class ContactMessageCRUD:
+    @staticmethod
+    def get_thread(db: Session, contact_id: str) -> List[models.ContactMessage]:
+        return (
+            db.query(models.ContactMessage)
+            .filter(models.ContactMessage.contact_id == contact_id)
+            .order_by(models.ContactMessage.created_at.asc())
+            .all()
+        )
+
+    @staticmethod
+    def add_outbound(
+        db: Session, contact_id: str, data: schemas.ContactMessageCreate, created_by: Optional[str]
+    ) -> models.ContactMessage:
+        msg = models.ContactMessage(
+            contact_id=contact_id, inquiry_ref=data.inquiry_ref, subject=data.subject,
+            body=data.body, direction=models.MessageDirection.OUTBOUND, created_by=created_by,
+        )
+        db.add(msg)
+        db.commit()
+        db.refresh(msg)
+        return msg
+
+    @staticmethod
+    def add_inbound(db: Session, contact_id: str, data: schemas.InboundReplyRequest) -> models.ContactMessage:
+        msg = models.ContactMessage(
+            contact_id=contact_id, inquiry_ref=data.inquiry_ref, subject=data.subject,
+            body=data.body, direction=models.MessageDirection.INBOUND,
+        )
+        db.add(msg)
+        db.commit()
+        db.refresh(msg)
+        return msg
 
 
 class SegmentCRUD:

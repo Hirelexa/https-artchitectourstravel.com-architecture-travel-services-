@@ -126,7 +126,13 @@ class TripInquiry(Base):
     interests = Column(String, nullable=True)
     country = Column(String, nullable=True)
     favorite_destinations = Column(String, nullable=True)
+    # Admin-added custom form fields that don't map to a fixed column above,
+    # so the CMS form builder can add fields without a migration each time.
+    extra_fields = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    # Soft link to brevo.contacts.id (cross-service — see the inline upsert in
+    # main.py's create_inquiry) so a Contact's detail view can show inquiries from them.
+    brevo_contact_id = Column(String, nullable=True)
 
 
 class NewsletterSubscription(Base):

@@ -70,6 +70,12 @@ class Settings(BaseSettings):
     # from the "new trip" newsletter email.
     TRIPS_SITE_URL: str = "http://localhost:8080"
 
+    # Google Reviews (Places API) — when both are set, the public reviews
+    # endpoint automatically shows live Google reviews instead of the
+    # manually-entered SiteReview fallback list.
+    GOOGLE_PLACES_API_KEY: str = ""
+    GOOGLE_PLACE_ID: str = ""
+
     # Uploads
     UPLOAD_DIR: str = "uploads"
     MAX_UPLOAD_SIZE_MB: int = 20

@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from .config import settings
 from .db_config import engine, Base, ensure_schema
 from . import models  # noqa: F401  (registers models on Base.metadata)
-from .routers.v1 import health, contacts, segments, campaigns, templates, automations, dashboard, public, forms, transactional
+from .routers.v1 import health, contacts, segments, campaigns, templates, automations, dashboard, public, forms, transactional, webhooks
 
 
 
@@ -16,6 +16,13 @@ from .routers.v1 import health, contacts, segments, campaigns, templates, automa
 async def lifespan(app: FastAPI):
     ensure_schema()
     Base.metadata.create_all(bind=engine)
+    from .db_config import SessionLocal
+    from ..seed import ensure_predefined_templates
+    db = SessionLocal()
+    try:
+        ensure_predefined_templates(db)
+    finally:
+        db.close()
     yield
 
 
@@ -60,6 +67,7 @@ app.include_router(templates.router, prefix="/api/v1/templates", tags=["Template
 app.include_router(automations.router, prefix="/api/v1/automations", tags=["Automations"])
 app.include_router(dashboard.router, prefix="/api/v1/dashboard", tags=["Dashboard"])
 app.include_router(public.router, prefix="/api/v1/public", tags=["Public"])
+app.include_router(webhooks.router, prefix="/api/v1/webhooks", tags=["Webhooks"])
 app.include_router(forms.router, prefix="/api/v1/forms", tags=["Forms"])
 app.include_router(transactional.router, prefix="/api/v1/transactional", tags=["Transactional"])
 

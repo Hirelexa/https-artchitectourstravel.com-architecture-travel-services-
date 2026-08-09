@@ -4,10 +4,10 @@ from typing import List, Optional
 
 from ...db_config import get_db
 from ... import schemas
-from ...crud import TripCRUD, ItineraryCRUD
+from ...crud import TripCRUD, ItineraryCRUD, BookingCRUD, _participant_to_response
 from ...services import TripService, EmailService
 from ...middleware.auth import get_current_user
-from ...models import User
+from ...models import User, UserRole
 from ...realtime.publisher import enqueue_and_broadcast
 
 router = APIRouter()
@@ -152,3 +152,64 @@ def get_itinerary(trip_id: str, db: Session = Depends(get_db)):
     if not TripCRUD.get_by_id(db, trip_id):
         raise HTTPException(status_code=404, detail="Trip not found")
     return ItineraryCRUD.get_by_trip(db, trip_id)
+
+
+def _require_admin(current_user: User):
+    if current_user.role != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Admin access required")
+
+
+@router.get("/{trip_id}/summary", response_model=schemas.TripSummaryResponse)
+def get_trip_summary(
+    trip_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_admin(current_user)
+    trip = TripCRUD.get_by_id(db, trip_id)
+    if not trip:
+        raise HTTPException(status_code=404, detail="Trip not found")
+    agg = BookingCRUD.get_trip_summary(db, trip_id)
+    return schemas.TripSummaryResponse(
+        id=trip.id,
+        title=trip.title,
+        destination=trip.destination,
+        cover_image=trip.cover_image,
+        start_date=trip.start_date,
+        end_date=trip.end_date,
+        status=trip.status.value if trip.status else None,
+        **agg,
+    )
+
+
+@router.get("/{trip_id}/bookings", response_model=List[schemas.BookingResponse])
+def get_trip_bookings(
+    trip_id: str,
+    status: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_admin(current_user)
+    if not TripCRUD.get_by_id(db, trip_id):
+        raise HTTPException(status_code=404, detail="Trip not found")
+    bookings = BookingCRUD.get_by_trip(db, trip_id, status=status)
+    result = []
+    for b in bookings:
+        row = schemas.BookingResponse.model_validate(b)
+        row.package_name = b.package.name if b.package else None
+        result.append(row)
+    return result
+
+
+@router.get("/{trip_id}/participants", response_model=List[schemas.BookingParticipantResponse])
+def get_trip_participants(
+    trip_id: str,
+    search: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    _require_admin(current_user)
+    if not TripCRUD.get_by_id(db, trip_id):
+        raise HTTPException(status_code=404, detail="Trip not found")
+    participants = BookingCRUD.get_participants_by_trip(db, trip_id, search=search)
+    return [_participant_to_response(p) for p in participants]

@@ -179,7 +179,13 @@ class Inquiry(Base):
     message: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="received")
     source: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # Admin-added custom form fields that don't map to a fixed column above,
+    # so the CMS form builder can add fields without a migration each time.
+    extra_fields: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # Soft link to brevo.contacts.id (cross-service — see the inline upsert in
+    # app.py's create_inquiry) so a Contact's detail view can show inquiries from them.
+    brevo_contact_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class PageGallery(Base):
@@ -194,3 +200,99 @@ class PageGallery(Base):
         if not self.image_urls:
             return []
         return [url.strip() for url in self.image_urls.split(",") if url.strip()]
+
+
+class CmsPage(Base):
+    __tablename__ = "cms_pages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    slug: Mapped[str] = mapped_column(String(150), unique=True, index=True, nullable=False)
+    title: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    is_published: Mapped[bool] = mapped_column(default=True)
+    created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    sections: Mapped[list["CmsSection"]] = relationship(back_populates="page", order_by="CmsSection.sort_order", cascade="all, delete-orphan")
+
+
+class CmsSection(Base):
+    __tablename__ = "cms_sections"
+    __table_args__ = (UniqueConstraint("page_id", "section_key", name="uq_cms_section_page_key"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    page_id: Mapped[int] = mapped_column(ForeignKey("cms_pages.id"), nullable=False)
+    section_key: Mapped[str] = mapped_column(String(100), nullable=False)
+    title: Mapped[str | None] = mapped_column(Text, nullable=True)
+    subtitle: Mapped[str | None] = mapped_column(Text, nullable=True)
+    body: Mapped[str | None] = mapped_column(Text, nullable=True)
+    image_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    page: Mapped["CmsPage"] = relationship(back_populates="sections")
+    items: Mapped[list["CmsSectionItem"]] = relationship(back_populates="section", order_by="CmsSectionItem.sort_order", cascade="all, delete-orphan")
+
+
+# Repeatable child rows under a CmsSection — marquee phrases, logo/partner
+# tiles, phone-number entries, footer/social links, discount tiers, etc.
+# Generic on purpose so one model covers every "collection" content need
+# instead of a bespoke table per content type.
+class CmsSectionItem(Base):
+    __tablename__ = "cms_section_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    section_id: Mapped[int] = mapped_column(ForeignKey("cms_sections.id"), nullable=False)
+    title: Mapped[str | None] = mapped_column(Text, nullable=True)
+    subtitle: Mapped[str | None] = mapped_column(Text, nullable=True)
+    body: Mapped[str | None] = mapped_column(Text, nullable=True)
+    image_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    link_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    updated_at: Mapped[datetime.datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    section: Mapped["CmsSection"] = relationship(back_populates="items")
+
+
+# ── Dynamic form builder — lets the admin add/edit/delete/reorder fields on
+# the Tours site's contact-style forms (contact, tour-package, tailor-made,
+# talk, workshop, event) without a code change. ──
+class CmsForm(Base):
+    __tablename__ = "cms_forms"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    form_key: Mapped[str] = mapped_column(String(50), unique=True, index=True, nullable=False)
+    title: Mapped[str | None] = mapped_column(String(200), nullable=True)
+
+    fields: Mapped[list["CmsFormField"]] = relationship(back_populates="form", order_by="CmsFormField.sort_order", cascade="all, delete-orphan")
+
+
+class CmsFormField(Base):
+    __tablename__ = "cms_form_fields"
+    __table_args__ = (UniqueConstraint("form_id", "name", name="uq_cms_form_field_form_name"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    form_id: Mapped[int] = mapped_column(ForeignKey("cms_forms.id"), nullable=False)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    label: Mapped[str] = mapped_column(String(200), nullable=False)
+    field_type: Mapped[str] = mapped_column(String(20), nullable=False, default="text")
+    required: Mapped[bool] = mapped_column(default=False)
+    options_json: Mapped[str | None] = mapped_column(Text, nullable=True)  # JSON-encoded list, for "select"
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+    form: Mapped["CmsForm"] = relationship(back_populates="fields")
+
+    @property
+    def options(self) -> list[str] | None:
+        if not self.options_json:
+            return None
+        import json
+        try:
+            return json.loads(self.options_json)
+        except (json.JSONDecodeError, TypeError):
+            return None

@@ -322,6 +322,16 @@ def remove_trip_from_opp(
     OpportunityTripCRUD.remove(db, opp_id, trip_id)
 
 
+@router.get("/trips/{trip_id}/opportunities", response_model=List[schemas.OpportunityResponse])
+def list_trip_opportunities(
+    trip_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    links = OpportunityTripCRUD.list_by_trip(db, trip_id)
+    return [_enrich_opp(db, ot.opportunity) for ot in links if ot.opportunity]
+
+
 # ─── Contact's booked trips ───────────────────────────────
 @router.get("/contacts/{contact_id}/trips", response_model=List[schemas.TripBriefResponse])
 def list_contact_trips(

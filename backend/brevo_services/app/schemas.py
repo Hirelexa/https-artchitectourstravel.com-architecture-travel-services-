@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from typing import Optional, Dict, Any, List
 from datetime import datetime
 
@@ -6,6 +6,24 @@ from .models import (
     ContactStatus, ContactAttributeType, SegmentCategory, CampaignStatus,
     AutomationStatus, AutomationTriggerType, AutomationLogStatus, TransactionalStatus,
 )
+
+
+# The only four segment-condition fields the product allows:
+#   BD Newsletter (consent), Idioma (language), Tipo de cliente (client type), Status.
+ALLOWED_SEGMENT_FIELDS = {"status", "attribute:bd_newsletter", "attribute:idioma", "attribute:tipo_de_cliente"}
+
+
+def _validate_segment_criteria(criteria: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    if not criteria:
+        return criteria
+    for condition in criteria.get("conditions") or []:
+        field = condition.get("field")
+        if field not in ALLOWED_SEGMENT_FIELDS:
+            raise ValueError(
+                f"Segment condition field '{field}' is not allowed — only "
+                f"{sorted(ALLOWED_SEGMENT_FIELDS)} may be used"
+            )
+    return criteria
 
 
 # ════════════════════════════════════════
@@ -119,6 +137,76 @@ class PaginatedContacts(BaseModel):
     limit: int
 
 
+class BulkAddMembersRequest(BaseModel):
+    contact_ids: List[str]
+
+
+class BulkAddMembersResponse(BaseModel):
+    added: int
+    skipped: int
+
+
+# ════════════════════════════════════════
+#  CONTACT EXTERNAL DATA (admin-entered, e.g. passport info)
+# ════════════════════════════════════════
+class ContactExternalDataUpsert(BaseModel):
+    passport_number: Optional[str] = None
+    passport_expiry: Optional[str] = None
+    nationality: Optional[str] = None
+    document_type: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class ContactExternalDataResponse(BaseModel):
+    id: str
+    contact_id: str
+    passport_number: Optional[str] = None
+    passport_expiry: Optional[str] = None
+    nationality: Optional[str] = None
+    document_type: Optional[str] = None
+    notes: Optional[str] = None
+    added_by: Optional[str] = None
+    created_at: datetime
+    updated_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+# ════════════════════════════════════════
+#  CONTACT MESSAGES (inquiry reply thread)
+# ════════════════════════════════════════
+class ContactMessageCreate(BaseModel):
+    inquiry_ref: Optional[str] = None
+    subject: Optional[str] = None
+    body: str
+    # True when the caller already sent this email through another path (e.g.
+    # the Inquiries page's existing reply flow) and just wants it recorded on
+    # the contact's thread — skips a second, duplicate send.
+    already_sent: bool = False
+
+
+class InboundReplyRequest(BaseModel):
+    from_email: EmailStr
+    inquiry_ref: Optional[str] = None
+    subject: Optional[str] = None
+    body: str
+
+
+class ContactMessageResponse(BaseModel):
+    id: str
+    contact_id: str
+    inquiry_ref: Optional[str] = None
+    direction: str
+    subject: Optional[str] = None
+    body: str
+    created_by: Optional[str] = None
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
 # ════════════════════════════════════════
 #  SEGMENTS
 # ════════════════════════════════════════
@@ -127,11 +215,21 @@ class SegmentCreate(BaseModel):
     category: SegmentCategory
     criteria: Dict[str, Any] = Field(default_factory=dict)
 
+    @field_validator("criteria")
+    @classmethod
+    def _check_criteria(cls, v):
+        return _validate_segment_criteria(v)
+
 
 class SegmentUpdate(BaseModel):
     name: Optional[str] = None
     category: Optional[SegmentCategory] = None
     criteria: Optional[Dict[str, Any]] = None
+
+    @field_validator("criteria")
+    @classmethod
+    def _check_criteria(cls, v):
+        return _validate_segment_criteria(v)
 
 
 class SegmentResponse(BaseModel):
@@ -356,11 +454,22 @@ class TransactionalTemplateResponse(BaseModel):
         from_attributes = True
 
 
+class EmailAttachment(BaseModel):
+    filename: str
+    content_base64: str
+
+
 class TransactionalEmailSendRequest(BaseModel):
-    to_email: EmailStr
+    to_email: Optional[EmailStr] = None
+    to_emails: Optional[List[EmailStr]] = None
     subject: Optional[str] = None
     content: Optional[str] = None
     template_id: Optional[str] = None
+    sender_name: Optional[str] = None
+    sender_email: Optional[EmailStr] = None
+    reply_to_email: Optional[EmailStr] = None
+    reply_to_name: Optional[str] = None
+    attachments: Optional[List[EmailAttachment]] = None
 
 
 class TransactionalEmailLogResponse(BaseModel):

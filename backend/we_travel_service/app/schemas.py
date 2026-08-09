@@ -361,6 +361,11 @@ class TourResponse(BaseModel):
     available_slots: Optional[int] = None
     booked_slots: Optional[int] = 0
     guide_id: Optional[str] = None
+    # Denormalized from the parent Trip, populated by list_tours() only —
+    # lets the dashboard show a real title/destination for a Tour departure
+    # instead of inventing placeholder text.
+    trip_title: Optional[str] = None
+    trip_destination: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -473,9 +478,18 @@ class BookingCreate(BaseModel):
     total_price: float
     notes: Optional[str] = None
     discount_code: Optional[str] = None
+    package_id: Optional[str] = None
 
 class BookingStatusUpdate(BaseModel):
     status: BookingStatus
+
+class UserBriefResponse(BaseModel):
+    id: str
+    full_name: Optional[str] = None
+    email: Optional[str] = None
+
+    class Config:
+        from_attributes = True
 
 class BookingResponse(BaseModel):
     id: str
@@ -487,7 +501,11 @@ class BookingResponse(BaseModel):
     balance_due: float
     notes: Optional[str] = None
     discount_id: Optional[str] = None
+    package_id: Optional[str] = None
     created_at: datetime
+    # Denormalized — populated by trip-scoped/detail endpoints only.
+    package_name: Optional[str] = None
+    customer: Optional[UserBriefResponse] = None
 
     class Config:
         from_attributes = True
@@ -499,13 +517,40 @@ class BookingParticipantCreate(BaseModel):
     passport_number: Optional[str] = None
     dob: Optional[datetime] = None
     nationality: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    addons: List[str] = []
+    insurance: Optional[dict] = None
+    esim: Optional[dict] = None
+    dietary: Optional[str] = None
 
 class BookingParticipantResponse(BookingParticipantCreate):
     id: str
     booking_id: str
+    # Denormalized — populated by trip-scoped endpoints only.
+    booking_status: Optional[BookingStatus] = None
+    customer_email: Optional[str] = None
+    package_name: Optional[str] = None
+    payment_status_summary: Optional[str] = None
 
     class Config:
         from_attributes = True
+
+
+class TripSummaryResponse(BaseModel):
+    id: str
+    title: Optional[str] = None
+    destination: Optional[str] = None
+    cover_image: Optional[str] = None
+    start_date: Optional[datetime] = None
+    end_date: Optional[datetime] = None
+    status: Optional[str] = None
+    participant_count: int = 0
+    booking_count: int = 0
+    bookings_by_status: dict = {}
+    expected_amount: float = 0.0
+    amount_paid: float = 0.0
+    amount_pending: float = 0.0
 
 
 class PaymentManualCreate(BaseModel):
@@ -858,10 +903,24 @@ class DashboardStats(BaseModel):
     confirmed_bookings: int
     pending_bookings: int
     cancelled_bookings: int
+    completed_bookings: int
+    scheduled_bookings: int
     total_revenue: float
+    total_revenue_eur: float
     total_contacts: int
     total_tours: int
     total_trips: int
+    active_trips: int
+    total_destinations: int
+    trip_destinations: int
+    tour_destinations: int
+    trip_bookings: int
+    tour_bookings: int
+
+class RevenueMonthPoint(BaseModel):
+    month: str
+    label: str
+    total: float
 
 class RevenueStats(BaseModel):
     period: str
@@ -869,6 +928,11 @@ class RevenueStats(BaseModel):
     stripe_total: float
     paypal_total: float
     payment_count: int
+    total_eur: float
+    daily_eur: float
+    monthly_eur: float
+    yearly_eur: float
+    monthly_series: List[RevenueMonthPoint] = []
 
 class BookingStats(BaseModel):
     total: int
@@ -1182,11 +1246,106 @@ class SiteReviewUpdate(BaseModel):
 
 class SiteReviewResponse(BaseModel):
     id: str
-    trip_title: str
-    month: str
-    year: int
+    trip_title: Optional[str] = None
+    month: Optional[str] = None
+    year: Optional[int] = None
     content: str
     created_at: datetime
+    # Present only for Google-sourced reviews (see utils/google_reviews.py) —
+    # manually-entered SiteReview rows never set these.
+    author_name: Optional[str] = None
+    rating: Optional[float] = None
+
+    class Config:
+        from_attributes = True
+
+
+# ════════════════════════════════════════
+#  CMS PAGES (generic page/section content for the trips website)
+# ════════════════════════════════════════
+class CmsSectionUpsert(BaseModel):
+    title: Optional[str] = None
+    subtitle: Optional[str] = None
+    body: Optional[str] = None
+    image_url: Optional[str] = None
+    sort_order: Optional[int] = None
+
+
+class CmsSectionItemUpsert(BaseModel):
+    title: Optional[str] = None
+    subtitle: Optional[str] = None
+    body: Optional[str] = None
+    image_url: Optional[str] = None
+    link_url: Optional[str] = None
+    sort_order: Optional[int] = None
+
+
+class CmsSectionItemResponse(BaseModel):
+    id: str
+    title: Optional[str] = None
+    subtitle: Optional[str] = None
+    body: Optional[str] = None
+    image_url: Optional[str] = None
+    link_url: Optional[str] = None
+    sort_order: int
+
+    class Config:
+        from_attributes = True
+
+
+class CmsSectionResponse(BaseModel):
+    id: str
+    section_key: str
+    title: Optional[str] = None
+    subtitle: Optional[str] = None
+    body: Optional[str] = None
+    image_url: Optional[str] = None
+    sort_order: int
+    updated_at: datetime
+    items: List[CmsSectionItemResponse] = []
+
+    class Config:
+        from_attributes = True
+
+
+class CmsPageResponse(BaseModel):
+    id: str
+    slug: str
+    title: Optional[str] = None
+    is_published: bool
+    sections: List[CmsSectionResponse] = []
+
+    class Config:
+        from_attributes = True
+
+
+class CmsFormFieldUpsert(BaseModel):
+    name: Optional[str] = None
+    label: Optional[str] = None
+    field_type: Optional[str] = None
+    required: Optional[bool] = None
+    options: Optional[List[str]] = None
+    sort_order: Optional[int] = None
+
+
+class CmsFormFieldResponse(BaseModel):
+    id: str
+    name: str
+    label: str
+    field_type: str
+    required: bool
+    options: Optional[List[str]] = None
+    sort_order: int
+
+    class Config:
+        from_attributes = True
+
+
+class CmsFormResponse(BaseModel):
+    id: str
+    form_key: str
+    title: Optional[str] = None
+    fields: List[CmsFormFieldResponse] = []
 
     class Config:
         from_attributes = True
