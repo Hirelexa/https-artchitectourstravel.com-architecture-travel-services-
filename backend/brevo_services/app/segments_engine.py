@@ -42,6 +42,12 @@ PREDEFINED_SEGMENTS = [
         "category": models.SegmentCategory.DEMOGRAPHICS,
         "description": "Contacts whose preferred language is Spanish (ES).",
     },
+    {
+        "key": "catalan_language",
+        "name": "Catalan Speakers",
+        "category": models.SegmentCategory.DEMOGRAPHICS,
+        "description": "Contacts whose preferred language is Catalan (CA).",
+    },
 ]
 
 
@@ -93,11 +99,24 @@ def resolve_language_spanish(db: Session):
     return db.query(models.Contact).filter(models.Contact.id.in_(matched_ids))
 
 
+def resolve_language_catalan(db: Session):
+    contacts = db.query(models.Contact).all()
+    matched_ids = []
+    for c in contacts:
+        val = str((c.attributes or {}).get("idioma") or "").lower()
+        if "catalan" in val or "ca" in val or val == "ca":
+            matched_ids.append(c.id)
+    if not matched_ids:
+        return db.query(models.Contact).filter(False)
+    return db.query(models.Contact).filter(models.Contact.id.in_(matched_ids))
+
+
 PREDEFINED_RESOLVERS = {
     "portuguese_language": resolve_language_portuguese,
     "french_language": resolve_language_french,
     "english_language": resolve_language_english,
     "spanish_language": resolve_language_spanish,
+    "catalan_language": resolve_language_catalan,
 }
 
 

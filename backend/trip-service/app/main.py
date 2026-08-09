@@ -1,5 +1,12 @@
+import os
 from dotenv import load_dotenv
-load_dotenv()
+
+# Try loading from central backend root first
+central_env = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), ".env")
+if os.path.exists(central_env):
+    load_dotenv(central_env)
+else:
+    load_dotenv()
 import logging
 import os
 logging.basicConfig(level=logging.INFO)
@@ -203,7 +210,9 @@ def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, background_tasks: Ba
     # 1. Opt-in to newsletter if checked
     if inquiry_in.subscribeNewsletter:
         try:
-            crud.create_newsletter_subscription(db, inquiry_in.email)
+            _, created = crud.create_newsletter_subscription(db, inquiry_in.email)
+            if created:
+                background_tasks.add_task(send_welcome_email, inquiry_in.email, inquiry_in.firstName)
         except Exception as newsletter_err:
             print("Newsletter subscription from inquiry opt-in failed:", newsletter_err)
             

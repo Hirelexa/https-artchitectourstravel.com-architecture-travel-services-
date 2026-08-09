@@ -187,8 +187,15 @@ class ContactCRUD:
         if folder_id:
             q = q.filter(models.Contact.folder_id == folder_id)
         if search:
+            from sqlalchemy import or_
             like = f"%{search}%"
-            q = q.filter(models.Contact.email.ilike(like))
+            q = q.filter(
+                or_(
+                    models.Contact.email.ilike(like),
+                    models.Contact.first_name.ilike(like),
+                    models.Contact.last_name.ilike(like)
+                )
+            )
         if status:
             q = q.filter(models.Contact.status == status)
         # Contact.attributes is a JSON blob (no portable JSON operator across the
@@ -197,11 +204,11 @@ class ContactCRUD:
         total = q.count()
         items = q.order_by(models.Contact.created_at.desc()).all()
         if language:
-            items = [c for c in items if str((c.attributes or {}).get("idioma") or "").lower() == language.lower()]
+            items = [c for c in items if language.lower() in str((c.attributes or {}).get("idioma") or "").lower()]
         if client_type:
-            items = [c for c in items if str((c.attributes or {}).get("tipo_de_cliente") or "").lower() == client_type.lower()]
+            items = [c for c in items if client_type.lower() in str((c.attributes or {}).get("tipo_de_cliente") or "").lower()]
         if newsletter:
-            items = [c for c in items if str((c.attributes or {}).get("bd_newsletter") or "").lower() == newsletter.lower()]
+            items = [c for c in items if newsletter.lower() in str((c.attributes or {}).get("bd_newsletter") or "").lower()]
         if language or client_type or newsletter:
             total = len(items)
         return items[skip:skip + limit], total
