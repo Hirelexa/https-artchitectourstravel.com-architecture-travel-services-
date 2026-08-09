@@ -861,7 +861,8 @@ def delete_cms_form_field(form_key: str, field_id: int, db: Session = Depends(ge
 
 
 @app.post("/api/uploads/image", response_model=schemas.ImageUploadResponse)
-async def upload_image(file: UploadFile = File(...)):
+async def upload_image(request: Request, file: UploadFile = File(...)):
     content = await file.read()
-    url = crud.upload_image(content, file.filename or "upload")
+    url = crud.upload_image(request, content, file.filename or "upload")
     return {"url": url}
+

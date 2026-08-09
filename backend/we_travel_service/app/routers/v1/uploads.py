@@ -1,6 +1,6 @@
 import os
 import uuid
-from fastapi import APIRouter, Depends, UploadFile, File, HTTPException
+from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, Request
 
 from ...config import settings
 from ... import schemas
@@ -23,6 +23,7 @@ ALLOWED_EXTENSIONS = {
 
 @router.post("", response_model=schemas.FileUploadResponse, status_code=201)
 async def upload_file(
+    request: Request,
     file: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
 ):
@@ -52,5 +53,8 @@ async def upload_file(
     with open(file_path, "wb") as f:
         f.write(contents)
         
-    url = f"{settings.APP_URL}/uploads/{unique_name}"
+    host = request.headers.get("host", "localhost:8000")
+    proto = request.headers.get("x-forwarded-proto", "http")
+    url = f"{proto}://{host}/uploads/{unique_name}"
     return schemas.FileUploadResponse(filename=unique_name, url=url, size=len(contents))
+

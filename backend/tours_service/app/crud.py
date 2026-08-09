@@ -752,7 +752,7 @@ def delete_cms_form_field(db: Session, field: models.CmsFormField):
 # ---------------------------------------------------------------------------
 
 
-def upload_image(file_bytes: bytes, filename: str) -> str:
+def upload_image(request, file_bytes: bytes, filename: str) -> str:
     import os
     import uuid
     ext = os.path.splitext(filename)[1].lower()
@@ -764,5 +764,7 @@ def upload_image(file_bytes: bytes, filename: str) -> str:
     file_path = os.path.join(upload_dir, unique_name)
     with open(file_path, "wb") as f:
         f.write(file_bytes)
-    port = os.getenv("PORT", "8000")
-    return f"http://localhost:{port}/uploads/{unique_name}"
+    host = request.headers.get("host", "localhost:8000")
+    proto = request.headers.get("x-forwarded-proto", "http")
+    return f"{proto}://{host}/uploads/{unique_name}"
+
