@@ -12,10 +12,12 @@ router = APIRouter()
 ALLOWED_TYPES = {
     "image/jpeg", "image/jpg", "image/pjpeg", "image/png", "image/x-png", "image/gif", "image/webp",
     "application/pdf",
+    "video/mp4", "video/quicktime", "video/x-msvideo", "video/webm", "video/ogg", "video/mpeg",
 }
 
 ALLOWED_EXTENSIONS = {
-    ".jpg", ".jpeg", ".png", ".gif", ".webp", ".pdf"
+    ".jpg", ".jpeg", ".png", ".gif", ".webp", ".pdf",
+    ".mp4", ".mov", ".avi", ".webm", ".mkv", ".ogg", ".mpeg", ".mpg"
 }
 
 
