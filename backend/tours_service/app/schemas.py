@@ -382,6 +382,7 @@ class InquiryDetailOut(BaseModel):
     message: str
     source: str | None = None
     createdAt: datetime.datetime
+    brevoContactId: str | None = None
 
 
 class InquiriesResponse(BaseModel):
@@ -437,3 +438,98 @@ class PageGalleryOut(BaseModel):
 
 class PageGalleryListResponse(BaseModel):
     data: list[PageGalleryOut]
+
+
+class CmsSectionUpsert(BaseModel):
+    title: str | None = None
+    subtitle: str | None = None
+    body: str | None = None
+    image_url: str | None = None
+    sort_order: int | None = None
+
+
+class CmsSectionItemUpsert(BaseModel):
+    title: str | None = None
+    subtitle: str | None = None
+    body: str | None = None
+    image_url: str | None = None
+    link_url: str | None = None
+    sort_order: int | None = None
+
+
+class CmsSectionItemOut(BaseModel):
+    id: int
+    title: str | None = None
+    subtitle: str | None = None
+    body: str | None = None
+    image_url: str | None = None
+    link_url: str | None = None
+    sort_order: int
+
+    class Config:
+        from_attributes = True
+
+
+class CmsSectionOut(BaseModel):
+    id: int
+    section_key: str
+    title: str | None = None
+    subtitle: str | None = None
+    body: str | None = None
+    image_url: str | None = None
+    sort_order: int
+    items: list[CmsSectionItemOut] = []
+
+    class Config:
+        from_attributes = True
+
+
+class CmsPageOut(BaseModel):
+    id: int
+    slug: str
+    title: str | None = None
+    is_published: bool
+    sections: list[CmsSectionOut] = []
+
+    class Config:
+        from_attributes = True
+
+
+class CmsPageListResponse(BaseModel):
+    data: list[CmsPageOut]
+
+
+class CmsFormFieldUpsert(BaseModel):
+    name: str | None = None
+    label: str | None = None
+    field_type: str | None = None
+    required: bool | None = None
+    options: list[str] | None = None
+    sort_order: int | None = None
+
+
+class CmsFormFieldOut(BaseModel):
+    id: int
+    name: str
+    label: str
+    field_type: str
+    required: bool
+    options: list[str] | None = None
+    sort_order: int
+
+    class Config:
+        from_attributes = True
+
+
+class CmsFormOut(BaseModel):
+    id: int
+    form_key: str
+    title: str | None = None
+    fields: list[CmsFormFieldOut] = []
+
+    class Config:
+        from_attributes = True
+
+
+class CmsFormListResponse(BaseModel):
+    data: list[CmsFormOut]

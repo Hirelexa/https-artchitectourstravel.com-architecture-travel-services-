@@ -56,7 +56,30 @@ def list_tours(
     trip_id: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
-    return TourCRUD.get_all(db, skip=skip, limit=limit, status=status, trip_id=trip_id)
+    tours = TourCRUD.get_all(db, skip=skip, limit=limit, status=status, trip_id=trip_id)
+
+    from ...models import Trip
+    trip_ids = {t.trip_id for t in tours if t.trip_id}
+    trips_by_id = {}
+    if trip_ids:
+        trips_by_id = {t.id: t for t in db.query(Trip).filter(Trip.id.in_(trip_ids)).all()}
+
+    result = []
+    for tour in tours:
+        trip = trips_by_id.get(tour.trip_id)
+        result.append(schemas.TourResponse(
+            id=tour.id,
+            trip_id=tour.trip_id,
+            departure_date=tour.departure_date,
+            return_date=tour.return_date,
+            status=tour.status,
+            available_slots=tour.available_slots,
+            booked_slots=tour.booked_slots,
+            guide_id=tour.guide_id,
+            trip_title=trip.title if trip else None,
+            trip_destination=trip.destination if trip else None,
+        ))
+    return result
 
 
 # ─── Destinations ────────────────────────────────────────

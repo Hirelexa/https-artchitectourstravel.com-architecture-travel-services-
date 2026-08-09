@@ -53,7 +53,38 @@ def send_email(to: str, subject: str, body: str) -> bool:
         return False
 
 
-def send_welcome_email(email: str) -> bool:
+def _predefined_template(name: str) -> "tuple[str, str] | None":
+    """Looks up a predefined template row from brevo.templates (shared Postgres
+    instance, cross-schema — same raw-SQL pattern this service already uses to
+    read/write brevo.contacts). Opens its own short-lived session since this
+    runs from a FastAPI BackgroundTask, after the request's own session has
+    already closed. Returns None if brevo_services hasn't seeded the template
+    yet or the DB call fails, so callers can fall back to a hardcoded email."""
+    try:
+        from sqlalchemy import text
+        from backend.database import SessionLocal
+        db = SessionLocal()
+        try:
+            row = db.execute(
+                text("SELECT subject, content FROM brevo.templates WHERE name = :name AND is_predefined = true LIMIT 1"),
+                {"name": name},
+            ).fetchone()
+            return (row[0], row[1]) if row else None
+        finally:
+            db.close()
+    except Exception:
+        logger.exception("Failed to load predefined template %r", name)
+        return None
+
+
+def send_welcome_email(email: str, first_name: str | None = None) -> bool:
+    template = _predefined_template("Newsletter Welcome")
+    if template:
+        subject, body = template
+        subject = subject.replace("{{first_name}}", first_name or "there")
+        body = body.replace("{{first_name}}", first_name or "there")
+        return send_email(email, subject, body)
+
     subject = "Welcome to Artchitectours"
     body = """
     <div style="background:#F3F4F1; padding: 24px 12px; font-family: Arial, Helvetica, sans-serif;">
@@ -71,6 +102,34 @@ def send_welcome_email(email: str) -> bool:
       <tr><td style="background:#1F2937; padding: 20px 24px;">
         <p style="margin:0 0 8px; font-size:0.72rem; color:#9CA3AF; line-height:1.6;">You're receiving this email because you subscribed to Artchitectours trip updates.</p>
         <p style="margin:0; font-size:0.72rem; color:#6B7280;">Artchitectours · Barcelona, Spain</p>
+      </td></tr>
+    </table>
+    </div>
+    """.strip()
+    return send_email(email, subject, body)
+
+
+def send_inquiry_confirmation_email(email: str, first_name: str | None = None, message: str | None = None) -> bool:
+    template = _predefined_template("Inquiry Confirmation")
+    name = first_name or "there"
+    if template:
+        subject, body = template
+        subject = subject.replace("{{first_name}}", name)
+        body = body.replace("{{first_name}}", name).replace("{{message}}", message or "")
+        return send_email(email, subject, body)
+
+    subject = "We've received your inquiry"
+    body = f"""
+    <div style="background:#F3F4F1; padding: 24px 12px; font-family: Arial, Helvetica, sans-serif;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px; margin:0 auto; background:#fff; border-radius:16px; overflow:hidden;">
+      <tr><td style="background:#1F2937; padding: 18px 24px;">
+        <span style="color:#fff; font-size:1rem; font-weight:800; letter-spacing:0.05em;">🅰 ARTCHITECTOURS</span>
+      </td></tr>
+      <tr><td style="padding: 32px 24px;">
+        <div style="font-size:1.4rem; font-weight:800; color:#1F2937; margin-bottom:12px;">Thanks for reaching out, {name}!</div>
+        <p style="margin: 0 0 16px; line-height: 1.6; color: #4B5563; font-size:0.9rem;">
+          We've received your inquiry and a member of our team will get back to you shortly.
+        </p>
       </td></tr>
     </table>
     </div>

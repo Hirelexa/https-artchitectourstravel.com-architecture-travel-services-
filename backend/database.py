@@ -54,6 +54,7 @@ def init_db():
             conn.execute(text("ALTER TABLE trip.inquiries ADD COLUMN IF NOT EXISTS interests VARCHAR"))
             conn.execute(text("ALTER TABLE trip.inquiries ADD COLUMN IF NOT EXISTS country VARCHAR"))
             conn.execute(text("ALTER TABLE trip.inquiries ADD COLUMN IF NOT EXISTS favorite_destinations VARCHAR"))
+            conn.execute(text("ALTER TABLE trip.inquiries ADD COLUMN IF NOT EXISTS brevo_contact_id VARCHAR"))
             conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS customizable BOOLEAN DEFAULT FALSE"))
             conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS duration VARCHAR"))
     except Exception as migration_err:

@@ -1,9 +1,10 @@
+import os
 import secrets
 from datetime import datetime, timedelta
 
 import io
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.orm import Session
@@ -16,6 +17,30 @@ from ...services import PaymentService, PDFService
 from ...utils.security import hash_password
 
 router = APIRouter()
+
+
+def require_customer_login(authorization: str | None = Header(None)) -> dict:
+    """Trip Registration/booking requires a logged-in customer. Verifies the
+    JWT auth-service issues on /api/v1/auth/token (its security.py signs with
+    JWT_SECRET/JWT_ALGORITHM env vars, HS256, payload {sub, email, roles,
+    type: "access"}). Decoded independently here (not imported) since services
+    in this repo don't import each other's Python modules — mirrors
+    trip-service's identical require_customer_login in app/main.py, which
+    gates its own separate (currently unused-by-the-storefront) bookings
+    endpoint the same way."""
+    import jwt as pyjwt
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Login required to register for a trip")
+    token = authorization.split(" ", 1)[1].strip()
+    secret = os.getenv("JWT_SECRET", "super-secret-travel-os-jwt-signing-key-2026")
+    algorithm = os.getenv("JWT_ALGORITHM", "HS256")
+    try:
+        payload = pyjwt.decode(token, secret, algorithms=[algorithm])
+    except Exception:
+        raise HTTPException(status_code=401, detail="Invalid or expired session")
+    if payload.get("type") != "access" or not payload.get("sub"):
+        raise HTTPException(status_code=401, detail="Invalid or expired session")
+    return payload
 
 # Fallback price used only when a trip has no packages configured yet —
 # keeps the public booking flow usable while pricing is being set up.
@@ -99,7 +124,11 @@ def _price_per_traveler(trip: models.Trip) -> float:
 
 
 @router.post("", response_model=PublicBookingResponse, status_code=201)
-def create_public_booking(data: PublicBookingCreate, db: Session = Depends(get_db)):
+def create_public_booking(
+    data: PublicBookingCreate,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_customer_login),
+):
     trip = db.query(models.Trip).filter(models.Trip.slug == data.tripSlug).first()
     if not trip or trip.status == models.TripStatus.DRAFT:
         raise HTTPException(status_code=404, detail="Trip not found")

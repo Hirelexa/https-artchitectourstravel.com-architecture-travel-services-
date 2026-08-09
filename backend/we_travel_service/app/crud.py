@@ -253,6 +253,12 @@ class OpportunityTripCRUD:
         ).delete()
         db.commit()
 
+    @staticmethod
+    def list_by_trip(db: Session, trip_id: str) -> List[models.OpportunityTrip]:
+        return db.query(models.OpportunityTrip).filter(
+            models.OpportunityTrip.trip_id == trip_id
+        ).all()
+
 
 # ════════════════════════════════════════
 #  NOTE
@@ -406,6 +412,158 @@ class SiteReviewCRUD:
     @staticmethod
     def delete(db: Session, review: models.SiteReview):
         db.delete(review)
+        db.commit()
+
+
+class CmsPageCRUD:
+    @staticmethod
+    def get_all(db: Session, published_only: bool = False) -> List[models.CmsPage]:
+        q = db.query(models.CmsPage)
+        if published_only:
+            q = q.filter(models.CmsPage.is_published == True)  # noqa: E712
+        return q.order_by(models.CmsPage.slug).all()
+
+    @staticmethod
+    def get_by_slug(db: Session, slug: str) -> Optional[models.CmsPage]:
+        return db.query(models.CmsPage).filter(models.CmsPage.slug == slug).first()
+
+    @staticmethod
+    def get_or_create(db: Session, slug: str, title: Optional[str] = None) -> models.CmsPage:
+        page = CmsPageCRUD.get_by_slug(db, slug)
+        if page:
+            return page
+        page = models.CmsPage(slug=slug, title=title)
+        db.add(page)
+        db.commit()
+        db.refresh(page)
+        return page
+
+    @staticmethod
+    def upsert_section(db: Session, page: models.CmsPage, section_key: str, data: dict) -> models.CmsSection:
+        section = (
+            db.query(models.CmsSection)
+            .filter(models.CmsSection.page_id == page.id, models.CmsSection.section_key == section_key)
+            .first()
+        )
+        if section:
+            for k, v in data.items():
+                if v is not None:
+                    setattr(section, k, v)
+        else:
+            section = models.CmsSection(page_id=page.id, section_key=section_key, **{k: v for k, v in data.items() if v is not None})
+            db.add(section)
+        db.commit()
+        db.refresh(section)
+        return section
+
+    @staticmethod
+    def get_or_create_section(db: Session, page: models.CmsPage, section_key: str) -> models.CmsSection:
+        section = (
+            db.query(models.CmsSection)
+            .filter(models.CmsSection.page_id == page.id, models.CmsSection.section_key == section_key)
+            .first()
+        )
+        if section:
+            return section
+        section = models.CmsSection(page_id=page.id, section_key=section_key)
+        db.add(section)
+        db.commit()
+        db.refresh(section)
+        return section
+
+
+class CmsSectionItemCRUD:
+    @staticmethod
+    def get_by_id(db: Session, item_id: str) -> Optional[models.CmsSectionItem]:
+        return db.query(models.CmsSectionItem).filter(models.CmsSectionItem.id == item_id).first()
+
+    @staticmethod
+    def create(db: Session, section_id: str, data: dict) -> models.CmsSectionItem:
+        if data.get("sort_order") is None:
+            max_order = (
+                db.query(models.CmsSectionItem)
+                .filter(models.CmsSectionItem.section_id == section_id)
+                .count()
+            )
+            data = {**data, "sort_order": max_order}
+        item = models.CmsSectionItem(section_id=section_id, **{k: v for k, v in data.items() if v is not None})
+        db.add(item)
+        db.commit()
+        db.refresh(item)
+        return item
+
+    @staticmethod
+    def update(db: Session, item: models.CmsSectionItem, data: dict) -> models.CmsSectionItem:
+        for k, v in data.items():
+            if v is not None:
+                setattr(item, k, v)
+        db.commit()
+        db.refresh(item)
+        return item
+
+    @staticmethod
+    def delete(db: Session, item: models.CmsSectionItem):
+        db.delete(item)
+        db.commit()
+
+
+class CmsFormCRUD:
+    @staticmethod
+    def get_all(db: Session) -> List[models.CmsForm]:
+        return db.query(models.CmsForm).order_by(models.CmsForm.form_key).all()
+
+    @staticmethod
+    def get_by_key(db: Session, form_key: str) -> Optional[models.CmsForm]:
+        return db.query(models.CmsForm).filter(models.CmsForm.form_key == form_key).first()
+
+    @staticmethod
+    def get_or_create(db: Session, form_key: str, title: Optional[str] = None) -> models.CmsForm:
+        form = CmsFormCRUD.get_by_key(db, form_key)
+        if form:
+            return form
+        form = models.CmsForm(form_key=form_key, title=title)
+        db.add(form)
+        db.commit()
+        db.refresh(form)
+        return form
+
+    @staticmethod
+    def get_field(db: Session, field_id: str) -> Optional[models.CmsFormField]:
+        return db.query(models.CmsFormField).filter(models.CmsFormField.id == field_id).first()
+
+    @staticmethod
+    def create_field(db: Session, form: models.CmsForm, data: dict) -> models.CmsFormField:
+        import json
+        data = dict(data)
+        if "options" in data:
+            opts = data.pop("options")
+            data["options_json"] = json.dumps(opts) if opts is not None else None
+        if data.get("sort_order") is None:
+            count = db.query(models.CmsFormField).filter(models.CmsFormField.form_id == form.id).count()
+            data["sort_order"] = count
+        field = models.CmsFormField(form_id=form.id, **{k: v for k, v in data.items() if v is not None})
+        db.add(field)
+        db.commit()
+        db.refresh(field)
+        return field
+
+    @staticmethod
+    def update_field(db: Session, field: models.CmsFormField, data: dict) -> models.CmsFormField:
+        import json
+        data = dict(data)
+        if "options" in data:
+            opts = data.pop("options")
+            data["options_json"] = json.dumps(opts) if opts is not None else None
+        for k, v in data.items():
+            if v is not None:
+                setattr(field, k, v)
+        db.commit()
+        db.refresh(field)
+        return field
+
+    @staticmethod
+    def delete_field(db: Session, field: models.CmsFormField):
+        db.delete(field)
         db.commit()
 
 
@@ -758,6 +916,70 @@ class ItineraryDocCRUD:
 # ════════════════════════════════════════
 #  BOOKING
 # ════════════════════════════════════════
+_PARTICIPANT_EXTRA_KEYS = ("addons", "insurance", "esim", "dietary")
+
+
+def _participant_extra_to_fields(extra_data: Optional[str]) -> dict:
+    if not extra_data:
+        return {"addons": [], "insurance": None, "esim": None, "dietary": None}
+    try:
+        parsed = json.loads(extra_data)
+    except (TypeError, ValueError):
+        return {"addons": [], "insurance": None, "esim": None, "dietary": None}
+    return {
+        "addons": parsed.get("addons") or [],
+        "insurance": parsed.get("insurance"),
+        "esim": parsed.get("esim"),
+        "dietary": parsed.get("dietary"),
+    }
+
+
+def _participant_fields_to_extra(data: dict) -> Optional[str]:
+    payload = {k: data.pop(k, None) for k in _PARTICIPANT_EXTRA_KEYS}
+    payload = {k: v for k, v in payload.items() if v}
+    return json.dumps(payload) if payload else None
+
+
+def _participant_to_response(
+    participant: models.BookingParticipant,
+    booking: Optional[models.Booking] = None,
+) -> "schemas.BookingParticipantResponse":
+    extra = _participant_extra_to_fields(participant.extra_data)
+    booking = booking or participant.booking
+    package_name = None
+    customer_email = None
+    payment_status_summary = None
+    if booking:
+        if getattr(booking, "package", None):
+            package_name = booking.package.name
+        if getattr(booking, "customer", None):
+            customer_email = booking.customer.email
+        payments = getattr(booking, "payments", None) or []
+        paid = sum(p.amount for p in payments if p.status == "completed")
+        if paid <= 0:
+            payment_status_summary = "unpaid"
+        elif paid < (booking.total_price or 0):
+            payment_status_summary = "partial"
+        else:
+            payment_status_summary = "paid"
+    return schemas.BookingParticipantResponse(
+        id=participant.id,
+        booking_id=participant.booking_id,
+        first_name=participant.first_name,
+        last_name=participant.last_name,
+        passport_number=participant.passport_number,
+        dob=participant.dob,
+        nationality=participant.nationality,
+        email=participant.email,
+        phone=participant.phone,
+        booking_status=booking.status if booking else None,
+        customer_email=customer_email,
+        package_name=package_name,
+        payment_status_summary=payment_status_summary,
+        **extra,
+    )
+
+
 class BookingCRUD:
     @staticmethod
     def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.Booking]:
@@ -770,6 +992,17 @@ class BookingCRUD:
     @staticmethod
     def get_by_customer(db: Session, customer_id: str) -> List[models.Booking]:
         return db.query(models.Booking).filter(models.Booking.customer_id == customer_id).all()
+
+    @staticmethod
+    def get_by_trip(db: Session, trip_id: str, status: Optional[str] = None) -> List[models.Booking]:
+        query = (
+            db.query(models.Booking)
+            .join(models.Tour, models.Booking.tour_id == models.Tour.id)
+            .filter(models.Tour.trip_id == trip_id)
+        )
+        if status:
+            query = query.filter(models.Booking.status == status)
+        return query.order_by(models.Booking.created_at.desc()).all()
 
     @staticmethod
     def create(db: Session, data: dict) -> models.Booking:
@@ -793,6 +1026,8 @@ class BookingCRUD:
 
     @staticmethod
     def add_participant(db: Session, booking_id: str, data: dict) -> models.BookingParticipant:
+        data = dict(data)
+        data["extra_data"] = _participant_fields_to_extra(data)
         participant = models.BookingParticipant(booking_id=booking_id, **data)
         db.add(participant)
         db.commit()
@@ -806,6 +1041,56 @@ class BookingCRUD:
             .filter(models.BookingParticipant.booking_id == booking_id)
             .all()
         )
+
+    @staticmethod
+    def get_participants_by_trip(db: Session, trip_id: str, search: Optional[str] = None) -> List[models.BookingParticipant]:
+        query = (
+            db.query(models.BookingParticipant)
+            .join(models.Booking, models.BookingParticipant.booking_id == models.Booking.id)
+            .join(models.Tour, models.Booking.tour_id == models.Tour.id)
+            .filter(models.Tour.trip_id == trip_id)
+        )
+        if search:
+            like = f"%{search}%"
+            query = query.filter(
+                (models.BookingParticipant.first_name.ilike(like))
+                | (models.BookingParticipant.last_name.ilike(like))
+                | (models.BookingParticipant.email.ilike(like))
+            )
+        return query.all()
+
+    @staticmethod
+    def get_trip_summary(db: Session, trip_id: str) -> dict:
+        bookings = BookingCRUD.get_by_trip(db, trip_id)
+        booking_ids = [b.id for b in bookings]
+        participant_count = 0
+        if booking_ids:
+            participant_count = (
+                db.query(models.BookingParticipant)
+                .filter(models.BookingParticipant.booking_id.in_(booking_ids))
+                .count()
+            )
+        bookings_by_status = {}
+        for b in bookings:
+            key = b.status.value if hasattr(b.status, "value") else b.status
+            bookings_by_status[key] = bookings_by_status.get(key, 0) + 1
+        expected_amount = sum(b.total_price or 0 for b in bookings)
+        amount_paid = 0.0
+        if booking_ids:
+            amount_paid = (
+                db.query(func.sum(models.Payment.amount))
+                .filter(models.Payment.booking_id.in_(booking_ids), models.Payment.status == "completed")
+                .scalar()
+            ) or 0.0
+        amount_pending = max(expected_amount - amount_paid, 0.0)
+        return {
+            "participant_count": participant_count,
+            "booking_count": len(bookings),
+            "bookings_by_status": bookings_by_status,
+            "expected_amount": expected_amount,
+            "amount_paid": amount_paid,
+            "amount_pending": amount_pending,
+        }
 
 
 # ════════════════════════════════════════
@@ -1842,10 +2127,14 @@ def _trip_calendar_info(trip: models.Trip) -> tuple:
 
 
 def _trip_program(trip: models.Trip) -> list:
-    return [
-        {"date": f"Day {it.day_number}", "title": it.title, "body": it.description or ""}
-        for it in sorted(trip.itineraries, key=lambda i: i.day_number)
-    ]
+    out = []
+    for it in sorted(trip.itineraries, key=lambda i: i.day_number):
+        try:
+            images = json.loads(it.images) if it.images else []
+        except (TypeError, ValueError):
+            images = []
+        out.append({"date": f"Day {it.day_number}", "title": it.title, "body": it.description or "", "images": images})
+    return out
 
 
 def _trip_booking_conditions(trip: models.Trip, metadata: dict) -> list:
@@ -2130,7 +2419,7 @@ def destination_to_public_out(dest: models.Destination) -> dict:
         "slug": dest.slug,
         "name": dest.name,
         "country": dest.country,
-        "continent": _COUNTRY_TO_CONTINENT.get(dest.country) or dest.region or "Other",
+        "continent": dest.region or _COUNTRY_TO_CONTINENT.get(dest.country) or "Other",
         "image": dest.cover_image or _PLACEHOLDER_IMAGE,
         "description": dest.description or "",
         "sourceUrl": None,
@@ -2192,7 +2481,7 @@ class PublicDestinationCRUD:
         destinations = db.query(models.Destination).filter(models.Destination.slug.isnot(None)).all()
         counts = {}
         for d in destinations:
-            continent = _COUNTRY_TO_CONTINENT.get(d.country) or d.region or "Other"
+            continent = d.region or _COUNTRY_TO_CONTINENT.get(d.country) or "Other"
             if continent:
                 counts[continent] = counts.get(continent, 0) + 1
         return [{"region": name, "count": count} for name, count in sorted(counts.items())]

@@ -42,6 +42,12 @@ PREDEFINED_SEGMENTS = [
         "category": models.SegmentCategory.DEMOGRAPHICS,
         "description": "Contacts whose preferred language is Spanish (ES).",
     },
+    {
+        "key": "catalan_language",
+        "name": "Catalan Speakers",
+        "category": models.SegmentCategory.DEMOGRAPHICS,
+        "description": "Contacts whose preferred language is Catalan (CA).",
+    },
 ]
 
 
@@ -93,11 +99,24 @@ def resolve_language_spanish(db: Session):
     return db.query(models.Contact).filter(models.Contact.id.in_(matched_ids))
 
 
+def resolve_language_catalan(db: Session):
+    contacts = db.query(models.Contact).all()
+    matched_ids = []
+    for c in contacts:
+        val = str((c.attributes or {}).get("idioma") or "").lower()
+        if "catalan" in val or "ca" in val or val == "ca":
+            matched_ids.append(c.id)
+    if not matched_ids:
+        return db.query(models.Contact).filter(False)
+    return db.query(models.Contact).filter(models.Contact.id.in_(matched_ids))
+
+
 PREDEFINED_RESOLVERS = {
     "portuguese_language": resolve_language_portuguese,
     "french_language": resolve_language_french,
     "english_language": resolve_language_english,
     "spanish_language": resolve_language_spanish,
+    "catalan_language": resolve_language_catalan,
 }
 
 
@@ -112,32 +131,29 @@ def resolve_predefined_segment(db: Session, key: str, campaign_id: Optional[str]
 
 # ════════════════════════════════════════
 #  CUSTOM SEGMENT CRITERIA EVALUATOR
-#  criteria = {"match": "all"|"any", "conditions": [
+#  Only four condition fields are allowed (product rule — see schemas.py
+#  ALLOWED_SEGMENT_FIELDS, validated on write; re-checked here on read so a
+#  segment written before this rule existed can't silently match on a
+#  since-disallowed field):
 #      {"field": "status", "operator": "equals", "value": "subscribed"},
-#      {"field": "email", "operator": "contains", "value": "@gmail.com"},
-#      {"field": "created_at", "operator": "within_days", "value": 30},
-#      {"field": "attribute:city", "operator": "equals", "value": "Chicago"},
-#  ]}
+#      {"field": "attribute:bd_newsletter", "operator": "equals", "value": "..."},
+#      {"field": "attribute:idioma", "operator": "equals", "value": "..."},
+#      {"field": "attribute:tipo_de_cliente", "operator": "equals", "value": "..."},
 # ════════════════════════════════════════
+ALLOWED_SEGMENT_FIELDS = {"status", "attribute:bd_newsletter", "attribute:idioma", "attribute:tipo_de_cliente"}
+
+
 def _condition_matches(contact: models.Contact, condition: dict) -> bool:
     field = condition.get("field", "")
     operator = condition.get("operator", "equals")
     value = condition.get("value")
 
+    if field not in ALLOWED_SEGMENT_FIELDS:
+        return False
+
     if field == "status":
         actual = contact.status.value if hasattr(contact.status, "value") else contact.status
         return actual == value
-
-    if field == "email":
-        email = (contact.email or "").lower()
-        target = str(value or "").lower()
-        return target in email if operator == "contains" else email == target
-
-    if field == "created_at":
-        if operator == "within_days" and contact.created_at:
-            days = int(value or 0)
-            return contact.created_at >= _cutoff(days)
-        return False
 
     if field.startswith("attribute:"):
         attr_name = field.split(":", 1)[1]

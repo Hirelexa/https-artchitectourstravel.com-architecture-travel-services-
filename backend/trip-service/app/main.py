@@ -1,5 +1,12 @@
+import os
 from dotenv import load_dotenv
-load_dotenv()
+
+# Try loading from central backend root first
+central_env = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), ".env")
+if os.path.exists(central_env):
+    load_dotenv(central_env)
+else:
+    load_dotenv()
 import logging
 import os
 logging.basicConfig(level=logging.INFO)
@@ -9,7 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from backend.database import init_db, get_db, SessionLocal
 from . import schemas, crud, wetravel
-from .email_service import send_welcome_email
+from .email_service import send_welcome_email, send_inquiry_confirmation_email
 from .realtime import models as realtime_models  # noqa: F401 - registers webhook_outbox/webhook_inbox on Base
 from .realtime.publisher import enqueue_and_broadcast
 from .realtime.receiver import router as webhooks_router
@@ -45,6 +52,29 @@ def startup_event():
 def require_admin(x_user_roles: Optional[str] = Header(None)):
     if not x_user_roles or "admin" not in x_user_roles:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin authorization required")
+
+
+def require_customer_login(authorization: Optional[str] = Header(None)) -> dict:
+    """Trip Registration/booking requires a logged-in customer. Verifies the
+    same JWT auth-service issues on /auth/login (its own security.py signs
+    with JWT_SECRET/JWT_ALGORITHM env vars, HS256, payload {sub, email, roles,
+    type: "access"}) — decoded independently here rather than imported, since
+    services in this repo don't import each other's Python modules (they only
+    share the Postgres instance), just as the raw-SQL brevo.contacts upserts
+    a few lines below do the same thing for a different service's tables."""
+    import jwt as pyjwt
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Login required to register for a trip")
+    token = authorization.split(" ", 1)[1].strip()
+    secret = os.getenv("JWT_SECRET", "super-secret-travel-os-jwt-signing-key-2026")
+    algorithm = os.getenv("JWT_ALGORITHM", "HS256")
+    try:
+        payload = pyjwt.decode(token, secret, algorithms=[algorithm])
+    except Exception:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired session")
+    if payload.get("type") != "access" or not payload.get("sub"):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired session")
+    return payload
 
 
 @app.get("/api/v1/trip/trips")
@@ -126,8 +156,8 @@ def list_bookings(db: Session = Depends(get_db), _=Depends(require_admin)):
 
 
 @app.get("/api/v1/trip/inquiries", response_model=List[schemas.InquiryListItemSchema])
-def list_inquiries(db: Session = Depends(get_db), _=Depends(require_admin)):
-    return [crud.serialize_inquiry(i) for i in crud.get_inquiries(db)]
+def list_inquiries(contact_id: Optional[str] = None, db: Session = Depends(get_db), _=Depends(require_admin)):
+    return [crud.serialize_inquiry(i) for i in crud.get_inquiries(db, contact_id=contact_id)]
 
 
 @app.get("/api/v1/trip/newsletter", response_model=List[schemas.NewsletterListItemSchema])
@@ -136,7 +166,11 @@ def list_newsletter_subscriptions(db: Session = Depends(get_db), _=Depends(requi
 
 
 @app.post("/api/v1/trip/bookings", response_model=schemas.BookingResponseSchema, status_code=status.HTTP_201_CREATED)
-def create_booking(booking_in: schemas.BookingCreateSchema, db: Session = Depends(get_db)):
+def create_booking(
+    booking_in: schemas.BookingCreateSchema,
+    db: Session = Depends(get_db),
+    current_user: dict = Depends(require_customer_login),
+):
     trip = crud.get_trip_by_slug(db, booking_in.tripSlug)
     if not trip:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found")
@@ -153,8 +187,14 @@ def create_booking(booking_in: schemas.BookingCreateSchema, db: Session = Depend
 
 
 @app.post("/api/v1/trip/inquiries", response_model=schemas.InquiryResponseSchema, status_code=status.HTTP_201_CREATED)
-def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, db: Session = Depends(get_db)):
+def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     inquiry = crud.create_inquiry(db, inquiry_in)
+
+    # Dispatch confirmation email in the background (tours_service's inquiry
+    # endpoint already does this — trip-service's never did).
+    background_tasks.add_task(
+        send_inquiry_confirmation_email, inquiry_in.email, inquiry_in.firstName, inquiry_in.message
+    )
 
     # Notify we_travel_service (webhook) and this service's own admin UI (local SSE
     # broadcast) that a new "Get in Touch" submission arrived. we_travel_service's
@@ -170,7 +210,9 @@ def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, db: Session = Depend
     # 1. Opt-in to newsletter if checked
     if inquiry_in.subscribeNewsletter:
         try:
-            crud.create_newsletter_subscription(db, inquiry_in.email)
+            _, created = crud.create_newsletter_subscription(db, inquiry_in.email)
+            if created:
+                background_tasks.add_task(send_welcome_email, inquiry_in.email, inquiry_in.firstName)
         except Exception as newsletter_err:
             print("Newsletter subscription from inquiry opt-in failed:", newsletter_err)
             
@@ -307,6 +349,10 @@ def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, db: Session = Depend
                         text("INSERT INTO brevo.contact_list_memberships (id, contact_id, list_id, added_at) VALUES (:id, :contact_id, :list_id, NOW())"),
                         {"id": mem_id, "contact_id": contact_id_to_member, "list_id": list_id}
                     )
+
+        # Persist the link so a Contact's admin view can show inquiries from them.
+        inquiry.brevo_contact_id = contact_id_to_member
+        db.add(inquiry)
         db.commit()
     except Exception as crm_err:
         print("CRM Lead integration failed in trip-service:", crm_err)
@@ -348,6 +394,38 @@ def subscribe_newsletter(
     db: Session = Depends(get_db),
 ):
     _, created = crud.create_newsletter_subscription(db, newsletter_in.email)
+
+    # ── Brevo Contacts Integration ── standalone newsletter signups (not tied
+    # to an inquiry form) previously never touched brevo.contacts — mirrors the
+    # same upsert the inquiry flows already do, so every subscriber becomes a
+    # Brevo contact regardless of which form they came through.
+    try:
+        from sqlalchemy import text
+        import json
+        res_brevo = db.execute(
+            text("SELECT id, attributes FROM brevo.contacts WHERE email = :email"),
+            {"email": newsletter_in.email}
+        ).fetchone()
+        if res_brevo:
+            attrs = dict(res_brevo[1] or {})
+            attrs["bd_newsletter"] = "General Updates"
+            db.execute(
+                text("UPDATE brevo.contacts SET status = 'subscribed', attributes = :attributes, updated_at = NOW() WHERE id = :id"),
+                {"id": res_brevo[0], "attributes": json.dumps(attrs)}
+            )
+        else:
+            import uuid
+            db.execute(
+                text("""
+                    INSERT INTO brevo.contacts (id, email, status, attributes, created_at, updated_at)
+                    VALUES (:id, :email, 'subscribed', :attributes, NOW(), NOW())
+                """),
+                {"id": str(uuid.uuid4()), "email": newsletter_in.email, "attributes": json.dumps({"bd_newsletter": "General Updates"})}
+            )
+        db.commit()
+    except Exception as crm_err:
+        print("Brevo contact sync failed for newsletter subscribe:", crm_err)
+
     if created:
         # Sent in the background so the request doesn't wait on outbound SMTP;
         # failures are logged inside send_welcome_email and never surface here.

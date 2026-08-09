@@ -308,6 +308,10 @@ class Itinerary(Base):
     title          = Column(String)
     description    = Column(Text, nullable=True)
     overnight_city = Column(String, nullable=True)
+    # JSON array of real photo URLs for this specific day (sourced from the trip's
+    # WordPress content, e.g. a per-day [gallery] shortcode or day-N image) — powers
+    # the itinerary hover-to-preview image on the trip detail page.
+    images         = Column(Text, nullable=True)
 
     trip = relationship("Trip", back_populates="itineraries")
 
@@ -326,9 +330,12 @@ class Booking(Base):
     balance_due  = Column(Float)
     notes        = Column(Text, nullable=True)
     discount_id  = Column(String, ForeignKey("discounts.id"), nullable=True)
+    package_id   = Column(String, ForeignKey("trip_packages.id"), nullable=True)
     created_at   = Column(DateTime(timezone=True), server_default=func.now())
 
     tour         = relationship("Tour", back_populates="bookings")
+    customer     = relationship("User")
+    package      = relationship("TripPackage")
     participants = relationship("BookingParticipant", back_populates="booking", cascade="all, delete")
     payments     = relationship("Payment", back_populates="booking")
     invoice      = relationship("Invoice", back_populates="booking", uselist=False)
@@ -344,6 +351,10 @@ class BookingParticipant(Base):
     passport_number = Column(String, nullable=True)
     dob             = Column(DateTime(timezone=True), nullable=True)
     nationality     = Column(String, nullable=True)
+    email           = Column(String, nullable=True)
+    phone           = Column(String, nullable=True)
+    # JSON-encoded string: {"addons": [...], "insurance": {...}, "esim": {...}, "dietary": "..."}
+    extra_data      = Column(Text, nullable=True)
 
     booking = relationship("Booking", back_populates="participants")
 
@@ -807,6 +818,93 @@ class SiteReview(Base):
     year        = Column(Integer, nullable=False)
     content     = Column(Text, nullable=False)
     created_at  = Column(DateTime(timezone=True), server_default=func.now())
+
+
+# ════════════════════════════════════════
+#  CMS PAGES (generic page/section content for the trips website)
+# ════════════════════════════════════════
+class CmsPage(Base):
+    __tablename__ = "cms_pages"
+    id           = Column(String, primary_key=True, default=generate_uuid)
+    slug         = Column(String, unique=True, nullable=False)
+    title        = Column(String, nullable=True)
+    is_published = Column(Boolean, default=True)
+    created_at   = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at   = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    sections = relationship("CmsSection", back_populates="page", order_by="CmsSection.sort_order", cascade="all, delete-orphan")
+
+
+class CmsSection(Base):
+    __tablename__ = "cms_sections"
+    __table_args__ = (UniqueConstraint("page_id", "section_key", name="uq_cms_section_page_key"),)
+    id           = Column(String, primary_key=True, default=generate_uuid)
+    page_id      = Column(String, ForeignKey("cms_pages.id"), nullable=False)
+    section_key  = Column(String, nullable=False)
+    title        = Column(Text, nullable=True)
+    subtitle     = Column(Text, nullable=True)
+    body         = Column(Text, nullable=True)
+    image_url    = Column(String, nullable=True)
+    sort_order   = Column(Integer, default=0)
+    updated_at   = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    page  = relationship("CmsPage", back_populates="sections")
+    items = relationship("CmsSectionItem", back_populates="section", order_by="CmsSectionItem.sort_order", cascade="all, delete-orphan")
+
+
+# Repeatable child rows under a CmsSection — marquee phrases, logo/partner
+# tiles, phone-number entries, footer/social links, discount tiers, etc.
+# Generic on purpose so one model covers every "collection" content need
+# instead of a bespoke table per content type.
+class CmsSectionItem(Base):
+    __tablename__ = "cms_section_items"
+    id         = Column(String, primary_key=True, default=generate_uuid)
+    section_id = Column(String, ForeignKey("cms_sections.id"), nullable=False)
+    title      = Column(Text, nullable=True)
+    subtitle   = Column(Text, nullable=True)
+    body       = Column(Text, nullable=True)
+    image_url  = Column(String, nullable=True)
+    link_url   = Column(String, nullable=True)
+    sort_order = Column(Integer, default=0)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    section = relationship("CmsSection", back_populates="items")
+
+
+# ── Dynamic form builder — lets the admin add/edit/delete/reorder fields on
+# the Trips site's contact/newsletter forms without a code change. ──
+class CmsForm(Base):
+    __tablename__ = "cms_forms"
+    id       = Column(String, primary_key=True, default=generate_uuid)
+    form_key = Column(String, unique=True, nullable=False)
+    title    = Column(String, nullable=True)
+
+    fields = relationship("CmsFormField", back_populates="form", order_by="CmsFormField.sort_order", cascade="all, delete-orphan")
+
+
+class CmsFormField(Base):
+    __tablename__ = "cms_form_fields"
+    __table_args__ = (UniqueConstraint("form_id", "name", name="uq_wt_cms_form_field_form_name"),)
+    id          = Column(String, primary_key=True, default=generate_uuid)
+    form_id     = Column(String, ForeignKey("cms_forms.id"), nullable=False)
+    name        = Column(String, nullable=False)
+    label       = Column(String, nullable=False)
+    field_type  = Column(String, default="text")
+    required    = Column(Boolean, default=False)
+    options_json = Column(Text, nullable=True)  # JSON-encoded list, for "select"
+    sort_order  = Column(Integer, default=0)
+
+    form = relationship("CmsForm", back_populates="fields")
+
+    @property
+    def options(self):
+        if not self.options_json:
+            return None
+        import json
+        try:
+            return json.loads(self.options_json)
+        except (json.JSONDecodeError, TypeError):
+            return None
 
 
 # ════════════════════════════════════════

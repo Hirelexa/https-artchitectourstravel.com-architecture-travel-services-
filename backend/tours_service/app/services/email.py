@@ -40,6 +40,29 @@ def send_smtp_email(to_email: str, subject: str, html_body: str):
         print(f"[Email Service Error] Failed to send email to {to_email}: {e}")
         return False
 
+def _predefined_template(name: str):
+    """Looks up a predefined template row from brevo.templates (shared Postgres
+    instance, cross-schema — mirrors the raw-SQL pattern app.py's create_inquiry
+    already uses to read/write brevo.contacts). Returns None if brevo_services
+    hasn't seeded it yet or the DB call fails, so callers fall back to the
+    hardcoded email below."""
+    try:
+        from sqlalchemy import text
+        from ..db_config import SessionLocal
+        db = SessionLocal()
+        try:
+            row = db.execute(
+                text("SELECT subject, content FROM brevo.templates WHERE name = :name AND is_predefined = true LIMIT 1"),
+                {"name": name},
+            ).fetchone()
+            return (row[0], row[1]) if row else None
+        finally:
+            db.close()
+    except Exception as e:
+        print(f"[Email Service] Failed to load predefined template {name!r}: {e}")
+        return None
+
+
 def send_inquiry_confirmation_email(inquiry: dict):
     """
     Formulates a premium confirmation email template and sends it.
@@ -53,8 +76,15 @@ def send_inquiry_confirmation_email(inquiry: dict):
     group_size = inquiry.get("groupSize") or "N/A"
     message = inquiry.get("message") or "N/A"
 
+    template = _predefined_template("Inquiry Confirmation")
+    if template:
+        tmpl_subject, tmpl_body = template
+        tmpl_subject = tmpl_subject.replace("{{first_name}}", name)
+        tmpl_body = tmpl_body.replace("{{first_name}}", name).replace("{{message}}", message)
+        return send_smtp_email(email, tmpl_subject, tmpl_body)
+
     subject = f"Your Tour Request Confirmation - We Travel"
-    
+
     html_body = f"""<!DOCTYPE html>
 <html>
 <head>

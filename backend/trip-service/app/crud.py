@@ -248,8 +248,11 @@ def serialize_booking(booking: models.TripBooking) -> dict:
     }
 
 
-def get_inquiries(db: Session) -> List[models.TripInquiry]:
-    return db.query(models.TripInquiry).order_by(models.TripInquiry.created_at.desc()).all()
+def get_inquiries(db: Session, contact_id: Optional[str] = None) -> List[models.TripInquiry]:
+    q = db.query(models.TripInquiry)
+    if contact_id:
+        q = q.filter(models.TripInquiry.brevo_contact_id == contact_id)
+    return q.order_by(models.TripInquiry.created_at.desc()).all()
 
 
 def get_inquiry_by_id(db: Session, inquiry_id) -> Optional[models.TripInquiry]:
@@ -306,6 +309,7 @@ def serialize_inquiry(inquiry: models.TripInquiry) -> dict:
         "interests": inquiry.interests,
         "country": inquiry.country,
         "favorite_destinations": inquiry.favorite_destinations,
+        "brevoContactId": inquiry.brevo_contact_id,
     }
 
 
