@@ -459,7 +459,13 @@ async def lifespan(app: FastAPI):
             with wetravel_engine.begin() as conn:
                 conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS customizable BOOLEAN DEFAULT FALSE"))
                 conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS duration VARCHAR"))
-                
+
+                # Manage Trip: bookings/participants enrichment
+                conn.execute(text("ALTER TABLE we_travel.bookings ADD COLUMN IF NOT EXISTS package_id VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.booking_participants ADD COLUMN IF NOT EXISTS email VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.booking_participants ADD COLUMN IF NOT EXISTS phone VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.booking_participants ADD COLUMN IF NOT EXISTS extra_data TEXT"))
+
                 # Base backfill updates
                 conn.execute(text("UPDATE we_travel.trips SET customizable = TRUE WHERE customizable IS NULL OR customizable = FALSE"))
                 conn.execute(text("UPDATE we_travel.trips SET min_pax = 1 WHERE min_pax IS NULL"))

@@ -330,9 +330,12 @@ class Booking(Base):
     balance_due  = Column(Float)
     notes        = Column(Text, nullable=True)
     discount_id  = Column(String, ForeignKey("discounts.id"), nullable=True)
+    package_id   = Column(String, ForeignKey("trip_packages.id"), nullable=True)
     created_at   = Column(DateTime(timezone=True), server_default=func.now())
 
     tour         = relationship("Tour", back_populates="bookings")
+    customer     = relationship("User")
+    package      = relationship("TripPackage")
     participants = relationship("BookingParticipant", back_populates="booking", cascade="all, delete")
     payments     = relationship("Payment", back_populates="booking")
     invoice      = relationship("Invoice", back_populates="booking", uselist=False)
@@ -348,6 +351,10 @@ class BookingParticipant(Base):
     passport_number = Column(String, nullable=True)
     dob             = Column(DateTime(timezone=True), nullable=True)
     nationality     = Column(String, nullable=True)
+    email           = Column(String, nullable=True)
+    phone           = Column(String, nullable=True)
+    # JSON-encoded string: {"addons": [...], "insurance": {...}, "esim": {...}, "dietary": "..."}
+    extra_data      = Column(Text, nullable=True)
 
     booking = relationship("Booking", back_populates="participants")
 

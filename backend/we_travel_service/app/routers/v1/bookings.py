@@ -4,7 +4,7 @@ from typing import List
 
 from ...db_config import get_db
 from ... import schemas
-from ...crud import BookingCRUD, InvoiceCRUD
+from ...crud import BookingCRUD, InvoiceCRUD, _participant_to_response
 from ...services import BookingService
 from ...middleware.auth import get_current_user
 from ...models import User, UserRole
@@ -105,7 +105,8 @@ def add_participant(
         raise HTTPException(status_code=404, detail="Booking not found")
     if current_user.role != UserRole.ADMIN and booking.customer_id != current_user.id:
         raise HTTPException(status_code=403, detail="Access denied")
-    return BookingCRUD.add_participant(db, booking_id, data.model_dump())
+    participant = BookingCRUD.add_participant(db, booking_id, data.model_dump())
+    return _participant_to_response(participant, booking)
 
 
 @router.get("/{booking_id}/participants", response_model=List[schemas.BookingParticipantResponse])
@@ -119,7 +120,8 @@ def list_participants(
         raise HTTPException(status_code=404, detail="Booking not found")
     if current_user.role != UserRole.ADMIN and booking.customer_id != current_user.id:
         raise HTTPException(status_code=403, detail="Access denied")
-    return BookingCRUD.get_participants(db, booking_id)
+    participants = BookingCRUD.get_participants(db, booking_id)
+    return [_participant_to_response(p, booking) for p in participants]
 
 
 @router.get("/{booking_id}/invoice", response_model=schemas.InvoiceResponse)

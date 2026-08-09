@@ -253,6 +253,12 @@ class OpportunityTripCRUD:
         ).delete()
         db.commit()
 
+    @staticmethod
+    def list_by_trip(db: Session, trip_id: str) -> List[models.OpportunityTrip]:
+        return db.query(models.OpportunityTrip).filter(
+            models.OpportunityTrip.trip_id == trip_id
+        ).all()
+
 
 # ════════════════════════════════════════
 #  NOTE
@@ -910,6 +916,70 @@ class ItineraryDocCRUD:
 # ════════════════════════════════════════
 #  BOOKING
 # ════════════════════════════════════════
+_PARTICIPANT_EXTRA_KEYS = ("addons", "insurance", "esim", "dietary")
+
+
+def _participant_extra_to_fields(extra_data: Optional[str]) -> dict:
+    if not extra_data:
+        return {"addons": [], "insurance": None, "esim": None, "dietary": None}
+    try:
+        parsed = json.loads(extra_data)
+    except (TypeError, ValueError):
+        return {"addons": [], "insurance": None, "esim": None, "dietary": None}
+    return {
+        "addons": parsed.get("addons") or [],
+        "insurance": parsed.get("insurance"),
+        "esim": parsed.get("esim"),
+        "dietary": parsed.get("dietary"),
+    }
+
+
+def _participant_fields_to_extra(data: dict) -> Optional[str]:
+    payload = {k: data.pop(k, None) for k in _PARTICIPANT_EXTRA_KEYS}
+    payload = {k: v for k, v in payload.items() if v}
+    return json.dumps(payload) if payload else None
+
+
+def _participant_to_response(
+    participant: models.BookingParticipant,
+    booking: Optional[models.Booking] = None,
+) -> "schemas.BookingParticipantResponse":
+    extra = _participant_extra_to_fields(participant.extra_data)
+    booking = booking or participant.booking
+    package_name = None
+    customer_email = None
+    payment_status_summary = None
+    if booking:
+        if getattr(booking, "package", None):
+            package_name = booking.package.name
+        if getattr(booking, "customer", None):
+            customer_email = booking.customer.email
+        payments = getattr(booking, "payments", None) or []
+        paid = sum(p.amount for p in payments if p.status == "completed")
+        if paid <= 0:
+            payment_status_summary = "unpaid"
+        elif paid < (booking.total_price or 0):
+            payment_status_summary = "partial"
+        else:
+            payment_status_summary = "paid"
+    return schemas.BookingParticipantResponse(
+        id=participant.id,
+        booking_id=participant.booking_id,
+        first_name=participant.first_name,
+        last_name=participant.last_name,
+        passport_number=participant.passport_number,
+        dob=participant.dob,
+        nationality=participant.nationality,
+        email=participant.email,
+        phone=participant.phone,
+        booking_status=booking.status if booking else None,
+        customer_email=customer_email,
+        package_name=package_name,
+        payment_status_summary=payment_status_summary,
+        **extra,
+    )
+
+
 class BookingCRUD:
     @staticmethod
     def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.Booking]:
@@ -922,6 +992,17 @@ class BookingCRUD:
     @staticmethod
     def get_by_customer(db: Session, customer_id: str) -> List[models.Booking]:
         return db.query(models.Booking).filter(models.Booking.customer_id == customer_id).all()
+
+    @staticmethod
+    def get_by_trip(db: Session, trip_id: str, status: Optional[str] = None) -> List[models.Booking]:
+        query = (
+            db.query(models.Booking)
+            .join(models.Tour, models.Booking.tour_id == models.Tour.id)
+            .filter(models.Tour.trip_id == trip_id)
+        )
+        if status:
+            query = query.filter(models.Booking.status == status)
+        return query.order_by(models.Booking.created_at.desc()).all()
 
     @staticmethod
     def create(db: Session, data: dict) -> models.Booking:
@@ -945,6 +1026,8 @@ class BookingCRUD:
 
     @staticmethod
     def add_participant(db: Session, booking_id: str, data: dict) -> models.BookingParticipant:
+        data = dict(data)
+        data["extra_data"] = _participant_fields_to_extra(data)
         participant = models.BookingParticipant(booking_id=booking_id, **data)
         db.add(participant)
         db.commit()
@@ -958,6 +1041,56 @@ class BookingCRUD:
             .filter(models.BookingParticipant.booking_id == booking_id)
             .all()
         )
+
+    @staticmethod
+    def get_participants_by_trip(db: Session, trip_id: str, search: Optional[str] = None) -> List[models.BookingParticipant]:
+        query = (
+            db.query(models.BookingParticipant)
+            .join(models.Booking, models.BookingParticipant.booking_id == models.Booking.id)
+            .join(models.Tour, models.Booking.tour_id == models.Tour.id)
+            .filter(models.Tour.trip_id == trip_id)
+        )
+        if search:
+            like = f"%{search}%"
+            query = query.filter(
+                (models.BookingParticipant.first_name.ilike(like))
+                | (models.BookingParticipant.last_name.ilike(like))
+                | (models.BookingParticipant.email.ilike(like))
+            )
+        return query.all()
+
+    @staticmethod
+    def get_trip_summary(db: Session, trip_id: str) -> dict:
+        bookings = BookingCRUD.get_by_trip(db, trip_id)
+        booking_ids = [b.id for b in bookings]
+        participant_count = 0
+        if booking_ids:
+            participant_count = (
+                db.query(models.BookingParticipant)
+                .filter(models.BookingParticipant.booking_id.in_(booking_ids))
+                .count()
+            )
+        bookings_by_status = {}
+        for b in bookings:
+            key = b.status.value if hasattr(b.status, "value") else b.status
+            bookings_by_status[key] = bookings_by_status.get(key, 0) + 1
+        expected_amount = sum(b.total_price or 0 for b in bookings)
+        amount_paid = 0.0
+        if booking_ids:
+            amount_paid = (
+                db.query(func.sum(models.Payment.amount))
+                .filter(models.Payment.booking_id.in_(booking_ids), models.Payment.status == "completed")
+                .scalar()
+            ) or 0.0
+        amount_pending = max(expected_amount - amount_paid, 0.0)
+        return {
+            "participant_count": participant_count,
+            "booking_count": len(bookings),
+            "bookings_by_status": bookings_by_status,
+            "expected_amount": expected_amount,
+            "amount_paid": amount_paid,
+            "amount_pending": amount_pending,
+        }
 
 
 # ════════════════════════════════════════
