@@ -454,11 +454,22 @@ class TransactionalTemplateResponse(BaseModel):
         from_attributes = True
 
 
+class EmailAttachment(BaseModel):
+    filename: str
+    content_base64: str
+
+
 class TransactionalEmailSendRequest(BaseModel):
-    to_email: EmailStr
+    to_email: Optional[EmailStr] = None
+    to_emails: Optional[List[EmailStr]] = None
     subject: Optional[str] = None
     content: Optional[str] = None
     template_id: Optional[str] = None
+    sender_name: Optional[str] = None
+    sender_email: Optional[EmailStr] = None
+    reply_to_email: Optional[EmailStr] = None
+    reply_to_name: Optional[str] = None
+    attachments: Optional[List[EmailAttachment]] = None
 
 
 class TransactionalEmailLogResponse(BaseModel):

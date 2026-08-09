@@ -478,9 +478,18 @@ class BookingCreate(BaseModel):
     total_price: float
     notes: Optional[str] = None
     discount_code: Optional[str] = None
+    package_id: Optional[str] = None
 
 class BookingStatusUpdate(BaseModel):
     status: BookingStatus
+
+class UserBriefResponse(BaseModel):
+    id: str
+    full_name: Optional[str] = None
+    email: Optional[str] = None
+
+    class Config:
+        from_attributes = True
 
 class BookingResponse(BaseModel):
     id: str
@@ -492,7 +501,11 @@ class BookingResponse(BaseModel):
     balance_due: float
     notes: Optional[str] = None
     discount_id: Optional[str] = None
+    package_id: Optional[str] = None
     created_at: datetime
+    # Denormalized — populated by trip-scoped/detail endpoints only.
+    package_name: Optional[str] = None
+    customer: Optional[UserBriefResponse] = None
 
     class Config:
         from_attributes = True
@@ -504,13 +517,40 @@ class BookingParticipantCreate(BaseModel):
     passport_number: Optional[str] = None
     dob: Optional[datetime] = None
     nationality: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    addons: List[str] = []
+    insurance: Optional[dict] = None
+    esim: Optional[dict] = None
+    dietary: Optional[str] = None
 
 class BookingParticipantResponse(BookingParticipantCreate):
     id: str
     booking_id: str
+    # Denormalized — populated by trip-scoped endpoints only.
+    booking_status: Optional[BookingStatus] = None
+    customer_email: Optional[str] = None
+    package_name: Optional[str] = None
+    payment_status_summary: Optional[str] = None
 
     class Config:
         from_attributes = True
+
+
+class TripSummaryResponse(BaseModel):
+    id: str
+    title: Optional[str] = None
+    destination: Optional[str] = None
+    cover_image: Optional[str] = None
+    start_date: Optional[datetime] = None
+    end_date: Optional[datetime] = None
+    status: Optional[str] = None
+    participant_count: int = 0
+    booking_count: int = 0
+    bookings_by_status: dict = {}
+    expected_amount: float = 0.0
+    amount_paid: float = 0.0
+    amount_pending: float = 0.0
 
 
 class PaymentManualCreate(BaseModel):

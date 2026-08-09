@@ -11,7 +11,7 @@ class BrevoClient:
         return bool(settings.BREVO_API_KEY)
 
     @staticmethod
-    def send(to: str, subject: str, html_content: str) -> bool:
+    def send(to: str, subject: str, html_content: str, sender: dict = None, reply_to: dict = None, attachments: list = None) -> bool:
         if not settings.BREVO_API_KEY:
             return False
         try:
@@ -22,10 +22,13 @@ class BrevoClient:
             configuration.api_key["api-key"] = settings.BREVO_API_KEY
 
             api_instance = sib_api_v3_sdk.TransactionalEmailsApi(sib_api_v3_sdk.ApiClient(configuration))
-            sender = {"name": settings.BREVO_FROM_NAME, "email": settings.BREVO_FROM_EMAIL}
-            email = sib_api_v3_sdk.SendSmtpEmail(
-                to=[{"email": to}], sender=sender, subject=subject, html_content=html_content
-            )
+            email_sender = sender or {"name": settings.BREVO_FROM_NAME, "email": settings.BREVO_FROM_EMAIL}
+            kwargs = dict(to=[{"email": to}], sender=email_sender, subject=subject, html_content=html_content)
+            if reply_to:
+                kwargs["reply_to"] = reply_to
+            if attachments:
+                kwargs["attachment"] = [{"content": a["content_base64"], "name": a["filename"]} for a in attachments]
+            email = sib_api_v3_sdk.SendSmtpEmail(**kwargs)
             api_instance.send_transac_email(email)
             return True
         except Exception as e:
