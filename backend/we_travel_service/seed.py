@@ -113,7 +113,7 @@ def seed_cms_pages():
         )
         proposed_trips_section = _get_or_create_section(db, home, "proposed_trips")
         _seed_item_rows_if_empty(db, proposed_trips_section, [
-            {"title": "Image 1"}, {"title": "Image 2"}, {"title": "Image 3"}, {"title": "Image 4"},
+            {"title": "Link 1"}, {"title": "Link 2"}, {"title": "Link 3"}, {"title": "Link 4"},
         ])
 
         header = _get_or_create_page(db, "global-header", "Global Header")
