@@ -235,6 +235,7 @@ class CmsSection(Base):
 
     page: Mapped["CmsPage"] = relationship(back_populates="sections")
     items: Mapped[list["CmsSectionItem"]] = relationship(back_populates="section", order_by="CmsSectionItem.sort_order", cascade="all, delete-orphan")
+    translations: Mapped[list["CmsSectionTranslation"]] = relationship(back_populates="section", cascade="all, delete-orphan")
 
 
 # Repeatable child rows under a CmsSection — marquee phrases, logo/partner
@@ -257,6 +258,7 @@ class CmsSectionItem(Base):
     )
 
     section: Mapped["CmsSection"] = relationship(back_populates="items")
+    translations: Mapped[list["CmsSectionItemTranslation"]] = relationship(back_populates="item", cascade="all, delete-orphan")
 
 
 # ── Dynamic form builder — lets the admin add/edit/delete/reorder fields on
@@ -296,3 +298,34 @@ class CmsFormField(Base):
             return json.loads(self.options_json)
         except (json.JSONDecodeError, TypeError):
             return None
+
+
+class CmsSectionTranslation(Base):
+    __tablename__ = "cms_section_translations"
+    __table_args__ = (UniqueConstraint("section_id", "language", name="uq_cms_section_lang"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    section_id: Mapped[int] = mapped_column(ForeignKey("cms_sections.id", ondelete="CASCADE"), nullable=False)
+    language: Mapped[str] = mapped_column(String(10), nullable=False)  # ENG, ESP, FRA, PORT, CAT
+    title: Mapped[str | None] = mapped_column(Text, nullable=True)
+    subtitle: Mapped[str | None] = mapped_column(Text, nullable=True)
+    body: Mapped[str | None] = mapped_column(Text, nullable=True)
+    image_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+
+    section: Mapped["CmsSection"] = relationship(back_populates="translations")
+
+
+class CmsSectionItemTranslation(Base):
+    __tablename__ = "cms_section_item_translations"
+    __table_args__ = (UniqueConstraint("item_id", "language", name="uq_cms_section_item_lang"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    item_id: Mapped[int] = mapped_column(ForeignKey("cms_section_items.id", ondelete="CASCADE"), nullable=False)
+    language: Mapped[str] = mapped_column(String(10), nullable=False)  # ENG, ESP, FRA, PORT, CAT
+    title: Mapped[str | None] = mapped_column(Text, nullable=True)
+    subtitle: Mapped[str | None] = mapped_column(Text, nullable=True)
+    body: Mapped[str | None] = mapped_column(Text, nullable=True)
+    image_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    link_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+
+    item: Mapped["CmsSectionItem"] = relationship(back_populates="translations")
