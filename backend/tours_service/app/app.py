@@ -49,9 +49,65 @@ async def lifespan(app: FastAPI):
     try:
         with engine.begin() as conn:
             conn.execute(text("ALTER TABLE tours.testimonials ADD COLUMN IF NOT EXISTS language VARCHAR(10) NOT NULL DEFAULT 'ENG'"))
+            conn.execute(text("ALTER TABLE tours.cms_section_translations ADD COLUMN IF NOT EXISTS image_url VARCHAR(1000) NULL"))
+            conn.execute(text("ALTER TABLE tours.cms_section_item_translations ADD COLUMN IF NOT EXISTS image_url VARCHAR(1000) NULL"))
+            conn.execute(text("ALTER TABLE tours.cms_section_item_translations ADD COLUMN IF NOT EXISTS link_url VARCHAR(1000) NULL"))
     except Exception as e:
-        print(f"[Warning] Migration for testimonials.language failed: {e}")
+        print(f"[Warning] DDL migration for translation tables failed: {e}")
     Base.metadata.create_all(bind=engine)
+    
+    # Migrate existing sections and items to translation child tables
+    try:
+        from sqlalchemy.orm import sessionmaker
+        SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+        db = SessionLocal()
+        try:
+            # 1. Migrate sections
+            sections = db.query(models.CmsSection).all()
+            for sec in sections:
+                trans = db.query(models.CmsSectionTranslation).filter_by(section_id=sec.id, language="ENG").first()
+                if not trans:
+                    trans = models.CmsSectionTranslation(
+                        section_id=sec.id,
+                        language="ENG",
+                        title=sec.title,
+                        subtitle=sec.subtitle,
+                        body=sec.body,
+                        image_url=sec.image_url
+                    )
+                    db.add(trans)
+                else:
+                    if trans.image_url is None and sec.image_url is not None:
+                        trans.image_url = sec.image_url
+            # 2. Migrate section items
+            items = db.query(models.CmsSectionItem).all()
+            for item in items:
+                trans = db.query(models.CmsSectionItemTranslation).filter_by(item_id=item.id, language="ENG").first()
+                if not trans:
+                    trans = models.CmsSectionItemTranslation(
+                        item_id=item.id,
+                        language="ENG",
+                        title=item.title,
+                        subtitle=item.subtitle,
+                        body=item.body,
+                        image_url=item.image_url,
+                        link_url=item.link_url
+                    )
+                    db.add(trans)
+                else:
+                    if trans.image_url is None and item.image_url is not None:
+                        trans.image_url = item.image_url
+                    if trans.link_url is None and item.link_url is not None:
+                        trans.link_url = item.link_url
+            db.commit()
+        except Exception as e:
+            db.rollback()
+            print(f"[Warning] Failed to migrate CMS translations: {e}")
+        finally:
+            db.close()
+    except Exception as e:
+        print(f"[Warning] Failed to initialize CMS translation migration: {e}")
+
     yield
 
 
@@ -778,34 +834,69 @@ def list_cms_pages(db: Session = Depends(get_db)):
 
 
 @app.get("/api/cms/pages/{page_slug}", response_model=schemas.CmsPageOut)
-def get_cms_page(page_slug: str, db: Session = Depends(get_db)):
+def get_cms_page(page_slug: str, lang: str | None = None, db: Session = Depends(get_db)):
     page = crud.get_cms_page(db, page_slug)
     if not page:
         raise HTTPException(status_code=404, detail="Page not found")
-    return page
+    lang_code = normalize_lang_code(lang)
+    return crud.get_translated_page_dict(db, page, lang_code)
 
 
 @app.put("/api/cms/pages/{page_slug}/sections/{section_key}", response_model=schemas.CmsSectionOut)
-def upsert_cms_section(page_slug: str, section_key: str, data_in: schemas.CmsSectionUpsert, db: Session = Depends(get_db)):
+def upsert_cms_section(page_slug: str, section_key: str, data_in: schemas.CmsSectionUpsert, lang: str | None = None, db: Session = Depends(get_db)):
     page = crud.get_or_create_cms_page(db, page_slug)
-    return crud.upsert_cms_section(db, page, section_key, data_in.model_dump(exclude_none=True))
+    lang_code = normalize_lang_code(lang)
+    sec = crud.upsert_cms_section(db, page, section_key, data_in.model_dump(exclude_none=True), lang_code)
+    trans = db.query(models.CmsSectionTranslation).filter_by(section_id=sec.id, language=lang_code).first()
+    return {
+        "id": sec.id,
+        "section_key": sec.section_key,
+        "title": trans.title if trans else sec.title,
+        "subtitle": trans.subtitle if trans else sec.subtitle,
+        "body": trans.body if trans else sec.body,
+        "image_url": sec.image_url,
+        "sort_order": sec.sort_order,
+        "items": []
+    }
 
 
 # CMS Section Items API (repeatable rows within a section — marquee
 # phrases, tiles, links, discount tiers, etc.)
 @app.post("/api/cms/pages/{page_slug}/sections/{section_key}/items", response_model=schemas.CmsSectionItemOut, status_code=201)
-def create_cms_section_item(page_slug: str, section_key: str, data_in: schemas.CmsSectionItemUpsert, db: Session = Depends(get_db)):
+def create_cms_section_item(page_slug: str, section_key: str, data_in: schemas.CmsSectionItemUpsert, lang: str | None = None, db: Session = Depends(get_db)):
     page = crud.get_or_create_cms_page(db, page_slug)
     section = crud.get_or_create_cms_section(db, page, section_key)
-    return crud.create_cms_section_item(db, section, data_in.model_dump(exclude_none=True))
+    lang_code = normalize_lang_code(lang)
+    item = crud.create_cms_section_item(db, section, data_in.model_dump(exclude_none=True), lang_code)
+    trans = db.query(models.CmsSectionItemTranslation).filter_by(item_id=item.id, language=lang_code).first()
+    return {
+        "id": item.id,
+        "title": trans.title if trans else item.title,
+        "subtitle": trans.subtitle if trans else item.subtitle,
+        "body": trans.body if trans else item.body,
+        "image_url": item.image_url,
+        "link_url": item.link_url,
+        "sort_order": item.sort_order
+    }
 
 
 @app.put("/api/cms/pages/{page_slug}/sections/{section_key}/items/{item_id}", response_model=schemas.CmsSectionItemOut)
-def update_cms_section_item(page_slug: str, section_key: str, item_id: int, data_in: schemas.CmsSectionItemUpsert, db: Session = Depends(get_db)):
+def update_cms_section_item(page_slug: str, section_key: str, item_id: int, data_in: schemas.CmsSectionItemUpsert, lang: str | None = None, db: Session = Depends(get_db)):
     item = crud.get_cms_section_item(db, item_id)
     if not item:
         raise HTTPException(status_code=404, detail="Item not found")
-    return crud.update_cms_section_item(db, item, data_in.model_dump(exclude_none=True))
+    lang_code = normalize_lang_code(lang)
+    updated_item = crud.update_cms_section_item(db, item, data_in.model_dump(exclude_none=True), lang_code)
+    trans = db.query(models.CmsSectionItemTranslation).filter_by(item_id=updated_item.id, language=lang_code).first()
+    return {
+        "id": updated_item.id,
+        "title": trans.title if trans else updated_item.title,
+        "subtitle": trans.subtitle if trans else updated_item.subtitle,
+        "body": trans.body if trans else updated_item.body,
+        "image_url": updated_item.image_url,
+        "link_url": updated_item.link_url,
+        "sort_order": updated_item.sort_order
+    }
 
 
 @app.delete("/api/cms/pages/{page_slug}/sections/{section_key}/items/{item_id}", status_code=204)
