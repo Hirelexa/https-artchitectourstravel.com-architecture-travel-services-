@@ -1,6 +1,6 @@
 import os
 import uuid
-from fastapi import APIRouter, Depends, UploadFile, File, HTTPException
+from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, Request
 
 from ...config import settings
 from ... import schemas
@@ -12,15 +12,18 @@ router = APIRouter()
 ALLOWED_TYPES = {
     "image/jpeg", "image/jpg", "image/pjpeg", "image/png", "image/x-png", "image/gif", "image/webp",
     "application/pdf",
+    "video/mp4", "video/quicktime", "video/x-msvideo", "video/webm", "video/ogg", "video/mpeg",
 }
 
 ALLOWED_EXTENSIONS = {
-    ".jpg", ".jpeg", ".png", ".gif", ".webp", ".pdf"
+    ".jpg", ".jpeg", ".png", ".gif", ".webp", ".pdf",
+    ".mp4", ".mov", ".avi", ".webm", ".mkv", ".ogg", ".mpeg", ".mpg"
 }
 
 
 @router.post("", response_model=schemas.FileUploadResponse, status_code=201)
 async def upload_file(
+    request: Request,
     file: UploadFile = File(...),
     current_user: User = Depends(get_current_user),
 ):
@@ -50,5 +53,8 @@ async def upload_file(
     with open(file_path, "wb") as f:
         f.write(contents)
         
-    url = f"{settings.APP_URL}/uploads/{unique_name}"
+    host = request.headers.get("host", "localhost:8000")
+    proto = request.headers.get("x-forwarded-proto", "http")
+    url = f"{proto}://{host}/uploads/{unique_name}"
     return schemas.FileUploadResponse(filename=unique_name, url=url, size=len(contents))
+
