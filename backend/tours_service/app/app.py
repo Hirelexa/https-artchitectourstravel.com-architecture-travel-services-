@@ -105,6 +105,133 @@ async def lifespan(app: FastAPI):
             print(f"[Warning] Failed to migrate CMS translations: {e}")
         finally:
             db.close()
+
+        # 3. Seed default CMS forms if they don't exist
+        try:
+            db = SessionLocal()
+            forms_data = {
+                "contact": {
+                    "title": "Contact Form",
+                    "fields": [
+                        {"name": "firstName", "label": "First name", "field_type": "text", "required": True},
+                        {"name": "lastName", "label": "Last name", "field_type": "text", "required": True},
+                        {"name": "email", "label": "Email", "field_type": "email", "required": True},
+                        {"name": "phone", "label": "Phone", "field_type": "tel", "required": False},
+                        {"name": "destination", "label": "Destination", "field_type": "text", "required": True},
+                        {"name": "groupSize", "label": "Group size", "field_type": "number", "required": True},
+                        {"name": "inquiryType", "label": "Inquiry type", "field_type": "select", "required": False, "options": ["Tours", "Conferences", "Trips", "Events", "Presentations and workshops", "Collaboration", "Other"]},
+                        {"name": "message", "label": "Message", "field_type": "textarea", "required": False},
+                        {"name": "subscribeNewsletter", "label": "Newsletter", "field_type": "checkbox", "required": False},
+                        {"name": "language", "label": "Language", "field_type": "select", "required": False, "options": ["ENG", "ESP", "FRA", "PORT", "CAT"]}
+                    ]
+                },
+                "newsletter": {
+                    "title": "Newsletter Subscription Form",
+                    "fields": [
+                        {"name": "firstName", "label": "Name", "field_type": "text", "required": True},
+                        {"name": "lastName", "label": "Last name", "field_type": "text", "required": True},
+                        {"name": "email", "label": "Email", "field_type": "email", "required": True},
+                        {"name": "phone", "label": "Phone", "field_type": "tel", "required": False},
+                        {"name": "destination", "label": "Destination", "field_type": "text", "required": True},
+                        {"name": "groupSize", "label": "Group size", "field_type": "number", "required": True},
+                        {"name": "interests", "label": "Interests", "field_type": "text", "required": False},
+                        {"name": "language", "label": "Language", "field_type": "select", "required": True, "options": ["English", "Spanish", "French", "Portuguese", "Other"]},
+                        {"name": "country", "label": "Your country", "field_type": "text", "required": False},
+                        {"name": "favorite_destinations", "label": "Favorite destinations", "field_type": "text", "required": False},
+                        {"name": "message", "label": "Message", "field_type": "textarea", "required": False}
+                    ]
+                },
+                "tailor-made": {
+                    "title": "Tailor Made Tours Form",
+                    "fields": [
+                        {"name": "firstName", "label": "First name", "field_type": "text", "required": True},
+                        {"name": "lastName", "label": "Last name", "field_type": "text", "required": True},
+                        {"name": "email", "label": "Email", "field_type": "email", "required": True},
+                        {"name": "phone", "label": "Phone", "field_type": "tel", "required": False},
+                        {"name": "destination", "label": "City / destination", "field_type": "text", "required": True},
+                        {"name": "groupSize", "label": "Group size", "field_type": "number", "required": True},
+                        {"name": "date", "label": "Date", "field_type": "date", "required": False},
+                        {"name": "duration", "label": "Duration (hours / days)", "field_type": "text", "required": False},
+                        {"name": "interests", "label": "Interests (contemporary, modernism, urbanism, landscape, interiors...)", "field_type": "text", "required": False},
+                        {"name": "message", "label": "Message", "field_type": "textarea", "required": False},
+                        {"name": "subscribeNewsletter", "label": "Newsletter", "field_type": "select", "required": True, "options": ["Yes, I want to subscribe", "No"]},
+                        {"name": "language", "label": "Language", "field_type": "select", "required": True, "options": ["English", "Spanish", "French", "Portuguese", "Other"]}
+                    ]
+                },
+                "tour-package": {
+                    "title": "Tour Packages Form",
+                    "fields": [
+                        {"name": "firstName", "label": "First name", "field_type": "text", "required": True},
+                        {"name": "lastName", "label": "Last name", "field_type": "text", "required": True},
+                        {"name": "email", "label": "Email", "field_type": "email", "required": True},
+                        {"name": "phone", "label": "Phone", "field_type": "tel", "required": False},
+                        {"name": "destination", "label": "City / destination", "field_type": "text", "required": True},
+                        {"name": "groupSize", "label": "Group size", "field_type": "number", "required": True},
+                        {"name": "packageType", "label": "Package (4h / 8h / 2d / 3d)", "field_type": "text", "required": True},
+                        {"name": "date", "label": "Preferred date", "field_type": "date", "required": False},
+                        {"name": "message", "label": "Anything else?", "field_type": "textarea", "required": False},
+                        {"name": "subscribeNewsletter", "label": "Newsletter", "field_type": "select", "required": True, "options": ["Yes, I want to subscribe", "No"]},
+                        {"name": "language", "label": "Language", "field_type": "select", "required": True, "options": ["English", "Spanish", "French", "Portuguese", "Other"]}
+                    ]
+                },
+                "workshop": {
+                    "title": "Workshops Form",
+                    "fields": [
+                        {"name": "firstName", "label": "First name", "field_type": "text", "required": True},
+                        {"name": "lastName", "label": "Last name", "field_type": "text", "required": True},
+                        {"name": "email", "label": "Email", "field_type": "email", "required": True},
+                        {"name": "phone", "label": "Phone", "field_type": "tel", "required": False},
+                        {"name": "destination", "label": "City / destination", "field_type": "text", "required": True},
+                        {"name": "groupSize", "label": "Group size", "field_type": "number", "required": True},
+                        {"name": "date", "label": "Date", "field_type": "date", "required": False},
+                        {"name": "duration", "label": "Duration (4h / 2-3 days)", "field_type": "text", "required": False},
+                        {"name": "message", "label": "Message", "field_type": "textarea", "required": False},
+                        {"name": "subscribeNewsletter", "label": "Newsletter", "field_type": "select", "required": True, "options": ["Yes, I want to subscribe", "No"]},
+                        {"name": "language", "label": "Language", "field_type": "select", "required": True, "options": ["English", "Spanish", "French", "Portuguese", "Other"]}
+                    ]
+                },
+                "talk": {
+                    "title": "Talks Form",
+                    "fields": [
+                        {"name": "firstName", "label": "First name", "field_type": "text", "required": True},
+                        {"name": "lastName", "label": "Last name", "field_type": "text", "required": True},
+                        {"name": "email", "label": "Email", "field_type": "email", "required": True},
+                        {"name": "phone", "label": "Phone", "field_type": "tel", "required": False},
+                        {"name": "destination", "label": "City / destination", "field_type": "text", "required": True},
+                        {"name": "groupSize", "label": "Group size", "field_type": "number", "required": True},
+                        {"name": "date", "label": "Date", "field_type": "date", "required": False},
+                        {"name": "duration", "label": "Duration (4h / 2-3 days)", "field_type": "text", "required": False},
+                        {"name": "message", "label": "Topic / message", "field_type": "textarea", "required": False},
+                        {"name": "subscribeNewsletter", "label": "Newsletter", "field_type": "select", "required": True, "options": ["Yes, I want to subscribe", "No"]},
+                        {"name": "language", "label": "Language", "field_type": "select", "required": True, "options": ["English", "Spanish", "French", "Portuguese", "Other"]}
+                    ]
+                }
+            }
+            import json
+            for key, data in forms_data.items():
+                form = db.query(models.CmsForm).filter_by(form_key=key).first()
+                if not form:
+                    form = models.CmsForm(form_key=key, title=data["title"])
+                    db.add(form)
+                    db.commit()
+                    db.refresh(form)
+                    for f_idx, f in enumerate(data["fields"]):
+                        options_json = json.dumps(f["options"]) if "options" in f else None
+                        db.add(models.CmsFormField(
+                            form_id=form.id,
+                            name=f["name"],
+                            label=f["label"],
+                            field_type=f["field_type"],
+                            required=f["required"],
+                            options_json=options_json,
+                            sort_order=f_idx
+                        ))
+                    db.commit()
+                    print(f"[Lifespan] Automatically seeded missing Tours CMS form: {key}")
+        except Exception as e:
+            print(f"[Warning] Failed to seed default CMS forms: {e}")
+        finally:
+            db.close()
     except Exception as e:
         print(f"[Warning] Failed to initialize CMS translation migration: {e}")
 
@@ -827,6 +954,30 @@ def update_page_gallery(page_slug: str, data_in: schemas.PageGalleryUpdate, db: 
     return crud.update_page_gallery(db, gallery, image_urls)
 
 
+def sanitize_url(url: str | None, request: Request) -> str | None:
+    if not url:
+        return url
+    if "/uploads/" in url:
+        parts = url.split("/uploads/")
+        filename = parts[-1]
+        host = request.headers.get("host", "localhost:8000")
+        proto = request.headers.get("x-forwarded-proto", "http")
+        return f"{proto}://{host}/uploads/{filename}"
+    return url
+
+
+def sanitize_cms_page_urls(page_dict: dict, request: Request) -> dict:
+    for sec in page_dict.get("sections", []):
+        if "image_url" in sec:
+            sec["image_url"] = sanitize_url(sec["image_url"], request)
+        for item in sec.get("items", []):
+            if "image_url" in item:
+                item["image_url"] = sanitize_url(item["image_url"], request)
+            if "link_url" in item:
+                item["link_url"] = sanitize_url(item["link_url"], request)
+    return page_dict
+
+
 # CMS Pages API (generic page/section content, e.g. homepage hero)
 @app.get("/api/cms/pages", response_model=schemas.CmsPageListResponse)
 def list_cms_pages(db: Session = Depends(get_db)):
@@ -834,69 +985,78 @@ def list_cms_pages(db: Session = Depends(get_db)):
 
 
 @app.get("/api/cms/pages/{page_slug}", response_model=schemas.CmsPageOut)
-def get_cms_page(page_slug: str, lang: str | None = None, db: Session = Depends(get_db)):
+def get_cms_page(page_slug: str, request: Request, lang: str | None = None, db: Session = Depends(get_db)):
     page = crud.get_cms_page(db, page_slug)
     if not page:
         raise HTTPException(status_code=404, detail="Page not found")
     lang_code = normalize_lang_code(lang)
-    return crud.get_translated_page_dict(db, page, lang_code)
+    page_dict = crud.get_translated_page_dict(db, page, lang_code)
+    return sanitize_cms_page_urls(page_dict, request)
 
 
 @app.put("/api/cms/pages/{page_slug}/sections/{section_key}", response_model=schemas.CmsSectionOut)
-def upsert_cms_section(page_slug: str, section_key: str, data_in: schemas.CmsSectionUpsert, lang: str | None = None, db: Session = Depends(get_db)):
+def upsert_cms_section(page_slug: str, section_key: str, data_in: schemas.CmsSectionUpsert, request: Request, lang: str | None = None, db: Session = Depends(get_db)):
     page = crud.get_or_create_cms_page(db, page_slug)
     lang_code = normalize_lang_code(lang)
     sec = crud.upsert_cms_section(db, page, section_key, data_in.model_dump(exclude_none=True), lang_code)
     trans = db.query(models.CmsSectionTranslation).filter_by(section_id=sec.id, language=lang_code).first()
-    return {
+    res = {
         "id": sec.id,
         "section_key": sec.section_key,
         "title": trans.title if trans else sec.title,
         "subtitle": trans.subtitle if trans else sec.subtitle,
         "body": trans.body if trans else sec.body,
-        "image_url": sec.image_url,
+        "image_url": trans.image_url if (trans and trans.image_url is not None) else sec.image_url,
         "sort_order": sec.sort_order,
         "items": []
     }
+    res["image_url"] = sanitize_url(res["image_url"], request)
+    return res
 
 
 # CMS Section Items API (repeatable rows within a section — marquee
 # phrases, tiles, links, discount tiers, etc.)
 @app.post("/api/cms/pages/{page_slug}/sections/{section_key}/items", response_model=schemas.CmsSectionItemOut, status_code=201)
-def create_cms_section_item(page_slug: str, section_key: str, data_in: schemas.CmsSectionItemUpsert, lang: str | None = None, db: Session = Depends(get_db)):
+def create_cms_section_item(page_slug: str, section_key: str, data_in: schemas.CmsSectionItemUpsert, request: Request, lang: str | None = None, db: Session = Depends(get_db)):
     page = crud.get_or_create_cms_page(db, page_slug)
     section = crud.get_or_create_cms_section(db, page, section_key)
     lang_code = normalize_lang_code(lang)
     item = crud.create_cms_section_item(db, section, data_in.model_dump(exclude_none=True), lang_code)
     trans = db.query(models.CmsSectionItemTranslation).filter_by(item_id=item.id, language=lang_code).first()
-    return {
+    res = {
         "id": item.id,
         "title": trans.title if trans else item.title,
         "subtitle": trans.subtitle if trans else item.subtitle,
         "body": trans.body if trans else item.body,
-        "image_url": item.image_url,
-        "link_url": item.link_url,
+        "image_url": trans.image_url if (trans and trans.image_url is not None) else item.image_url,
+        "link_url": trans.link_url if (trans and trans.link_url is not None) else item.link_url,
         "sort_order": item.sort_order
     }
+    res["image_url"] = sanitize_url(res["image_url"], request)
+    res["link_url"] = sanitize_url(res["link_url"], request)
+    return res
 
 
 @app.put("/api/cms/pages/{page_slug}/sections/{section_key}/items/{item_id}", response_model=schemas.CmsSectionItemOut)
-def update_cms_section_item(page_slug: str, section_key: str, item_id: int, data_in: schemas.CmsSectionItemUpsert, lang: str | None = None, db: Session = Depends(get_db)):
+def update_cms_section_item(page_slug: str, section_key: str, item_id: int, data_in: schemas.CmsSectionItemUpsert, request: Request, lang: str | None = None, db: Session = Depends(get_db)):
     item = crud.get_cms_section_item(db, item_id)
     if not item:
         raise HTTPException(status_code=404, detail="Item not found")
     lang_code = normalize_lang_code(lang)
     updated_item = crud.update_cms_section_item(db, item, data_in.model_dump(exclude_none=True), lang_code)
     trans = db.query(models.CmsSectionItemTranslation).filter_by(item_id=updated_item.id, language=lang_code).first()
-    return {
+    res = {
         "id": updated_item.id,
         "title": trans.title if trans else updated_item.title,
         "subtitle": trans.subtitle if trans else updated_item.subtitle,
         "body": trans.body if trans else updated_item.body,
-        "image_url": updated_item.image_url,
-        "link_url": updated_item.link_url,
+        "image_url": trans.image_url if (trans and trans.image_url is not None) else updated_item.image_url,
+        "link_url": trans.link_url if (trans and trans.link_url is not None) else updated_item.link_url,
         "sort_order": updated_item.sort_order
     }
+    res["image_url"] = sanitize_url(res["image_url"], request)
+    res["link_url"] = sanitize_url(res["link_url"], request)
+    return res
 
 
 @app.delete("/api/cms/pages/{page_slug}/sections/{section_key}/items/{item_id}", status_code=204)
