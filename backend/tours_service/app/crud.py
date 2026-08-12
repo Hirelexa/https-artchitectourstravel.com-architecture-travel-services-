@@ -1008,6 +1008,7 @@ def get_decoupled_models(form_key: str):
     mapping = {
         "contact": (models.FormContactField, models.FormContactFieldTranslation),
         "newsletter": (models.FormNewsletterField, models.FormNewsletterFieldTranslation),
+        "event": (models.FormNewsletterField, models.FormNewsletterFieldTranslation),
         "tailor-made": (models.FormTailorMadeField, models.FormTailorMadeFieldTranslation),
         "tour-package": (models.FormTourPackageField, models.FormTourPackageFieldTranslation),
         "workshop": (models.FormWorkshopField, models.FormWorkshopFieldTranslation),
@@ -1035,6 +1036,7 @@ def get_decoupled_form(db: Session, form_key: str, lang: str = "ENG") -> dict | 
     titles = {
         "contact": "Contact Form",
         "newsletter": "Newsletter Subscription Form",
+        "event": "Newsletter Subscription Form",
         "tailor-made": "Tailor Made Tours Form",
         "tour-package": "Tour Packages Form",
         "workshop": "Workshops Form",
@@ -1093,6 +1095,7 @@ def get_decoupled_form(db: Session, form_key: str, lang: str = "ENG") -> dict | 
     id_mapping = {
         "contact": 1,
         "newsletter": 2,
+        "event": 2,
         "tailor-made": 3,
         "tour-package": 4,
         "workshop": 5,
