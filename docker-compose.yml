@@ -16,6 +16,8 @@ services:
       - .env
     environment:
       - REDIS_URL=redis://redis:6379/0
+    volumes:
+      - travel_os_uploads:/app/uploads
     depends_on:
       redis:
         condition: service_started
@@ -34,3 +36,4 @@ services:
 
 volumes:
   redisdata:
+  travel_os_uploads:
