@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import datetime, timezone
 from sqlalchemy import func
 from sqlalchemy.orm import Session
@@ -1863,10 +1864,6 @@ class ConnectionRequestCRUD:
 #  publicly visible once it's out of "draft" status and its
 #  trip_metadata.visibility isn't explicitly "private".
 # ════════════════════════════════════════
-# architectural-canvas's TourListItem.heroImage is a required (non-nullable) string,
-# and the wizard's "Publish Now" has no required-field gate, so a trip can be published
-# with zero photos. Fall back to a neutral placeholder rather than sending null/"" and
-# breaking the <img src> on the public site.
 _PLACEHOLDER_IMAGE = (
     "data:image/svg+xml,"
     "%3Csvg xmlns='http://www.w3.org/2000/svg' width='800' height='600'%3E"
@@ -1884,16 +1881,13 @@ def _parse_trip_metadata(trip: models.Trip) -> dict:
 
 
 def _is_public_trip(trip: models.Trip, metadata: dict) -> bool:
-    if trip.status == models.TripStatus.DRAFT:
+    raw = getattr(trip.status, "value", str(trip.status or "")).strip().lower()
+    if trip.status == models.TripStatus.DRAFT or raw in ("draft", "daft"):
         return False
     return metadata.get("visibility", "public") != "private"
 
 
 def _matches_site(metadata: dict, site: Optional[str]) -> bool:
-    """`tripType` ('trip' | 'tour' | 'both') marks which public site a Trip should
-    appear on. Unset/'both' shows on either — keeps pre-existing trips visible
-    on both artchitectours-grid-journey and architectural-canvas until an admin
-    narrows them down via the wizard's "Show on" field."""
     if not site:
         return True
     trip_type = (metadata.get("tripType") or "").lower()
@@ -1938,13 +1932,6 @@ def _trip_description(trip: models.Trip, metadata: dict) -> list:
 
 
 def _trip_destination_record(db: Optional[Session], trip: models.Trip) -> Optional["models.Destination"]:
-    """Resolve the Destination row a trip belongs to.
-
-    Prefers the trip.destination_id FK (set when the trip is created/edited by
-    picking a destination from the dropdown) since that's an unambiguous link.
-    Falls back to a case-insensitive name match on trip.destination (free-text
-    city name) for older trips created before destination_id was wired up.
-    """
     if db is None:
         return None
     if trip.destination_id:
@@ -1971,10 +1958,6 @@ def _trip_continent(db: Optional[Session], trip: models.Trip) -> Optional[str]:
 
 
 def _trip_city(db: Optional[Session], trip: models.Trip) -> str:
-    # trip.destination is free-text and can be blank on trips created before the
-    # field was required; fall back to the linked Destination's name, then the
-    # trip title, so the public API never returns a null "city" (PublicTourListItem
-    # declares it as a required string).
     if trip.destination:
         return trip.destination
     dest = _trip_destination_record(db, trip)
@@ -1989,8 +1972,9 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
         [trip.cover_image] if trip.cover_image else []
     )
     dates, month, departure_date, return_date = _trip_calendar_info(trip)
+    slug = trip.slug or re.sub(r'[^a-z0-9]+', '-', (trip.title or "trip").lower()).strip('-') or str(trip.id)
     return {
-        "slug": trip.slug,
+        "slug": slug,
         "title": trip.title,
         "city": _trip_city(db, trip),
         "country": _trip_country(db, trip),
@@ -2000,7 +1984,7 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
         "meta": _trip_meta_rows(trip),
         "relatedSlugs": related_slugs,
         "departures": _trip_departures(trip),
-        "status": _PUBLIC_STATUS_MAP.get(trip.status),
+        "status": _normalize_public_status(trip, return_date),
         "price": _trip_price(trip, metadata),
         "dates": dates,
         "month": month,
@@ -2014,13 +1998,101 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
     }
 
 
+def _normalize_public_status(trip: models.Trip, return_date: Optional[str] = None) -> str:
+    raw = getattr(trip.status, "value", str(trip.status or "")).strip().lower()
+    if raw in ("past", "deactive", "deactivated", "inactive", "completed", "archived", "draft", "daft"):
+        return "Completed"
+    if raw in ("sold out", "cancelled", "closed"):
+        return "Sold out"
+
+    today_str = datetime.now(timezone.utc).date().isoformat()
+
+    # Check the return_date passed in (from _trip_calendar_info — the next upcoming departure)
+    if return_date:
+        try:
+            if str(return_date)[:10] < today_str:
+                return "Completed"
+        except Exception:
+            pass
+
+    # Check the trip's own end_date field
+    if trip.end_date:
+        try:
+            if trip.end_date.strftime("%Y-%m-%d") < today_str:
+                return "Completed"
+        except Exception:
+            pass
+
+    # Check all tour departures (mirrors the admin portal's getEffectiveTripStatus date logic):
+    # If there ARE tours scheduled, and ALL of their return dates have passed → Completed.
+    # If some future tours still exist → Open.
+    tours_with_dates = [
+        t for t in trip.tours
+        if t.departure_date and getattr(t, "status", None) not in ("cancelled",)
+    ]
+    if tours_with_dates:
+        future_tours = [
+            t for t in tours_with_dates
+            if (t.return_date or t.departure_date).strftime("%Y-%m-%d") >= today_str
+        ]
+        if not future_tours:
+            # All departures are in the past
+            return "Completed"
+
+    # Check trip start_date as fallback
+    if trip.start_date and not trip.end_date:
+        try:
+            if trip.start_date.strftime("%Y-%m-%d") < today_str:
+                return "Completed"
+        except Exception:
+            pass
+
+    # Check trip_metadata JSON dates — many trips store their dates ONLY in metadata
+    # (departure_date, return_date keys, or months[]) exactly as the admin portal reads them.
+    if trip.trip_metadata:
+        try:
+            meta = json.loads(trip.trip_metadata) if isinstance(trip.trip_metadata, str) else trip.trip_metadata
+            end_date_str = None
+            # Direct return_date / departure_date keys in metadata
+            if meta.get("return_date"):
+                end_date_str = str(meta["return_date"])[:10]
+            elif meta.get("departure_date"):
+                end_date_str = str(meta["departure_date"])[:10]
+            # months[] fallback: use last month of array as the end of trip window
+            elif isinstance(meta.get("months"), list) and meta["months"]:
+                _MONTH_MAP = {
+                    "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3,
+                    "apr": 4, "april": 4, "may": 5, "jun": 6, "june": 6,
+                    "jul": 7, "july": 7, "aug": 8, "august": 8,
+                    "sep": 9, "sept": 9, "september": 9, "oct": 10, "october": 10,
+                    "nov": 11, "november": 11, "dec": 12, "december": 12,
+                }
+                import calendar as _cal
+                lm = str(meta["months"][-1]).lower()
+                midx = _MONTH_MAP.get(lm)
+                if midx:
+                    cy = datetime.now(timezone.utc).year
+                    last_day = _cal.monthrange(cy, midx)[1]
+                    end_date_str = f"{cy}-{midx:02d}-{last_day:02d}"
+            if end_date_str and end_date_str[:10] < today_str:
+                return "Completed"
+        except Exception:
+            pass
+
+    if raw in ("upcoming", "active", "open"):
+        return "Open"
+    return "Open"
+
+
 _PUBLIC_STATUS_MAP = {
     models.TripStatus.UPCOMING: "Open",
     models.TripStatus.ACTIVE: "Open",
+    models.TripStatus.DRAFT: "Completed",
     models.TripStatus.PAST: "Completed",
     models.TripStatus.ARCHIVED: "Completed",
     models.TripStatus.CANCELLED: "Sold out",
 }
+
 
 
 def _split_lines(text) -> list:
@@ -2268,7 +2340,7 @@ def trip_to_public_detail(trip: models.Trip, related_slugs: list, db: Optional[S
     item["sourceUrl"] = None
     item["price"] = _trip_price(trip, metadata)
     item["duration"] = trip.duration if trip.duration else (f"{trip.duration_days} day" + ("s" if trip.duration_days != 1 else "") if trip.duration_days else None)
-    item["status"] = _PUBLIC_STATUS_MAP.get(trip.status)
+    item["status"] = _normalize_public_status(trip, item.get("returnDate"))
     item["program"] = _trip_program(trip)
     item["highlights"] = _metadata_string_list(metadata.get("highlights"))
     item["hotels"] = _metadata_hotel_list(metadata.get("hotels")) or _trip_hotels(trip)
@@ -2286,10 +2358,7 @@ def trip_to_public_detail(trip: models.Trip, related_slugs: list, db: Optional[S
 class PublicTourCRUD:
     @staticmethod
     def _base_query(db: Session):
-        return db.query(models.Trip).filter(
-            models.Trip.status != models.TripStatus.DRAFT,
-            models.Trip.slug.isnot(None),
-        )
+        return db.query(models.Trip).filter(models.Trip.status != models.TripStatus.DRAFT)
 
     @staticmethod
     def _is_public(trip: models.Trip, site: Optional[str] = None) -> bool:
@@ -2325,6 +2394,12 @@ class PublicTourCRUD:
     @staticmethod
     def get_public_trip_by_slug(db: Session, slug: str, site: Optional[str] = None) -> Optional[models.Trip]:
         trip = db.query(models.Trip).filter(models.Trip.slug == slug).first()
+        if trip is None:
+            for t in db.query(models.Trip).all():
+                gen_slug = t.slug or re.sub(r'[^a-z0-9]+', '-', (t.title or "").lower()).strip('-')
+                if gen_slug == slug or str(t.id) == slug:
+                    trip = t
+                    break
         if trip is None or not PublicTourCRUD._is_public(trip, site):
             return None
         return trip

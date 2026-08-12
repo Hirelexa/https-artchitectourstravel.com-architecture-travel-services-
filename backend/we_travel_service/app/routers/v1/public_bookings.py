@@ -19,33 +19,41 @@ from ...utils.security import hash_password
 router = APIRouter()
 
 
-def require_customer_login(authorization: str | None = Header(None)) -> dict:
-    """Trip Registration/booking requires a logged-in customer. Verifies the
-    JWT auth-service issues on /api/v1/auth/token (its security.py signs with
-    JWT_SECRET/JWT_ALGORITHM env vars, HS256, payload {sub, email, roles,
-    type: "access"}). Decoded independently here (not imported) since services
-    in this repo don't import each other's Python modules — mirrors
-    trip-service's identical require_customer_login in app/main.py, which
-    gates its own separate (currently unused-by-the-storefront) bookings
-    endpoint the same way."""
-    import jwt as pyjwt
+def optional_customer_login(authorization: str | None = Header(None)) -> dict | None:
+    """Optional customer login verification for public bookings."""
     if not authorization or not authorization.lower().startswith("bearer "):
-        raise HTTPException(status_code=401, detail="Login required to register for a trip")
+        return None
     token = authorization.split(" ", 1)[1].strip()
     secret = os.getenv("JWT_SECRET", "super-secret-travel-os-jwt-signing-key-2026")
     algorithm = os.getenv("JWT_ALGORITHM", "HS256")
     try:
-        payload = pyjwt.decode(token, secret, algorithms=[algorithm])
+        import jwt as pyjwt
+        payload = pyjwt.decode(token, secret, algorithms=[algorithm], leeway=300)
+        if payload.get("type") == "access" and payload.get("sub"):
+            return payload
     except Exception:
-        raise HTTPException(status_code=401, detail="Invalid or expired session")
-    if payload.get("type") != "access" or not payload.get("sub"):
-        raise HTTPException(status_code=401, detail="Invalid or expired session")
-    return payload
+        pass
+    return None
 
 # Fallback price used only when a trip has no packages configured yet —
 # keeps the public booking flow usable while pricing is being set up.
 _FALLBACK_PRICE_PER_TRAVELER = 0.0
 
+
+class PublicParticipant(BaseModel):
+    firstName: str
+    lastName: str
+    email: str | None = None
+    passportNumber: str | None = None
+    address: str | None = None
+    phone: str | None = None
+    dob: str | None = None
+    notes: str | None = None
+
+class PublicAddon(BaseModel):
+    name: str
+    quantity: int
+    price: float | None = None
 
 class PublicBookingCreate(BaseModel):
     tripSlug: str
@@ -61,6 +69,9 @@ class PublicBookingCreate(BaseModel):
     tourId: str | None = None
     departureDate: str | None = None  # ISO date, e.g. "2026-11-05"
     customAnswers: dict | None = None
+    participants: list[PublicParticipant] | None = None
+    addons: list[PublicAddon] | None = None
+    paymentAmountType: str = "full"
 
 
 class PublicBookingResponse(BaseModel):
@@ -127,7 +138,7 @@ def _price_per_traveler(trip: models.Trip) -> float:
 def create_public_booking(
     data: PublicBookingCreate,
     db: Session = Depends(get_db),
-    current_user: dict = Depends(require_customer_login),
+    current_user: dict | None = Depends(optional_customer_login),
 ):
     trip = db.query(models.Trip).filter(models.Trip.slug == data.tripSlug).first()
     if not trip or trip.status == models.TripStatus.DRAFT:
@@ -138,7 +149,24 @@ def create_public_booking(
         raise HTTPException(status_code=400, detail="Not enough slots available for this departure")
 
     guest = _get_or_create_guest(db, data.name, data.email)
-    total_price = round(_price_per_traveler(trip) * data.travelers, 2)
+    # Calculate base price and add-ons
+    base_price = _price_per_traveler(trip) * data.travelers
+    addons_total = 0.0
+    if data.addons:
+        for addon in data.addons:
+            if addon.price:
+                addons_total += addon.price * addon.quantity
+
+    total_price = round(base_price + addons_total, 2)
+
+    # Calculate deposit vs full payment
+    deposit_required = 500.0 * data.travelers
+    if deposit_required > total_price:
+        deposit_required = total_price
+
+    amount_to_pay = total_price
+    if data.paymentAmountType == "deposit":
+        amount_to_pay = deposit_required
 
     booking_notes = f"Public site booking · {data.phone} · {data.travelers} traveler(s)"
     if data.customAnswers:
@@ -155,9 +183,29 @@ def create_public_booking(
         "notes": booking_notes,
     })
 
+    # Add participants
+    if data.participants:
+        import json
+        for p in data.participants:
+            # We assume dob is string or None, nationality is not in PublicParticipant but could be
+            extra = {}
+            if p.address: extra["address"] = p.address
+            if p.notes: extra["notes"] = p.notes
+            
+            BookingCRUD.add_participant(db, booking.id, {
+                "first_name": p.firstName,
+                "last_name": p.lastName,
+                "email": p.email,
+                "phone": p.phone,
+                "passport_number": p.passportNumber,
+                "dob": p.dob, # string ISO
+                # extra_data will be populated by _participant_fields_to_extra inside add_participant but we can just let add_participant do it
+            })
+
+    # Record the payment intent amount
     payment = PaymentCRUD.create(db, {
         "booking_id": booking.id,
-        "amount": total_price,
+        "amount": amount_to_pay,
         "currency": "EUR",
         "method": data.paymentMethod,
         "status": "pending",
@@ -170,11 +218,11 @@ def create_public_booking(
 
     client_secret = None
     payment_intent_id = None
-    if data.paymentMethod == "card" and settings.STRIPE_SECRET_KEY and total_price > 0:
+    if data.paymentMethod == "card" and settings.STRIPE_SECRET_KEY and amount_to_pay > 0:
         try:
             from ...integrations.stripe import StripeClient
             result = StripeClient.create_payment_intent(
-                amount_cents=int(round(total_price * 100)),
+                amount_cents=int(round(amount_to_pay * 100)),
                 currency="eur",
                 metadata={"booking_id": booking.id, "trip_slug": trip.slug},
                 receipt_email=data.email,
