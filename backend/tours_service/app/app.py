@@ -106,11 +106,12 @@ async def lifespan(app: FastAPI):
         finally:
             db.close()
 
-        # 3. Seed default CMS forms if they don't exist
+        # 3. Migrate and Seed decoupled CMS forms if empty
         try:
             db = SessionLocal()
             forms_data = {
                 "contact": {
+                    "model": models.FormContactField,
                     "title": "Contact Form",
                     "fields": [
                         {"name": "firstName", "label": "First name", "field_type": "text", "required": True},
@@ -126,6 +127,7 @@ async def lifespan(app: FastAPI):
                     ]
                 },
                 "newsletter": {
+                    "model": models.FormNewsletterField,
                     "title": "Newsletter Subscription Form",
                     "fields": [
                         {"name": "firstName", "label": "Name", "field_type": "text", "required": True},
@@ -142,6 +144,7 @@ async def lifespan(app: FastAPI):
                     ]
                 },
                 "tailor-made": {
+                    "model": models.FormTailorMadeField,
                     "title": "Tailor Made Tours Form",
                     "fields": [
                         {"name": "firstName", "label": "First name", "field_type": "text", "required": True},
@@ -159,6 +162,7 @@ async def lifespan(app: FastAPI):
                     ]
                 },
                 "tour-package": {
+                    "model": models.FormTourPackageField,
                     "title": "Tour Packages Form",
                     "fields": [
                         {"name": "firstName", "label": "First name", "field_type": "text", "required": True},
@@ -175,6 +179,7 @@ async def lifespan(app: FastAPI):
                     ]
                 },
                 "workshop": {
+                    "model": models.FormWorkshopField,
                     "title": "Workshops Form",
                     "fields": [
                         {"name": "firstName", "label": "First name", "field_type": "text", "required": True},
@@ -191,6 +196,7 @@ async def lifespan(app: FastAPI):
                     ]
                 },
                 "talk": {
+                    "model": models.FormTalkField,
                     "title": "Talks Form",
                     "fields": [
                         {"name": "firstName", "label": "First name", "field_type": "text", "required": True},
@@ -209,27 +215,36 @@ async def lifespan(app: FastAPI):
             }
             import json
             for key, data in forms_data.items():
-                form = db.query(models.CmsForm).filter_by(form_key=key).first()
-                if not form:
-                    form = models.CmsForm(form_key=key, title=data["title"])
-                    db.add(form)
-                    db.commit()
-                    db.refresh(form)
-                    for f_idx, f in enumerate(data["fields"]):
-                        options_json = json.dumps(f["options"]) if "options" in f else None
-                        db.add(models.CmsFormField(
-                            form_id=form.id,
-                            name=f["name"],
-                            label=f["label"],
-                            field_type=f["field_type"],
-                            required=f["required"],
-                            options_json=options_json,
-                            sort_order=f_idx
-                        ))
-                    db.commit()
-                    print(f"[Lifespan] Automatically seeded missing Tours CMS form: {key}")
+                field_model = data["model"]
+                if db.query(field_model).count() == 0:
+                    old_form = db.query(models.CmsForm).filter_by(form_key=key).first()
+                    if old_form and old_form.fields:
+                        print(f"[Lifespan] Migrating existing data for {key} form to new decoupled table...")
+                        for f in old_form.fields:
+                            db.add(field_model(
+                                name=f.name,
+                                label=f.label,
+                                field_type=f.field_type,
+                                required=f.required,
+                                options_json=f.options_json,
+                                sort_order=f.sort_order
+                            ))
+                        db.commit()
+                    else:
+                        print(f"[Lifespan] Seeding default fields for {key} form to new decoupled table...")
+                        for idx, f in enumerate(data["fields"]):
+                            options_json = json.dumps(f["options"]) if "options" in f else None
+                            db.add(field_model(
+                                name=f["name"],
+                                label=f["label"],
+                                field_type=f["field_type"],
+                                required=f["required"],
+                                options_json=options_json,
+                                sort_order=idx
+                            ))
+                        db.commit()
         except Exception as e:
-            print(f"[Warning] Failed to seed default CMS forms: {e}")
+            print(f"[Warning] Failed to migrate/seed decoupled CMS forms: {e}")
         finally:
             db.close()
     except Exception as e:
@@ -1067,43 +1082,44 @@ def delete_cms_section_item(page_slug: str, section_key: str, item_id: int, db: 
     crud.delete_cms_section_item(db, item)
 
 
-# CMS Forms API (dynamic form builder — admin can add/edit/delete/reorder
+# CMS Forms API (dynamic form builder - admin can add/edit/delete/reorder
 # fields on the Tours site's contact-style forms without a code change)
 @app.get("/api/cms/forms", response_model=schemas.CmsFormListResponse)
-def list_cms_forms(db: Session = Depends(get_db)):
-    return {"data": crud.list_cms_forms(db)}
+def list_cms_forms(lang: str = "ENG", db: Session = Depends(get_db)):
+    return {"data": crud.list_decoupled_forms(db, lang)}
 
 
 @app.get("/api/cms/forms/{form_key}", response_model=schemas.CmsFormOut)
-def get_cms_form(form_key: str, db: Session = Depends(get_db)):
-    form = crud.get_cms_form(db, form_key)
+def get_cms_form(form_key: str, lang: str = "ENG", db: Session = Depends(get_db)):
+    form = crud.get_decoupled_form(db, form_key, lang)
     if not form:
         raise HTTPException(status_code=404, detail="Form not found")
     return form
 
 
 @app.post("/api/cms/forms/{form_key}/fields", response_model=schemas.CmsFormFieldOut, status_code=201)
-def create_cms_form_field(form_key: str, data_in: schemas.CmsFormFieldUpsert, db: Session = Depends(get_db)):
+def create_cms_form_field(form_key: str, data_in: schemas.CmsFormFieldUpsert, lang: str = "ENG", db: Session = Depends(get_db)):
     if not data_in.name or not data_in.label:
         raise HTTPException(status_code=422, detail="name and label are required")
-    form = crud.get_or_create_cms_form(db, form_key)
-    return crud.create_cms_form_field(db, form, data_in.model_dump(exclude_none=True))
+    field = crud.create_decoupled_field(db, form_key, data_in.model_dump(exclude_none=True), lang)
+    if not field:
+        raise HTTPException(status_code=400, detail="Failed to create field")
+    return field
 
 
 @app.put("/api/cms/forms/{form_key}/fields/{field_id}", response_model=schemas.CmsFormFieldOut)
-def update_cms_form_field(form_key: str, field_id: int, data_in: schemas.CmsFormFieldUpsert, db: Session = Depends(get_db)):
-    field = crud.get_cms_form_field(db, field_id)
+def update_cms_form_field(form_key: str, field_id: int, data_in: schemas.CmsFormFieldUpsert, lang: str = "ENG", db: Session = Depends(get_db)):
+    field = crud.update_decoupled_field(db, form_key, field_id, data_in.model_dump(exclude_none=True), lang)
     if not field:
         raise HTTPException(status_code=404, detail="Field not found")
-    return crud.update_cms_form_field(db, field, data_in.model_dump(exclude_none=True))
+    return field
 
 
 @app.delete("/api/cms/forms/{form_key}/fields/{field_id}", status_code=204)
 def delete_cms_form_field(form_key: str, field_id: int, db: Session = Depends(get_db)):
-    field = crud.get_cms_form_field(db, field_id)
-    if not field:
+    success = crud.delete_decoupled_field(db, form_key, field_id)
+    if not success:
         raise HTTPException(status_code=404, detail="Field not found")
-    crud.delete_cms_form_field(db, field)
 
 
 # ---------------------------------------------------------------------------

@@ -1001,6 +1001,279 @@ def delete_cms_form_field(db: Session, field: models.CmsFormField):
 
 
 # ---------------------------------------------------------------------------
+# Decoupled Forms & Translations CRUD (Tours Portal)
+# ---------------------------------------------------------------------------
+
+def get_decoupled_models(form_key: str):
+    mapping = {
+        "contact": (models.FormContactField, models.FormContactFieldTranslation),
+        "newsletter": (models.FormNewsletterField, models.FormNewsletterFieldTranslation),
+        "tailor-made": (models.FormTailorMadeField, models.FormTailorMadeFieldTranslation),
+        "tour-package": (models.FormTourPackageField, models.FormTourPackageFieldTranslation),
+        "workshop": (models.FormWorkshopField, models.FormWorkshopFieldTranslation),
+        "talk": (models.FormTalkField, models.FormTalkFieldTranslation)
+    }
+    return mapping.get(form_key)
+
+
+def list_decoupled_forms(db: Session, lang: str = "ENG") -> list[dict]:
+    form_keys = ["contact", "newsletter", "tailor-made", "tour-package", "workshop", "talk"]
+    res = []
+    for k in form_keys:
+        f = get_decoupled_form(db, k, lang)
+        if f:
+            res.append(f)
+    return res
+
+
+def get_decoupled_form(db: Session, form_key: str, lang: str = "ENG") -> dict | None:
+    models_pair = get_decoupled_models(form_key)
+    if not models_pair:
+        return None
+    field_model, trans_model = models_pair
+    
+    titles = {
+        "contact": "Contact Form",
+        "newsletter": "Newsletter Subscription Form",
+        "tailor-made": "Tailor Made Tours Form",
+        "tour-package": "Tour Packages Form",
+        "workshop": "Workshops Form",
+        "talk": "Talks Form"
+    }
+    
+    lang_code = lang.strip().upper()
+    title = titles.get(form_key, form_key.replace("-", " ").title())
+    if lang_code != "ENG":
+        from . import translator
+        title = translator.translate_text(title, lang_code)
+        
+    fields = db.query(field_model).order_by(field_model.sort_order).all()
+    fields_out = []
+    
+    for f in fields:
+        label = f.label
+        opts = f.options
+        
+        if lang_code != "ENG":
+            trans = db.query(trans_model).filter_by(field_id=f.id, language=lang_code).first()
+            if trans:
+                label = trans.label
+                opts = trans.options
+            else:
+                from . import translator
+                label = translator.translate_text(f.label, lang_code)
+                if f.options:
+                    opts = [translator.translate_text(o, lang_code) for o in f.options]
+                else:
+                    opts = None
+                
+                import json
+                new_trans = trans_model(
+                    field_id=f.id,
+                    language=lang_code,
+                    label=label,
+                    options_json=json.dumps(opts) if opts is not None else None
+                )
+                db.add(new_trans)
+                try:
+                    db.commit()
+                except Exception:
+                    db.rollback()
+        
+        fields_out.append({
+            "id": f.id,
+            "name": f.name,
+            "label": label,
+            "field_type": f.field_type,
+            "required": f.required,
+            "options": opts,
+            "sort_order": f.sort_order
+        })
+        
+    id_mapping = {
+        "contact": 1,
+        "newsletter": 2,
+        "tailor-made": 3,
+        "tour-package": 4,
+        "workshop": 5,
+        "talk": 6
+    }
+    return {
+        "id": id_mapping.get(form_key, 999),
+        "form_key": form_key,
+        "title": title,
+        "fields": fields_out
+    }
+
+
+def get_decoupled_field(db: Session, form_key: str, field_id: int) -> any:
+    models_pair = get_decoupled_models(form_key)
+    if not models_pair:
+        return None
+    field_model, _ = models_pair
+    return db.query(field_model).filter(field_model.id == field_id).first()
+
+
+def create_decoupled_field(db: Session, form_key: str, data: dict, lang: str = "ENG") -> any:
+    models_pair = get_decoupled_models(form_key)
+    if not models_pair:
+        return None
+    field_model, trans_model = models_pair
+    
+    import json
+    data = dict(data)
+    opts = data.pop("options", None)
+    options_json = json.dumps(opts) if opts is not None else None
+    
+    if data.get("sort_order") is None:
+        count = db.query(field_model).count()
+        data["sort_order"] = count
+        
+    lang_code = lang.strip().upper()
+    
+    if lang_code == "ENG":
+        field = field_model(
+            name=data["name"],
+            label=data["label"],
+            field_type=data.get("field_type", "text"),
+            required=data.get("required", False),
+            options_json=options_json,
+            sort_order=data["sort_order"]
+        )
+        db.add(field)
+        db.commit()
+        db.refresh(field)
+        
+        from . import translator
+        for other_lang in ["ESP", "FRA", "PORT", "CAT"]:
+            t_label = translator.translate_text(field.label, other_lang)
+            t_opts = None
+            if opts:
+                t_opts = [translator.translate_text(o, other_lang) for o in opts]
+            
+            t_trans = trans_model(
+                field_id=field.id,
+                language=other_lang,
+                label=t_label,
+                options_json=json.dumps(t_opts) if t_opts is not None else None
+            )
+            db.add(t_trans)
+        db.commit()
+        return field
+    else:
+        field = field_model(
+            name=data["name"],
+            label=data["label"],
+            field_type=data.get("field_type", "text"),
+            required=data.get("required", False),
+            options_json=options_json,
+            sort_order=data["sort_order"]
+        )
+        db.add(field)
+        db.commit()
+        db.refresh(field)
+        
+        trans = trans_model(
+            field_id=field.id,
+            language=lang_code,
+            label=data["label"],
+            options_json=options_json
+        )
+        db.add(trans)
+        db.commit()
+        return field
+
+
+def update_decoupled_field(db: Session, form_key: str, field_id: int, data: dict, lang: str = "ENG") -> any:
+    models_pair = get_decoupled_models(form_key)
+    if not models_pair:
+        return None
+    field_model, trans_model = models_pair
+    field = db.query(field_model).filter(field_model.id == field_id).first()
+    if not field:
+        return None
+        
+    import json
+    data = dict(data)
+    opts = data.pop("options", None)
+    options_json = json.dumps(opts) if opts is not None else None
+    
+    lang_code = lang.strip().upper()
+    
+    if lang_code == "ENG":
+        if "name" in data and data["name"] is not None:
+            field.name = data["name"]
+        if "label" in data and data["label"] is not None:
+            field.label = data["label"]
+        if "field_type" in data and data["field_type"] is not None:
+            field.field_type = data["field_type"]
+        if "required" in data and data["required"] is not None:
+            field.required = data["required"]
+        if "sort_order" in data and data["sort_order"] is not None:
+            field.sort_order = data["sort_order"]
+        if opts is not None:
+            field.options_json = options_json
+            
+        db.commit()
+        db.refresh(field)
+        
+        from . import translator
+        for other_lang in ["ESP", "FRA", "PORT", "CAT"]:
+            trans = db.query(trans_model).filter_by(field_id=field.id, language=other_lang).first()
+            if not trans:
+                trans = trans_model(field_id=field.id, language=other_lang, label="")
+                db.add(trans)
+            
+            if "label" in data and data["label"] is not None:
+                trans.label = translator.translate_text(data["label"], other_lang)
+            if opts is not None:
+                t_opts = [translator.translate_text(o, other_lang) for o in opts]
+                trans.options_json = json.dumps(t_opts)
+        db.commit()
+    else:
+        if "name" in data and data["name"] is not None:
+            field.name = data["name"]
+        if "field_type" in data and data["field_type"] is not None:
+            field.field_type = data["field_type"]
+        if "required" in data and data["required"] is not None:
+            field.required = data["required"]
+        if "sort_order" in data and data["sort_order"] is not None:
+            field.sort_order = data["sort_order"]
+        db.commit()
+        
+        trans = db.query(trans_model).filter_by(field_id=field.id, language=lang_code).first()
+        if not trans:
+            trans = trans_model(
+                field_id=field.id,
+                language=lang_code,
+                label=data.get("label", field.label),
+                options_json=options_json if opts is not None else field.options_json
+            )
+            db.add(trans)
+        else:
+            if "label" in data and data["label"] is not None:
+                trans.label = data["label"]
+            if opts is not None:
+                trans.options_json = options_json
+        db.commit()
+        
+    return field
+
+
+def delete_decoupled_field(db: Session, form_key: str, field_id: int) -> bool:
+    models_pair = get_decoupled_models(form_key)
+    if not models_pair:
+        return False
+    field_model, _ = models_pair
+    field = db.query(field_model).filter(field_model.id == field_id).first()
+    if not field:
+        return False
+    db.delete(field)
+    db.commit()
+    return True
+
+
+# ---------------------------------------------------------------------------
 # Image uploads (Cloudinary)
 # ---------------------------------------------------------------------------
 
@@ -1009,6 +1282,14 @@ def upload_image(request, file_bytes: bytes, filename: str) -> str:
     import os
     import uuid
     ext = os.path.splitext(filename)[1].lower()
+    if not ext:
+        ext = ".jpg"
+    unique_fn = f"{uuid.uuid4().hex}{ext}"
+    os.makedirs("uploads", exist_ok=True)
+    full_path = os.path.join("uploads", unique_fn)
+    with open(full_path, "wb") as f:
+        f.write(file_bytes)
+    return str(request.base_url) + "uploads/" + unique_fn
     if not ext:
         ext = ".jpg"
     unique_name = f"{uuid.uuid4().hex}{ext}"
