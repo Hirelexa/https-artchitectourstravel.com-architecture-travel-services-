@@ -329,3 +329,289 @@ class CmsSectionItemTranslation(Base):
     link_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
 
     item: Mapped["CmsSectionItem"] = relationship(back_populates="translations")
+
+
+# ---------------------------------------------------------------------------
+# Decoupled Forms & Translations Models (Tours Portal)
+# ---------------------------------------------------------------------------
+
+# 1. Contact Form
+class FormContactField(Base):
+    __tablename__ = "form_contact_fields"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True, index=True, nullable=False)
+    label: Mapped[str] = mapped_column(String(200), nullable=False)
+    field_type: Mapped[str] = mapped_column(String(20), nullable=False, default="text")
+    required: Mapped[bool] = mapped_column(default=False)
+    options_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+    translations: Mapped[list["FormContactFieldTranslation"]] = relationship(back_populates="field", cascade="all, delete-orphan")
+
+    @property
+    def options(self) -> list[str] | None:
+        if not self.options_json:
+            return None
+        import json
+        try:
+            return json.loads(self.options_json)
+        except (json.JSONDecodeError, TypeError):
+            return None
+
+class FormContactFieldTranslation(Base):
+    __tablename__ = "form_contact_field_translations"
+    __table_args__ = (UniqueConstraint("field_id", "language", name="uq_form_contact_field_trans_lang"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    field_id: Mapped[int] = mapped_column(ForeignKey("form_contact_fields.id", ondelete="CASCADE"), nullable=False)
+    language: Mapped[str] = mapped_column(String(10), nullable=False)
+    label: Mapped[str] = mapped_column(String(200), nullable=False)
+    options_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    field: Mapped["FormContactField"] = relationship(back_populates="translations")
+
+    @property
+    def options(self) -> list[str] | None:
+        if not self.options_json:
+            return None
+        import json
+        try:
+            return json.loads(self.options_json)
+        except (json.JSONDecodeError, TypeError):
+            return None
+
+
+# 2. Newsletter Form
+class FormNewsletterField(Base):
+    __tablename__ = "form_newsletter_fields"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True, index=True, nullable=False)
+    label: Mapped[str] = mapped_column(String(200), nullable=False)
+    field_type: Mapped[str] = mapped_column(String(20), nullable=False, default="text")
+    required: Mapped[bool] = mapped_column(default=False)
+    options_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+    translations: Mapped[list["FormNewsletterFieldTranslation"]] = relationship(back_populates="field", cascade="all, delete-orphan")
+
+    @property
+    def options(self) -> list[str] | None:
+        if not self.options_json:
+            return None
+        import json
+        try:
+            return json.loads(self.options_json)
+        except (json.JSONDecodeError, TypeError):
+            return None
+
+class FormNewsletterFieldTranslation(Base):
+    __tablename__ = "form_newsletter_field_translations"
+    __table_args__ = (UniqueConstraint("field_id", "language", name="uq_form_newsletter_field_trans_lang"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    field_id: Mapped[int] = mapped_column(ForeignKey("form_newsletter_fields.id", ondelete="CASCADE"), nullable=False)
+    language: Mapped[str] = mapped_column(String(10), nullable=False)
+    label: Mapped[str] = mapped_column(String(200), nullable=False)
+    options_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    field: Mapped["FormNewsletterField"] = relationship(back_populates="translations")
+
+    @property
+    def options(self) -> list[str] | None:
+        if not self.options_json:
+            return None
+        import json
+        try:
+            return json.loads(self.options_json)
+        except (json.JSONDecodeError, TypeError):
+            return None
+
+
+# 3. Tailor Made Tours Form
+class FormTailorMadeField(Base):
+    __tablename__ = "form_tailor_made_fields"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True, index=True, nullable=False)
+    label: Mapped[str] = mapped_column(String(200), nullable=False)
+    field_type: Mapped[str] = mapped_column(String(20), nullable=False, default="text")
+    required: Mapped[bool] = mapped_column(default=False)
+    options_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+    translations: Mapped[list["FormTailorMadeFieldTranslation"]] = relationship(back_populates="field", cascade="all, delete-orphan")
+
+    @property
+    def options(self) -> list[str] | None:
+        if not self.options_json:
+            return None
+        import json
+        try:
+            return json.loads(self.options_json)
+        except (json.JSONDecodeError, TypeError):
+            return None
+
+class FormTailorMadeFieldTranslation(Base):
+    __tablename__ = "form_tailor_made_field_translations"
+    __table_args__ = (UniqueConstraint("field_id", "language", name="uq_form_tailor_made_field_trans_lang"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    field_id: Mapped[int] = mapped_column(ForeignKey("form_tailor_made_fields.id", ondelete="CASCADE"), nullable=False)
+    language: Mapped[str] = mapped_column(String(10), nullable=False)
+    label: Mapped[str] = mapped_column(String(200), nullable=False)
+    options_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    field: Mapped["FormTailorMadeField"] = relationship(back_populates="translations")
+
+    @property
+    def options(self) -> list[str] | None:
+        if not self.options_json:
+            return None
+        import json
+        try:
+            return json.loads(self.options_json)
+        except (json.JSONDecodeError, TypeError):
+            return None
+
+
+# 4. Tour Packages Form
+class FormTourPackageField(Base):
+    __tablename__ = "form_tour_package_fields"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True, index=True, nullable=False)
+    label: Mapped[str] = mapped_column(String(200), nullable=False)
+    field_type: Mapped[str] = mapped_column(String(20), nullable=False, default="text")
+    required: Mapped[bool] = mapped_column(default=False)
+    options_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+    translations: Mapped[list["FormTourPackageFieldTranslation"]] = relationship(back_populates="field", cascade="all, delete-orphan")
+
+    @property
+    def options(self) -> list[str] | None:
+        if not self.options_json:
+            return None
+        import json
+        try:
+            return json.loads(self.options_json)
+        except (json.JSONDecodeError, TypeError):
+            return None
+
+class FormTourPackageFieldTranslation(Base):
+    __tablename__ = "form_tour_package_field_translations"
+    __table_args__ = (UniqueConstraint("field_id", "language", name="uq_form_tour_package_field_trans_lang"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    field_id: Mapped[int] = mapped_column(ForeignKey("form_tour_package_fields.id", ondelete="CASCADE"), nullable=False)
+    language: Mapped[str] = mapped_column(String(10), nullable=False)
+    label: Mapped[str] = mapped_column(String(200), nullable=False)
+    options_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    field: Mapped["FormTourPackageField"] = relationship(back_populates="translations")
+
+    @property
+    def options(self) -> list[str] | None:
+        if not self.options_json:
+            return None
+        import json
+        try:
+            return json.loads(self.options_json)
+        except (json.JSONDecodeError, TypeError):
+            return None
+
+
+# 5. Workshops Form
+class FormWorkshopField(Base):
+    __tablename__ = "form_workshop_fields"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True, index=True, nullable=False)
+    label: Mapped[str] = mapped_column(String(200), nullable=False)
+    field_type: Mapped[str] = mapped_column(String(20), nullable=False, default="text")
+    required: Mapped[bool] = mapped_column(default=False)
+    options_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+    translations: Mapped[list["FormWorkshopFieldTranslation"]] = relationship(back_populates="field", cascade="all, delete-orphan")
+
+    @property
+    def options(self) -> list[str] | None:
+        if not self.options_json:
+            return None
+        import json
+        try:
+            return json.loads(self.options_json)
+        except (json.JSONDecodeError, TypeError):
+            return None
+
+class FormWorkshopFieldTranslation(Base):
+    __tablename__ = "form_workshop_field_translations"
+    __table_args__ = (UniqueConstraint("field_id", "language", name="uq_form_workshop_field_trans_lang"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    field_id: Mapped[int] = mapped_column(ForeignKey("form_workshop_fields.id", ondelete="CASCADE"), nullable=False)
+    language: Mapped[str] = mapped_column(String(10), nullable=False)
+    label: Mapped[str] = mapped_column(String(200), nullable=False)
+    options_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    field: Mapped["FormWorkshopField"] = relationship(back_populates="translations")
+
+    @property
+    def options(self) -> list[str] | None:
+        if not self.options_json:
+            return None
+        import json
+        try:
+            return json.loads(self.options_json)
+        except (json.JSONDecodeError, TypeError):
+            return None
+
+
+# 6. Talks Form
+class FormTalkField(Base):
+    __tablename__ = "form_talk_fields"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(100), unique=True, index=True, nullable=False)
+    label: Mapped[str] = mapped_column(String(200), nullable=False)
+    field_type: Mapped[str] = mapped_column(String(20), nullable=False, default="text")
+    required: Mapped[bool] = mapped_column(default=False)
+    options_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+
+    translations: Mapped[list["FormTalkFieldTranslation"]] = relationship(back_populates="field", cascade="all, delete-orphan")
+
+    @property
+    def options(self) -> list[str] | None:
+        if not self.options_json:
+            return None
+        import json
+        try:
+            return json.loads(self.options_json)
+        except (json.JSONDecodeError, TypeError):
+            return None
+
+class FormTalkFieldTranslation(Base):
+    __tablename__ = "form_talk_field_translations"
+    __table_args__ = (UniqueConstraint("field_id", "language", name="uq_form_talk_field_trans_lang"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    field_id: Mapped[int] = mapped_column(ForeignKey("form_talk_fields.id", ondelete="CASCADE"), nullable=False)
+    language: Mapped[str] = mapped_column(String(10), nullable=False)
+    label: Mapped[str] = mapped_column(String(200), nullable=False)
+    options_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    field: Mapped["FormTalkField"] = relationship(back_populates="translations")
+
+    @property
+    def options(self) -> list[str] | None:
+        if not self.options_json:
+            return None
+        import json
+        try:
+            return json.loads(self.options_json)
+        except (json.JSONDecodeError, TypeError):
+            return None
