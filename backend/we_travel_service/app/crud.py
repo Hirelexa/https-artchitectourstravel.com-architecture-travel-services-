@@ -439,21 +439,67 @@ class CmsPageCRUD:
         return page
 
     @staticmethod
-    def upsert_section(db: Session, page: models.CmsPage, section_key: str, data: dict) -> models.CmsSection:
+    def upsert_section(db: Session, page: models.CmsPage, section_key: str, data: dict, lang: str = "ENG") -> models.CmsSection:
+        lang_code = lang.strip().upper()
         section = (
             db.query(models.CmsSection)
             .filter(models.CmsSection.page_id == page.id, models.CmsSection.section_key == section_key)
             .first()
         )
-        if section:
-            for k, v in data.items():
-                if v is not None:
-                    setattr(section, k, v)
-        else:
-            section = models.CmsSection(page_id=page.id, section_key=section_key, **{k: v for k, v in data.items() if v is not None})
+        if not section:
+            section = models.CmsSection(page_id=page.id, section_key=section_key)
             db.add(section)
+            db.commit()
+            db.refresh(section)
+            
+        if "image_url" in data and lang_code == "ENG":
+            section.image_url = data["image_url"]
+        if "sort_order" in data:
+            section.sort_order = data["sort_order"]
+        db.commit()
+        
+        # Save/Update translation row
+        trans = db.query(models.CmsSectionTranslation).filter_by(section_id=section.id, language=lang_code).first()
+        if not trans:
+            trans = models.CmsSectionTranslation(section_id=section.id, language=lang_code)
+            db.add(trans)
+            
+        if "title" in data:
+            trans.title = data["title"]
+            if lang_code == "ENG":
+                section.title = data["title"]
+        if "subtitle" in data:
+            trans.subtitle = data["subtitle"]
+            if lang_code == "ENG":
+                section.subtitle = data["subtitle"]
+        if "body" in data:
+            trans.body = data["body"]
+            if lang_code == "ENG":
+                section.body = data["body"]
+        if "image_url" in data:
+            trans.image_url = data["image_url"]
+                
         db.commit()
         db.refresh(section)
+        
+        # Auto translate to other languages if ENG is edited
+        if lang_code == "ENG":
+            from . import translator
+            for other_lang in ["ESP", "FRA"]:
+                other_trans = db.query(models.CmsSectionTranslation).filter_by(section_id=section.id, language=other_lang).first()
+                if not other_trans:
+                    other_trans = models.CmsSectionTranslation(section_id=section.id, language=other_lang)
+                    db.add(other_trans)
+                if "title" in data:
+                    other_trans.title = translator.translate_text(data["title"], other_lang)
+                if "subtitle" in data:
+                    other_trans.subtitle = translator.translate_text(data["subtitle"], other_lang)
+                if "body" in data:
+                    other_trans.body = translator.translate_text(data["body"], other_lang)
+                if "image_url" in data:
+                    other_trans.image_url = data["image_url"]
+            db.commit()
+            
         return section
 
     @staticmethod
@@ -478,7 +524,8 @@ class CmsSectionItemCRUD:
         return db.query(models.CmsSectionItem).filter(models.CmsSectionItem.id == item_id).first()
 
     @staticmethod
-    def create(db: Session, section_id: str, data: dict) -> models.CmsSectionItem:
+    def create(db: Session, section_id: str, data: dict, lang: str = "ENG") -> models.CmsSectionItem:
+        lang_code = lang.strip().upper()
         if data.get("sort_order") is None:
             max_order = (
                 db.query(models.CmsSectionItem)
@@ -486,18 +533,111 @@ class CmsSectionItemCRUD:
                 .count()
             )
             data = {**data, "sort_order": max_order}
-        item = models.CmsSectionItem(section_id=section_id, **{k: v for k, v in data.items() if v is not None})
+            
+        parent_data = {
+            "section_id": section_id,
+            "image_url": data.get("image_url") if lang_code == "ENG" else None,
+            "link_url": data.get("link_url") if lang_code == "ENG" else None,
+            "sort_order": data.get("sort_order", 0)
+        }
+        item = models.CmsSectionItem(**parent_data)
         db.add(item)
+        db.commit()
+        db.refresh(item)
+        
+        # Save/Update translation row
+        trans = models.CmsSectionItemTranslation(
+            item_id=item.id,
+            language=lang_code,
+            title=data.get("title"),
+            subtitle=data.get("subtitle"),
+            body=data.get("body"),
+            image_url=data.get("image_url"),
+            link_url=data.get("link_url")
+        )
+        db.add(trans)
+        
+        # Legacy save on parent if English
+        if lang_code == "ENG":
+            item.title = data.get("title")
+            item.subtitle = data.get("subtitle")
+            item.body = data.get("body")
+            item.image_url = data.get("image_url")
+            item.link_url = data.get("link_url")
+            
+            # Pre-translate to other languages
+            from . import translator
+            for other_lang in ["ESP", "FRA"]:
+                other_trans = models.CmsSectionItemTranslation(
+                    item_id=item.id,
+                    language=other_lang,
+                    title=translator.translate_text(data.get("title", ""), other_lang),
+                    subtitle=translator.translate_text(data.get("subtitle", ""), other_lang),
+                    body=translator.translate_text(data.get("body", ""), other_lang),
+                    image_url=data.get("image_url"),
+                    link_url=data.get("link_url")
+                )
+                db.add(other_trans)
+                
         db.commit()
         db.refresh(item)
         return item
 
     @staticmethod
-    def update(db: Session, item: models.CmsSectionItem, data: dict) -> models.CmsSectionItem:
-        for k, v in data.items():
-            if v is not None:
-                setattr(item, k, v)
+    def update(db: Session, item: models.CmsSectionItem, data: dict, lang: str = "ENG") -> models.CmsSectionItem:
+        lang_code = lang.strip().upper()
+        if "image_url" in data and lang_code == "ENG":
+            item.image_url = data["image_url"]
+        if "link_url" in data and lang_code == "ENG":
+            item.link_url = data["link_url"]
+        if "sort_order" in data:
+            item.sort_order = data["sort_order"]
         db.commit()
+        
+        trans = db.query(models.CmsSectionItemTranslation).filter_by(item_id=item.id, language=lang_code).first()
+        if not trans:
+            trans = models.CmsSectionItemTranslation(item_id=item.id, language=lang_code)
+            db.add(trans)
+            
+        if "title" in data:
+            trans.title = data["title"]
+            if lang_code == "ENG":
+                item.title = data["title"]
+        if "subtitle" in data:
+            trans.subtitle = data["subtitle"]
+            if lang_code == "ENG":
+                item.subtitle = data["subtitle"]
+        if "body" in data:
+            trans.body = data["body"]
+            if lang_code == "ENG":
+                item.body = data["body"]
+        if "image_url" in data:
+            trans.image_url = data["image_url"]
+        if "link_url" in data:
+            trans.link_url = data["link_url"]
+                
+        db.commit()
+        
+        # Pre-translate to other languages if ENG is updated
+        if lang_code == "ENG":
+            from . import translator
+            for other_lang in ["ESP", "FRA"]:
+                other_trans = db.query(models.CmsSectionItemTranslation).filter_by(item_id=item.id, language=other_lang).first()
+                if not other_trans:
+                    other_trans = models.CmsSectionItemTranslation(item_id=item.id, language=other_lang)
+                    db.add(other_trans)
+                if "title" in data:
+                    other_trans.title = translator.translate_text(data["title"], other_lang)
+                if "subtitle" in data:
+                    other_trans.subtitle = translator.translate_text(data["subtitle"], other_lang)
+                if "body" in data:
+                    other_trans.body = translator.translate_text(data["body"], other_lang)
+                if "image_url" in data:
+                    other_trans.image_url = data["image_url"]
+                if "link_url" in data:
+                    other_trans.link_url = data["link_url"]
+            db.commit()
+            
         db.refresh(item)
         return item
 
@@ -2477,6 +2617,7 @@ class PublicDestinationCRUD:
         return db.query(models.Destination).filter(models.Destination.slug == slug).first()
 
     @staticmethod
+    @staticmethod
     def list_public_regions(db: Session) -> list:
         destinations = db.query(models.Destination).filter(models.Destination.slug.isnot(None)).all()
         counts = {}
@@ -2485,5 +2626,413 @@ class PublicDestinationCRUD:
             if continent:
                 counts[continent] = counts.get(continent, 0) + 1
         return [{"region": name, "count": count} for name, count in sorted(counts.items())]
+
+
+# ════════════════════════════════════════
+#  CMS TRANSLATIONS & DECOUPLED FORMS (Trips)
+# ════════════════════════════════════════
+
+def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> dict:
+    from . import translator
+    lang_code = lang.strip().upper()
+    sections_out = []
+    
+    for sec in page.sections:
+        title = None
+        subtitle = None
+        body = None
+        image_url = None
+        
+        trans = db.query(models.CmsSectionTranslation).filter_by(section_id=sec.id, language=lang_code).first()
+        if trans:
+            title = trans.title
+            subtitle = trans.subtitle
+            body = trans.body
+            if trans.image_url is not None:
+                image_url = trans.image_url
+            else:
+                eng_trans = db.query(models.CmsSectionTranslation).filter_by(section_id=sec.id, language="ENG").first()
+                image_url = eng_trans.image_url if (eng_trans and eng_trans.image_url is not None) else sec.image_url
+        else:
+            # First time fetch: translate from ENG
+            eng_trans = db.query(models.CmsSectionTranslation).filter_by(section_id=sec.id, language="ENG").first()
+            eng_title = eng_trans.title if eng_trans else sec.title
+            eng_subtitle = eng_trans.subtitle if eng_trans else sec.subtitle
+            eng_body = eng_trans.body if eng_trans else sec.body
+            eng_image = eng_trans.image_url if (eng_trans and eng_trans.image_url is not None) else sec.image_url
+            
+            if lang_code == "ENG":
+                title = eng_title
+                subtitle = eng_subtitle
+                body = eng_body
+                image_url = eng_image
+                
+                # Auto save ENG row if it was missing
+                new_trans = models.CmsSectionTranslation(
+                    section_id=sec.id,
+                    language="ENG",
+                    title=title,
+                    subtitle=subtitle,
+                    body=body,
+                    image_url=image_url
+                )
+                db.add(new_trans)
+                db.commit()
+            else:
+                title = translator.translate_text(eng_title, lang_code)
+                subtitle = translator.translate_text(eng_subtitle, lang_code)
+                body = translator.translate_text(eng_body, lang_code)
+                image_url = eng_image
+                
+                # Save first-time translation
+                new_trans = models.CmsSectionTranslation(
+                    section_id=sec.id,
+                    language=lang_code,
+                    title=title,
+                    subtitle=subtitle,
+                    body=body,
+                    image_url=image_url
+                )
+                db.add(new_trans)
+                db.commit()
+        
+        items_out = []
+        for item in sec.items:
+            item_title = None
+            item_subtitle = None
+            item_body = None
+            item_image = None
+            item_link = None
+            
+            it_trans = db.query(models.CmsSectionItemTranslation).filter_by(item_id=item.id, language=lang_code).first()
+            if it_trans:
+                item_title = it_trans.title
+                item_subtitle = it_trans.subtitle
+                item_body = it_trans.body
+                if it_trans.image_url is not None:
+                    item_image = it_trans.image_url
+                else:
+                    eng_it = db.query(models.CmsSectionItemTranslation).filter_by(item_id=item.id, language="ENG").first()
+                    item_image = eng_it.image_url if (eng_it and eng_it.image_url is not None) else item.image_url
+                    
+                if it_trans.link_url is not None:
+                    item_link = it_trans.link_url
+                else:
+                    eng_it = db.query(models.CmsSectionItemTranslation).filter_by(item_id=item.id, language="ENG").first()
+                    item_link = eng_it.link_url if (eng_it and eng_it.link_url is not None) else item.link_url
+            else:
+                # First time fetch: translate from ENG
+                eng_it_trans = db.query(models.CmsSectionItemTranslation).filter_by(item_id=item.id, language="ENG").first()
+                eng_it_title = eng_it_trans.title if eng_it_trans else item.title
+                eng_it_subtitle = eng_it_trans.subtitle if eng_it_trans else item.subtitle
+                eng_it_body = eng_it_trans.body if eng_it_trans else item.body
+                eng_it_image = eng_it_trans.image_url if (eng_it_trans and eng_it_trans.image_url is not None) else item.image_url
+                eng_it_link = eng_it_trans.link_url if (eng_it_trans and eng_it_trans.link_url is not None) else item.link_url
+                
+                if lang_code == "ENG":
+                    item_title = eng_it_title
+                    item_subtitle = eng_it_subtitle
+                    item_body = eng_it_body
+                    item_image = eng_it_image
+                    item_link = eng_it_link
+                    
+                    new_it_trans = models.CmsSectionItemTranslation(
+                        item_id=item.id,
+                        language="ENG",
+                        title=item_title,
+                        subtitle=item_subtitle,
+                        body=item_body,
+                        image_url=item_image,
+                        link_url=item_link
+                    )
+                    db.add(new_it_trans)
+                    db.commit()
+                else:
+                    item_title = translator.translate_text(eng_it_title, lang_code)
+                    item_subtitle = translator.translate_text(eng_it_subtitle, lang_code)
+                    item_body = translator.translate_text(eng_it_body, lang_code)
+                    item_image = eng_it_image
+                    item_link = eng_it_link
+                    
+                    new_it_trans = models.CmsSectionItemTranslation(
+                        item_id=item.id,
+                        language=lang_code,
+                        title=item_title,
+                        subtitle=item_subtitle,
+                        body=item_body,
+                        image_url=item_image,
+                        link_url=item_link
+                    )
+                    db.add(new_it_trans)
+                    db.commit()
+            
+            items_out.append({
+                "id": item.id,
+                "title": item_title,
+                "subtitle": item_subtitle,
+                "body": item_body,
+                "image_url": item_image,
+                "link_url": item_link,
+                "sort_order": item.sort_order
+            })
+            
+        from datetime import datetime
+        sections_out.append({
+            "id": sec.id,
+            "section_key": sec.section_key,
+            "title": title,
+            "subtitle": subtitle,
+            "body": body,
+            "image_url": image_url,
+            "sort_order": sec.sort_order if sec.sort_order is not None else 0,
+            "updated_at": sec.updated_at if sec.updated_at is not None else datetime.utcnow(),
+            "items": items_out
+        })
+        
+    return {
+        "id": page.id,
+        "slug": page.slug,
+        "title": page.title,
+        "is_published": page.is_published if page.is_published is not None else True,
+        "sections": sections_out
+    }
+
+
+def get_decoupled_models(form_key: str):
+    mapping = {
+        "contact": (models.FormContactField, models.FormContactFieldTranslation),
+        "newsletter": (models.FormNewsletterField, models.FormNewsletterFieldTranslation)
+    }
+    return mapping.get(form_key)
+
+
+def list_decoupled_forms(db: Session, lang: str = "ENG") -> list[dict]:
+    form_keys = ["contact", "newsletter"]
+    res = []
+    for k in form_keys:
+        f = get_decoupled_form(db, k, lang)
+        if f:
+            res.append(f)
+    return res
+
+
+def get_decoupled_form(db: Session, form_key: str, lang: str = "ENG") -> dict | None:
+    models_pair = get_decoupled_models(form_key)
+    if not models_pair:
+        return None
+    field_model, trans_model = models_pair
+    
+    titles = {
+        "contact": "Contact Form",
+        "newsletter": "Newsletter Form"
+    }
+    
+    lang_code = lang.strip().upper()
+    title = titles.get(form_key, form_key.replace("-", " ").title())
+    if lang_code != "ENG":
+        from . import translator
+        title = translator.translate_text(title, lang_code)
+        
+    fields = db.query(field_model).order_by(field_model.sort_order).all()
+    fields_out = []
+    
+    for f in fields:
+        label = f.label
+        opts = f.options
+        
+        if lang_code != "ENG":
+            trans = db.query(trans_model).filter_by(field_id=f.id, language=lang_code).first()
+            if trans:
+                label = trans.label
+                opts = trans.options
+            else:
+                from . import translator
+                label = translator.translate_text(f.label, lang_code)
+                if f.options:
+                    opts = [translator.translate_text(o, lang_code) for o in f.options]
+                else:
+                    opts = None
+                
+                import json
+                new_trans = trans_model(
+                    field_id=f.id,
+                    language=lang_code,
+                    label=label,
+                    options_json=json.dumps(opts) if opts is not None else None
+                )
+                db.add(new_trans)
+                try:
+                    db.commit()
+                except Exception:
+                    db.rollback()
+        
+        fields_out.append({
+            "id": f.id,
+            "name": f.name,
+            "label": label,
+            "field_type": f.field_type,
+            "required": f.required,
+            "options": opts,
+            "sort_order": f.sort_order
+        })
+        
+    id_mapping = {
+        "contact": "1",
+        "newsletter": "2"
+    }
+    return {
+        "id": id_mapping.get(form_key, "999"),
+        "form_key": form_key,
+        "title": title,
+        "fields": fields_out
+    }
+
+
+def get_decoupled_field(db: Session, form_key: str, field_id: str) -> any:
+    models_pair = get_decoupled_models(form_key)
+    if not models_pair:
+        return None
+    field_model, _ = models_pair
+    return db.query(field_model).filter_by(id=field_id).first()
+
+
+def create_decoupled_field(db: Session, form_key: str, data: dict, lang: str = "ENG") -> any:
+    models_pair = get_decoupled_models(form_key)
+    if not models_pair:
+        return None
+    field_model, trans_model = models_pair
+    
+    lang_code = lang.strip().upper()
+    import json
+    
+    opts = data.get("options")
+    options_json = json.dumps(opts) if opts is not None else None
+    
+    # Calculate sort order
+    count = db.query(field_model).count()
+    
+    field = field_model(
+        name=data["name"],
+        label=data["label"],
+        field_type=data.get("field_type", "text"),
+        required=data.get("required", False),
+        options_json=options_json,
+        sort_order=data.get("sort_order", count)
+    )
+    db.add(field)
+    db.commit()
+    db.refresh(field)
+    
+    # Pre-translate to other supported languages if ENG
+    if lang_code == "ENG":
+        from . import translator
+        for other_lang in ["ESP", "FRA"]:
+            t_label = translator.translate_text(field.label, other_lang)
+            t_opts = None
+            if opts:
+                t_opts = [translator.translate_text(o, other_lang) for o in opts]
+            
+            t_trans = trans_model(
+                field_id=field.id,
+                language=other_lang,
+                label=t_label,
+                options_json=json.dumps(t_opts) if t_opts is not None else None
+            )
+            db.add(t_trans)
+        db.commit()
+    else:
+        # Save explicitly for the requested language
+        trans = trans_model(
+            field_id=field.id,
+            language=lang_code,
+            label=data["label"],
+            options_json=options_json
+        )
+        db.add(trans)
+        db.commit()
+        
+    db.refresh(field)
+    return field
+
+
+def update_decoupled_field(db: Session, form_key: str, field_id: str, data: dict, lang: str = "ENG") -> any:
+    models_pair = get_decoupled_models(form_key)
+    if not models_pair:
+        return None
+    field_model, trans_model = models_pair
+    
+    field = db.query(field_model).filter_by(id=field_id).first()
+    if not field:
+        return None
+        
+    lang_code = lang.strip().upper()
+    import json
+    opts = data.get("options")
+    options_json = json.dumps(opts) if opts is not None else None
+    
+    if lang_code == "ENG":
+        if "name" in data:
+            field.name = data["name"]
+        if "label" in data:
+            field.label = data["label"]
+        if "field_type" in data:
+            field.field_type = data["field_type"]
+        if "required" in data:
+            field.required = data["required"]
+        if "options" in data:
+            field.options_json = options_json
+        if "sort_order" in data:
+            field.sort_order = data["sort_order"]
+        db.commit()
+        
+        # Update/create translations on ENG update
+        from . import translator
+        for other_lang in ["ESP", "FRA"]:
+            trans = db.query(trans_model).filter_by(field_id=field.id, language=other_lang).first()
+            t_label = translator.translate_text(field.label, other_lang)
+            t_opts = None
+            if opts:
+                t_opts = [translator.translate_text(o, other_lang) for o in opts]
+                
+            if trans:
+                trans.label = t_label
+                trans.options_json = json.dumps(t_opts) if t_opts is not None else None
+            else:
+                trans = trans_model(
+                    field_id=field.id,
+                    language=other_lang,
+                    label=t_label,
+                    options_json=json.dumps(t_opts) if t_opts is not None else None
+                )
+                db.add(trans)
+        db.commit()
+    else:
+        # Update translation table directly
+        trans = db.query(trans_model).filter_by(field_id=field.id, language=lang_code).first()
+        if not trans:
+            trans = trans_model(field_id=field.id, language=lang_code)
+            db.add(trans)
+        if "label" in data:
+            trans.label = data["label"]
+        if "options" in data:
+            trans.options_json = options_json
+        db.commit()
+        
+    db.refresh(field)
+    return field
+
+
+def delete_decoupled_field(db: Session, form_key: str, field_id: str) -> bool:
+    models_pair = get_decoupled_models(form_key)
+    if not models_pair:
+        return False
+    field_model, _ = models_pair
+    field = db.query(field_model).filter_by(id=field_id).first()
+    if not field:
+        return False
+    db.delete(field)
+    db.commit()
+    return True
+
 
 

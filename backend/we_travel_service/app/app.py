@@ -111,6 +111,85 @@ async def lifespan(app: FastAPI):
         print(f"Error parsing metadata descriptions: {parse_err}")
         
     Base.metadata.create_all(bind=engine)
+
+    # Decoupled Forms Seeder / Migration for Trips
+    try:
+        from .db_config import SessionLocal
+        from . import models
+        import json
+        
+        db = SessionLocal()
+        try:
+            forms_data = {
+                "contact": {
+                    "model": models.FormContactField,
+                    "fields": [
+                        {"name": "firstName", "label": "First name", "field_type": "text", "required": True},
+                        {"name": "lastName", "label": "Last name", "field_type": "text", "required": True},
+                        {"name": "email", "label": "Email", "field_type": "email", "required": True},
+                        {"name": "phone", "label": "Phone", "field_type": "tel", "required": False},
+                        {"name": "destination", "label": "Destination", "field_type": "text", "required": False},
+                        {"name": "groupSize", "label": "Group size", "field_type": "number", "required": False},
+                        {"name": "inquiryType", "label": "Inquiry type", "field_type": "select", "required": False, "options": ["Tours", "Conferences", "Trips", "Events", "Presentations / Workshops", "Collaboration", "Other"]},
+                        {"name": "message", "label": "Message", "field_type": "textarea", "required": False},
+                        {"name": "language", "label": "Language", "field_type": "select", "required": False, "options": ["English", "French", "Spanish", "Portuguese"]},
+                        {"name": "subscribeNewsletter", "label": "Subscribe to newsletter", "field_type": "checkbox", "required": False}
+                    ]
+                },
+                "newsletter": {
+                    "model": models.FormNewsletterField,
+                    "fields": [
+                        {"name": "firstName", "label": "First name", "field_type": "text", "required": True},
+                        {"name": "lastName", "label": "Last name", "field_type": "text", "required": True},
+                        {"name": "email", "label": "Email", "field_type": "email", "required": True},
+                        {"name": "phone", "label": "Phone", "field_type": "tel", "required": False},
+                        {"name": "destination", "label": "Destination", "field_type": "text", "required": True},
+                        {"name": "groupSize", "label": "Group size", "field_type": "number", "required": True},
+                        {"name": "inquiryType", "label": "Inquiry type", "field_type": "select", "required": True, "options": ["Newsletter Subscription", "Tour Package", "Tailor Made Tour", "Architecture Workshop", "Architecture Talk", "Other"]},
+                        {"name": "message", "label": "Message", "field_type": "textarea", "required": False},
+                        {"name": "subscribeNewsletter", "label": "Subscribe to newsletter", "field_type": "select", "required": True, "options": ["true::Yes, subscribe me", "false::No"]},
+                        {"name": "language", "label": "Language", "field_type": "select", "required": True, "options": ["English", "Spanish", "French", "Portuguese"]}
+                    ]
+                }
+            }
+            
+            for key, data in forms_data.items():
+                field_model = data["model"]
+                if db.query(field_model).count() == 0:
+                    old_form = db.query(models.CmsForm).filter_by(form_key=key).first()
+                    if old_form and old_form.fields:
+                        print(f"[Lifespan] Migrating existing data for {key} form to new decoupled table...")
+                        for f in old_form.fields:
+                            db.add(field_model(
+                                name=f.name,
+                                label=f.label,
+                                field_type=f.field_type,
+                                required=f.required,
+                                options_json=f.options_json,
+                                sort_order=f.sort_order
+                            ))
+                        db.commit()
+                    else:
+                        print(f"[Lifespan] Seeding default fields for {key} form to new decoupled table...")
+                        for idx, f in enumerate(data["fields"]):
+                            options_json = json.dumps(f["options"]) if "options" in f else None
+                            db.add(field_model(
+                                name=f["name"],
+                                label=f["label"],
+                                field_type=f["field_type"],
+                                required=f["required"],
+                                options_json=options_json,
+                                sort_order=idx
+                            ))
+                        db.commit()
+        except Exception as seed_err:
+            print(f"[Warning] Failed to migrate/seed decoupled CMS forms: {seed_err}")
+            db.rollback()
+        finally:
+            db.close()
+    except Exception as init_err:
+        print(f"[Warning] Lifespan database session initialization failed: {init_err}")
+        
     yield
 
 app = FastAPI(title="Artchitectours API", version="1.0.0", lifespan=lifespan)

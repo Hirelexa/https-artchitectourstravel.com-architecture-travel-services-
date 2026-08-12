@@ -63,11 +63,12 @@ def list_cms_pages(db: Session = Depends(get_db), current_user: User = Depends(g
 
 
 @router.get("/pages/{slug}", response_model=schemas.CmsPageResponse)
-def get_cms_page(slug: str, db: Session = Depends(get_db)):
+def get_cms_page(slug: str, lang: str = "ENG", db: Session = Depends(get_db)):
     page = CmsPageCRUD.get_by_slug(db, slug)
     if not page:
         raise HTTPException(status_code=404, detail="Page not found")
-    return page
+    from ...crud import get_translated_page_dict
+    return get_translated_page_dict(db, page, lang)
 
 
 @router.put("/pages/{slug}/sections/{section_key}", response_model=schemas.CmsSectionResponse)
@@ -75,11 +76,12 @@ def upsert_cms_section(
     slug: str,
     section_key: str,
     data: schemas.CmsSectionUpsert,
+    lang: str = "ENG",
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
     page = CmsPageCRUD.get_or_create(db, slug)
-    return CmsPageCRUD.upsert_section(db, page, section_key, data.model_dump(exclude_none=True))
+    return CmsPageCRUD.upsert_section(db, page, section_key, data.model_dump(exclude_none=True), lang)
 
 
 # ─── CMS Section Items (repeatable rows within a section — marquee
@@ -89,12 +91,13 @@ def create_cms_section_item(
     slug: str,
     section_key: str,
     data: schemas.CmsSectionItemUpsert,
+    lang: str = "ENG",
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
     page = CmsPageCRUD.get_or_create(db, slug)
     section = CmsPageCRUD.get_or_create_section(db, page, section_key)
-    return CmsSectionItemCRUD.create(db, section.id, data.model_dump(exclude_none=True))
+    return CmsSectionItemCRUD.create(db, section.id, data.model_dump(exclude_none=True), lang)
 
 
 @router.put("/pages/{slug}/sections/{section_key}/items/{item_id}", response_model=schemas.CmsSectionItemResponse)
@@ -103,13 +106,14 @@ def update_cms_section_item(
     section_key: str,
     item_id: str,
     data: schemas.CmsSectionItemUpsert,
+    lang: str = "ENG",
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
     item = CmsSectionItemCRUD.get_by_id(db, item_id)
     if not item:
         raise HTTPException(status_code=404, detail="Item not found")
-    return CmsSectionItemCRUD.update(db, item, data.model_dump(exclude_none=True))
+    return CmsSectionItemCRUD.update(db, item, data.model_dump(exclude_none=True), lang)
 
 
 @router.delete("/pages/{slug}/sections/{section_key}/items/{item_id}", status_code=204)
@@ -129,13 +133,15 @@ def delete_cms_section_item(
 # ─── CMS Forms (dynamic form builder — admin can add/edit/delete/reorder
 # fields on the Trips site's contact/newsletter forms without a code change) ──
 @router.get("/forms", response_model=List[schemas.CmsFormResponse])
-def list_cms_forms(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    return CmsFormCRUD.get_all(db)
+def list_cms_forms(lang: str = "ENG", db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    from ...crud import list_decoupled_forms
+    return list_decoupled_forms(db, lang)
 
 
 @router.get("/forms/{form_key}", response_model=schemas.CmsFormResponse)
-def get_cms_form(form_key: str, db: Session = Depends(get_db)):
-    form = CmsFormCRUD.get_by_key(db, form_key)
+def get_cms_form(form_key: str, lang: str = "ENG", db: Session = Depends(get_db)):
+    from ...crud import get_decoupled_form
+    form = get_decoupled_form(db, form_key, lang)
     if not form:
         raise HTTPException(status_code=404, detail="Form not found")
     return form
@@ -145,13 +151,17 @@ def get_cms_form(form_key: str, db: Session = Depends(get_db)):
 def create_cms_form_field(
     form_key: str,
     data: schemas.CmsFormFieldUpsert,
+    lang: str = "ENG",
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
     if not data.name or not data.label:
         raise HTTPException(status_code=422, detail="name and label are required")
-    form = CmsFormCRUD.get_or_create(db, form_key)
-    return CmsFormCRUD.create_field(db, form, data.model_dump(exclude_none=True))
+    from ...crud import create_decoupled_field
+    field = create_decoupled_field(db, form_key, data.model_dump(exclude_none=True), lang)
+    if not field:
+        raise HTTPException(status_code=404, detail="Form not found")
+    return field
 
 
 @router.put("/forms/{form_key}/fields/{field_id}", response_model=schemas.CmsFormFieldResponse)
@@ -159,13 +169,15 @@ def update_cms_form_field(
     form_key: str,
     field_id: str,
     data: schemas.CmsFormFieldUpsert,
+    lang: str = "ENG",
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
-    field = CmsFormCRUD.get_field(db, field_id)
+    from ...crud import update_decoupled_field
+    field = update_decoupled_field(db, form_key, field_id, data.model_dump(exclude_none=True), lang)
     if not field:
         raise HTTPException(status_code=404, detail="Field not found")
-    return CmsFormCRUD.update_field(db, field, data.model_dump(exclude_none=True))
+    return field
 
 
 @router.delete("/forms/{form_key}/fields/{field_id}", status_code=204)
@@ -175,7 +187,8 @@ def delete_cms_form_field(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
-    field = CmsFormCRUD.get_field(db, field_id)
-    if not field:
+    from ...crud import delete_decoupled_field
+    success = delete_decoupled_field(db, form_key, field_id)
+    if not success:
         raise HTTPException(status_code=404, detail="Field not found")
-    CmsFormCRUD.delete_field(db, field)
+

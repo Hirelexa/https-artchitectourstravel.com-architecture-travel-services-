@@ -850,6 +850,7 @@ class CmsSection(Base):
 
     page  = relationship("CmsPage", back_populates="sections")
     items = relationship("CmsSectionItem", back_populates="section", order_by="CmsSectionItem.sort_order", cascade="all, delete-orphan")
+    translations = relationship("CmsSectionTranslation", back_populates="section", cascade="all, delete-orphan")
 
 
 # Repeatable child rows under a CmsSection — marquee phrases, logo/partner
@@ -869,6 +870,7 @@ class CmsSectionItem(Base):
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     section = relationship("CmsSection", back_populates="items")
+    translations = relationship("CmsSectionItemTranslation", back_populates="item", cascade="all, delete-orphan")
 
 
 # ── Dynamic form builder — lets the admin add/edit/delete/reorder fields on
@@ -1019,5 +1021,133 @@ class TranslationCache(Base):
     target_lang     = Column(String(10), nullable=False)
     translated_text = Column(Text, nullable=False)
     created_at      = Column(DateTime(timezone=True), server_default=func.now())
+
+
+# ════════════════════════════════════════
+#  CMS TRANSLATIONS & DECOUPLED FORMS (Trips)
+# ════════════════════════════════════════
+
+class CmsSectionTranslation(Base):
+    __tablename__ = "cms_section_translations"
+    __table_args__ = (UniqueConstraint("section_id", "language", name="uq_cms_section_lang_wt"),)
+
+    id         = Column(String, primary_key=True, default=generate_uuid)
+    section_id = Column(String, ForeignKey("cms_sections.id", ondelete="CASCADE"), nullable=False)
+    language   = Column(String(10), nullable=False)  # ENG, ESP, FRA
+    title      = Column(Text, nullable=True)
+    subtitle   = Column(Text, nullable=True)
+    body       = Column(Text, nullable=True)
+    image_url  = Column(String, nullable=True)
+
+    section = relationship("CmsSection", back_populates="translations")
+
+
+class CmsSectionItemTranslation(Base):
+    __tablename__ = "cms_section_item_translations"
+    __table_args__ = (UniqueConstraint("item_id", "language", name="uq_cms_section_item_lang_wt"),)
+
+    id         = Column(String, primary_key=True, default=generate_uuid)
+    item_id    = Column(String, ForeignKey("cms_section_items.id", ondelete="CASCADE"), nullable=False)
+    language   = Column(String(10), nullable=False)  # ENG, ESP, FRA
+    title      = Column(Text, nullable=True)
+    subtitle   = Column(Text, nullable=True)
+    body       = Column(Text, nullable=True)
+    image_url  = Column(String, nullable=True)
+    link_url   = Column(String, nullable=True)
+
+    item = relationship("CmsSectionItem", back_populates="translations")
+
+
+class FormContactField(Base):
+    __tablename__ = "form_contact_fields"
+    id          = Column(String, primary_key=True, default=generate_uuid)
+    name        = Column(String, nullable=False, unique=True)
+    label       = Column(String, nullable=False)
+    field_type  = Column(String, default="text")
+    required    = Column(Boolean, default=False)
+    options_json = Column(Text, nullable=True)
+    sort_order  = Column(Integer, default=0)
+
+    translations = relationship("FormContactFieldTranslation", back_populates="field", cascade="all, delete-orphan")
+
+    @property
+    def options(self):
+        if not self.options_json:
+            return None
+        import json
+        try:
+            return json.loads(self.options_json)
+        except (json.JSONDecodeError, TypeError):
+            return None
+
+
+class FormContactFieldTranslation(Base):
+    __tablename__ = "form_contact_field_translations"
+    __table_args__ = (UniqueConstraint("field_id", "language", name="uq_form_contact_field_trans_lang_wt"),)
+
+    id         = Column(String, primary_key=True, default=generate_uuid)
+    field_id   = Column(String, ForeignKey("form_contact_fields.id", ondelete="CASCADE"), nullable=False)
+    language   = Column(String(10), nullable=False)
+    label      = Column(String(200), nullable=False)
+    options_json = Column(Text, nullable=True)
+
+    field = relationship("FormContactField", back_populates="translations")
+
+    @property
+    def options(self):
+        if not self.options_json:
+            return None
+        import json
+        try:
+            return json.loads(self.options_json)
+        except (json.JSONDecodeError, TypeError):
+            return None
+
+
+class FormNewsletterField(Base):
+    __tablename__ = "form_newsletter_fields"
+    id          = Column(String, primary_key=True, default=generate_uuid)
+    name        = Column(String, nullable=False, unique=True)
+    label       = Column(String, nullable=False)
+    field_type  = Column(String, default="text")
+    required    = Column(Boolean, default=False)
+    options_json = Column(Text, nullable=True)
+    sort_order  = Column(Integer, default=0)
+
+    translations = relationship("FormNewsletterFieldTranslation", back_populates="field", cascade="all, delete-orphan")
+
+    @property
+    def options(self):
+        if not self.options_json:
+            return None
+        import json
+        try:
+            return json.loads(self.options_json)
+        except (json.JSONDecodeError, TypeError):
+            return None
+
+
+class FormNewsletterFieldTranslation(Base):
+    __tablename__ = "form_newsletter_field_translations"
+    __table_args__ = (UniqueConstraint("field_id", "language", name="uq_form_newsletter_field_trans_lang_wt"),)
+
+    id         = Column(String, primary_key=True, default=generate_uuid)
+    field_id   = Column(String, ForeignKey("form_newsletter_fields.id", ondelete="CASCADE"), nullable=False)
+    language   = Column(String(10), nullable=False)
+    label      = Column(String(200), nullable=False)
+    options_json = Column(Text, nullable=True)
+
+    field = relationship("FormNewsletterField", back_populates="translations")
+
+    @property
+    def options(self):
+        if not self.options_json:
+            return None
+        import json
+        try:
+            return json.loads(self.options_json)
+        except (json.JSONDecodeError, TypeError):
+            return None
+
 
 
