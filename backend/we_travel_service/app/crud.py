@@ -2876,13 +2876,14 @@ def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> di
 def get_decoupled_models(form_key: str):
     mapping = {
         "contact": (models.FormContactField, models.FormContactFieldTranslation),
-        "newsletter": (models.FormNewsletterField, models.FormNewsletterFieldTranslation)
+        "newsletter": (models.FormNewsletterField, models.FormNewsletterFieldTranslation),
+        "passport": (models.FormPassportField, models.FormPassportFieldTranslation),
     }
     return mapping.get(form_key)
 
 
 def list_decoupled_forms(db: Session, lang: str = "ENG") -> list[dict]:
-    form_keys = ["contact", "newsletter"]
+    form_keys = ["contact", "newsletter", "passport"]
     res = []
     for k in form_keys:
         f = get_decoupled_form(db, k, lang)
@@ -2899,7 +2900,8 @@ def get_decoupled_form(db: Session, form_key: str, lang: str = "ENG") -> dict | 
     
     titles = {
         "contact": "Contact Form",
-        "newsletter": "Newsletter Form"
+        "newsletter": "Newsletter Form",
+        "passport": "Passport Registration Form",
     }
     
     lang_code = lang.strip().upper()
@@ -2953,7 +2955,8 @@ def get_decoupled_form(db: Session, form_key: str, lang: str = "ENG") -> dict | 
         
     id_mapping = {
         "contact": "1",
-        "newsletter": "2"
+        "newsletter": "2",
+        "passport": "3",
     }
     return {
         "id": id_mapping.get(form_key, "999"),

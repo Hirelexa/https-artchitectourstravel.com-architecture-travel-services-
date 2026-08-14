@@ -7,7 +7,7 @@ from .routers.v1 import (
     auth, crm, trips, tours, bookings, payments,
     portal, content, ai, analytics, uploads, users, network,
     itinerary_docs, library_blocks, public_tours, public_destinations, public_bookings,
-    marketing, site_reviews, resources,
+    marketing, site_reviews, resources, suppliers, guides, site_stats,
 )
 from .realtime import models as realtime_models  # noqa: F401 - registers webhook_outbox/webhook_inbox on Base
 from .realtime.receiver import router as webhooks_router
@@ -150,6 +150,17 @@ async def lifespan(app: FastAPI):
                         {"name": "subscribeNewsletter", "label": "Subscribe to newsletter", "field_type": "select", "required": True, "options": ["true::Yes, subscribe me", "false::No"]},
                         {"name": "language", "label": "Language", "field_type": "select", "required": True, "options": ["English", "Spanish", "French", "Portuguese"]}
                     ]
+                },
+                "passport": {
+                    "model": models.FormPassportField,
+                    "fields": [
+                        {"name": "firstName", "label": "First name", "field_type": "text", "required": True},
+                        {"name": "lastName", "label": "Last name", "field_type": "text", "required": True},
+                        {"name": "email", "label": "Email", "field_type": "email", "required": True},
+                        {"name": "country", "label": "Country", "field_type": "text", "required": True},
+                        {"name": "phone", "label": "Phone number", "field_type": "tel", "required": False},
+                        {"name": "interestedIn", "label": "I'm interested in:", "field_type": "select", "required": True, "options": ["Tours", "Trips", "Student Trips", "Custom Itineraries", "Corporate Journeys", "All Architecture Programs"]}
+                    ]
                 }
             }
             
@@ -239,6 +250,9 @@ app.include_router(public_destinations.router, prefix="/api/v1/public/destinatio
 app.include_router(public_bookings.router, prefix="/api/v1/public/bookings", tags=["Public Bookings"])
 app.include_router(bookings.router,  prefix="/api/v1/bookings",   tags=["Bookings"])
 app.include_router(payments.router,  prefix="/api/v1/payments",   tags=["Payments"])
+app.include_router(suppliers.router, prefix="/api/v1/suppliers",  tags=["Suppliers"])
+app.include_router(guides.router,    prefix="/api/v1/guides",     tags=["Guides"])
+app.include_router(site_stats.router,prefix="/api/v1/site-stats", tags=["Site Stats"])
 app.include_router(portal.router,    prefix="/api/v1/portal",     tags=["Portal"])
 app.include_router(content.router,   prefix="/api/v1/cms",        tags=["CMS"])
 app.include_router(ai.router,        prefix="/api/v1/ai",         tags=["AI"])

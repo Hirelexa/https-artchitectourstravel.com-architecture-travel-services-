@@ -470,6 +470,7 @@ class TransactionalEmailSendRequest(BaseModel):
     reply_to_email: Optional[EmailStr] = None
     reply_to_name: Optional[str] = None
     attachments: Optional[List[EmailAttachment]] = None
+    scheduled_at: Optional[str] = None
 
 
 class TransactionalEmailLogResponse(BaseModel):
