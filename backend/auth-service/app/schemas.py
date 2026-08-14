@@ -20,11 +20,19 @@ class RoleResponseSchema(BaseModel):
     class Config:
         from_attributes = True
 
+class SendOTPSchema(BaseModel):
+    email: EmailStr
+
+class VerifyOTPSchema(BaseModel):
+    email: EmailStr
+    otp: str
+
 class UserRegisterSchema(BaseModel):
     email: EmailStr
     password: str = Field(..., min_length=8, description="Password must be at least 8 characters long")
     first_name: str
     last_name: str
+    otp: Optional[str] = None
 
     @field_validator("password")
     def validate_password_complexity(cls, value: str) -> str:

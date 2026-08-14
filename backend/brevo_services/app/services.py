@@ -32,9 +32,21 @@ def render_template(subject: str, content: str, context: dict) -> tuple[str, str
     return _fill(subject), _fill(content)
 
 
-def send_email(to: str, subject: str, html_content: str, sender: dict = None, reply_to: dict = None, attachments: list = None) -> bool:
+import threading
+
+def send_email(to: str, subject: str, html_content: str, sender: dict = None, reply_to: dict = None, attachments: list = None, scheduled_at: str = None) -> bool:
     if BrevoClient.is_configured():
-        return BrevoClient.send(to, subject, html_content, sender=sender, reply_to=reply_to, attachments=attachments)
+        return BrevoClient.send(to, subject, html_content, sender=sender, reply_to=reply_to, attachments=attachments, scheduled_at=scheduled_at)
+    if scheduled_at:
+        try:
+            target = datetime.fromisoformat(scheduled_at.replace("Z", "+00:00"))
+            delay_sec = (target - datetime.now(timezone.utc)).total_seconds()
+            if delay_sec > 0:
+                t = threading.Timer(delay_sec, SMTPClient.send, args=[to, subject, html_content], kwargs={"sender": sender, "reply_to": reply_to, "attachments": attachments})
+                t.start()
+                return True
+        except Exception as err:
+            print(f"[Services] Failed to parse scheduled_at ({scheduled_at}): {err}")
     return SMTPClient.send(to, subject, html_content, sender=sender, reply_to=reply_to, attachments=attachments)
 
 
@@ -197,8 +209,9 @@ def run_automation_for_contact(automation_id: str, contact_id: str) -> None:
 def send_transactional_email(
     db, to_email: str, subject: str, content: str, template_id=None,
     sender: dict = None, reply_to: dict = None, attachments: list = None,
+    scheduled_at: str = None,
 ) -> models.TransactionalEmailLog:
-    ok = send_email(to_email, subject, content, sender=sender, reply_to=reply_to, attachments=attachments)
+    ok = send_email(to_email, subject, content, sender=sender, reply_to=reply_to, attachments=attachments, scheduled_at=scheduled_at)
     log = models.TransactionalEmailLog(
         to_email=to_email, subject=subject, template_id=template_id,
         status=models.TransactionalStatus.DELIVERED if ok else models.TransactionalStatus.FAILED,
