@@ -97,7 +97,16 @@ class GatewayAuthMiddleware:
         if scope["type"] in ("http", "websocket"):
             method = scope["method"]
             path = scope["path"]
-            
+
+            # CORS preflight requests never carry credentials, so they must never
+            # be auth-gated here. Blocking them raw-ASGI style skips the mounted
+            # sub-app's own CORSMiddleware, so the OPTIONS response comes back
+            # without Access-Control-Allow-Origin and the browser reports it as a
+            # CORS failure instead of the 401 it actually is.
+            if method == "OPTIONS":
+                await self.app(scope, receive, send)
+                return
+
             # Extract Authorization header
             auth_header = None
             for k, v in scope.get("headers", []):

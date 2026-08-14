@@ -1,0 +1,70 @@
+{
+  "_source": "artchitectours-grid-journey/src/routes/contact.tsx — field names/labels/options here are copied from that file's existing hardcoded fallback markup for the #form, #newsletter and #passport sections (the markup rendered today, since the CMS forms below are currently empty). This file is data only; import_trip_contact_forms.py performs the import.",
+  "forms": {
+    "contact": {
+      "fields_table": "form_contact_fields",
+      "translations_table": "form_contact_field_translations",
+      "source_lines": "contact.tsx:392-436",
+      "fields": [
+        { "name": "firstName", "label": "First name", "field_type": "text", "required": false, "options": null },
+        { "name": "lastName", "label": "Last name", "field_type": "text", "required": false, "options": null },
+        { "name": "email", "label": "Email", "field_type": "email", "required": false, "options": null },
+        { "name": "phone", "label": "Phone", "field_type": "tel", "required": false, "options": null },
+        { "name": "destination", "label": "Destination", "field_type": "text", "required": false, "options": null },
+        { "name": "groupSize", "label": "Group size", "field_type": "number", "required": false, "options": null },
+        {
+          "name": "inquiryType", "label": "Inquiry type", "field_type": "select", "required": false,
+          "options": ["Tours", "Conferences", "Trips", "Events", "Presentations / Workshops", "Collaboration", "Other"]
+        },
+        { "name": "message", "label": "Message", "field_type": "textarea", "required": false, "options": null },
+        {
+          "name": "language", "label": "Language", "field_type": "select", "required": false,
+          "options": ["English", "French", "Spanish", "Portuguese"]
+        },
+        { "name": "subscribeNewsletter", "label": "Subscribe to newsletter", "field_type": "checkbox", "required": false, "options": null }
+      ]
+    },
+    "newsletter": {
+      "fields_table": "form_newsletter_fields",
+      "translations_table": "form_newsletter_field_translations",
+      "source_lines": "contact.tsx:743-808",
+      "fields": [
+        { "name": "firstName", "label": "First name", "field_type": "text", "required": true, "options": null },
+        { "name": "lastName", "label": "Last name", "field_type": "text", "required": true, "options": null },
+        { "name": "email", "label": "Email", "field_type": "email", "required": true, "options": null },
+        { "name": "phone", "label": "Phone", "field_type": "tel", "required": false, "options": null },
+        { "name": "destination", "label": "Destination", "field_type": "text", "required": true, "options": null },
+        { "name": "groupSize", "label": "Group size", "field_type": "number", "required": true, "options": null },
+        {
+          "name": "inquiryType", "label": "Inquiry type", "field_type": "select", "required": true,
+          "options": ["Newsletter Subscription", "Tour Package", "Tailor Made Tour", "Architecture Workshop", "Architecture Talk", "Other"]
+        },
+        { "name": "message", "label": "Message", "field_type": "textarea", "required": false, "options": null },
+        {
+          "name": "subscribeNewsletter", "label": "Subscribe to newsletter", "field_type": "select", "required": true,
+          "options": ["true::Yes, subscribe me", "false::No"]
+        },
+        {
+          "name": "language", "label": "Preferred language", "field_type": "select", "required": true,
+          "options": ["English", "Spanish", "French", "Portuguese"]
+        }
+      ]
+    },
+    "passport": {
+      "fields_table": "form_passport_fields",
+      "translations_table": "form_passport_field_translations",
+      "source_lines": "contact.tsx:596-628",
+      "fields": [
+        { "name": "firstName", "label": "First name", "field_type": "text", "required": true, "options": null },
+        { "name": "lastName", "label": "Last name", "field_type": "text", "required": true, "options": null },
+        { "name": "email", "label": "Email", "field_type": "email", "required": true, "options": null },
+        { "name": "country", "label": "Country", "field_type": "text", "required": true, "options": null },
+        { "name": "phone", "label": "Phone number", "field_type": "tel", "required": false, "options": null },
+        {
+          "name": "interestedIn", "label": "I'm interested in:", "field_type": "select", "required": true,
+          "options": ["Tours", "Trips", "Student Trips", "Custom Itineraries", "Corporate Journeys", "All Architecture Programs"]
+        }
+      ]
+    }
+  }
+}
