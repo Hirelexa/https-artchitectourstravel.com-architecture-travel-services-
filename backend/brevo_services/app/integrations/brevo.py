@@ -11,7 +11,7 @@ class BrevoClient:
         return bool(settings.BREVO_API_KEY)
 
     @staticmethod
-    def send(to: str, subject: str, html_content: str, sender: dict = None, reply_to: dict = None, attachments: list = None) -> bool:
+    def send(to: str, subject: str, html_content: str, sender: dict = None, reply_to: dict = None, attachments: list = None, scheduled_at: str = None) -> bool:
         if not settings.BREVO_API_KEY:
             return False
         try:
@@ -28,6 +28,8 @@ class BrevoClient:
                 kwargs["reply_to"] = reply_to
             if attachments:
                 kwargs["attachment"] = [{"content": a["content_base64"], "name": a["filename"]} for a in attachments]
+            if scheduled_at:
+                kwargs["scheduled_at"] = scheduled_at
             email = sib_api_v3_sdk.SendSmtpEmail(**kwargs)
             api_instance.send_transac_email(email)
             return True

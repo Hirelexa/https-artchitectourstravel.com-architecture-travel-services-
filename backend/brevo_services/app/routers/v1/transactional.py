@@ -87,6 +87,7 @@ def send_transactional_email(
         services.send_transactional_email(
             db, recipient, subject, content, template_id=data.template_id,
             sender=sender, reply_to=reply_to, attachments=attachments,
+            scheduled_at=data.scheduled_at,
         )
         for recipient in recipients
     ]

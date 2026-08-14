@@ -158,15 +158,15 @@ def list_business_payments(
     res = []
     for p in payments:
         res.append({
-            "booking_id": p.booking_id,
+            "booking_id": p.booking_id or "",
             "payment_id": p.id,
             "customer_name": getattr(p, "customer_name", None),
             "customer_email": getattr(p, "customer_email", None),
-            "amount": p.amount,
-            "currency": p.currency,
-            "status": p.status,
-            "payment_method": p.method,
-            "transaction_date": p.created_at,
+            "amount": float(p.amount or 0.0),
+            "currency": p.currency or "EUR",
+            "status": p.status or "completed",
+            "payment_method": p.method or "stripe",
+            "transaction_date": p.created_at or datetime.utcnow(),
             "stripe_payment_intent_id": getattr(p, "stripe_payment_intent_id", None) or p.provider_ref,
             "receipt_url": getattr(p, "receipt_url", None),
             "refund_status": getattr(p, "refund_status", "none") or "none",

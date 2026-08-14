@@ -40,7 +40,7 @@ from ...crud import (
     NotificationSettingsCRUD, WidgetConfigCRUD, CRMEmailSettingsCRUD,
 )
 from ...services import BookingService, PaymentService
-from ...middleware.auth import get_current_user
+from ...middleware.auth import get_current_user, require_roles
 from ...models import User
 from ...utils.security import verify_password, hash_password
 
@@ -144,7 +144,7 @@ def pay_balance(
 @router.get("/team-members", response_model=List[schemas.TeamMemberResponse])
 def list_team_members(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("admin", "manager")),
 ):
     return TeamMemberCRUD.get_all(db, current_user.id)
 
@@ -153,7 +153,7 @@ def list_team_members(
 def create_team_member(
     data: schemas.TeamMemberCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("admin", "manager")),
 ):
     return TeamMemberCRUD.create(db, current_user.id, data.model_dump())
 
@@ -162,7 +162,7 @@ def create_team_member(
 def get_team_member(
     member_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("admin", "manager")),
 ):
     member = TeamMemberCRUD.get_by_id(db, member_id)
     if not member or member.owner_id != current_user.id:
@@ -175,7 +175,7 @@ def update_team_member(
     member_id: str,
     data: schemas.TeamMemberUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("admin", "manager")),
 ):
     member = TeamMemberCRUD.get_by_id(db, member_id)
     if not member or member.owner_id != current_user.id:
@@ -187,7 +187,7 @@ def update_team_member(
 def delete_team_member(
     member_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("admin", "manager")),
 ):
     member = TeamMemberCRUD.get_by_id(db, member_id)
     if not member or member.owner_id != current_user.id:
@@ -352,7 +352,7 @@ def delete_reference(
 @router.get("/payment-methods", response_model=List[schemas.PaymentMethodResponse])
 def list_payment_methods(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("admin", "manager")),
 ):
     return PaymentMethodCRUD.get_all(db, current_user.id)
 
@@ -361,7 +361,7 @@ def list_payment_methods(
 def add_payment_method(
     data: schemas.PaymentMethodCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("admin", "manager")),
 ):
     return PaymentMethodCRUD.create(db, current_user.id, data.model_dump())
 
@@ -370,7 +370,7 @@ def add_payment_method(
 def set_default_payment_method(
     method_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("admin", "manager")),
 ):
     method = PaymentMethodCRUD.get_by_id(db, method_id)
     if not method or method.user_id != current_user.id:
@@ -382,7 +382,7 @@ def set_default_payment_method(
 def delete_payment_method(
     method_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("admin", "manager")),
 ):
     method = PaymentMethodCRUD.get_by_id(db, method_id)
     if not method or method.user_id != current_user.id:
@@ -396,7 +396,7 @@ def delete_payment_method(
 @router.get("/discounts", response_model=List[schemas.DiscountResponse])
 def list_discounts(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("admin", "manager")),
 ):
     from ...models import Discount
     return db.query(Discount).all()
@@ -406,7 +406,7 @@ def list_discounts(
 def create_discount(
     data: schemas.PortalDiscountCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("admin", "manager")),
 ):
     existing = DiscountCRUD.get_by_code(db, data.code)
     if existing:
@@ -418,7 +418,7 @@ def create_discount(
 def get_discount(
     discount_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("admin", "manager")),
 ):
     discount = DiscountCRUD.get_by_id(db, discount_id)
     if not discount:
@@ -430,7 +430,7 @@ def get_discount(
 def delete_discount(
     discount_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("admin", "manager")),
 ):
     discount = DiscountCRUD.get_by_id(db, discount_id)
     if not discount:
@@ -445,7 +445,7 @@ def delete_discount(
 @router.get("/partner-hub", response_model=schemas.PartnerHubResponse)
 def get_partner_hub(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("admin", "manager", "supplier")),
 ):
     hub = PartnerHubCRUD.get_by_user(db, current_user.id)
     if not hub:
@@ -457,7 +457,7 @@ def get_partner_hub(
 def update_partner_hub(
     data: schemas.PartnerHubUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("admin", "manager", "supplier")),
 ):
     return PartnerHubCRUD.upsert(db, current_user.id, data.model_dump(exclude_none=True))
 
@@ -514,7 +514,7 @@ def update_notification_settings(
 @router.get("/widget-config", response_model=schemas.WidgetConfigResponse)
 def get_widget_config(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("admin", "manager")),
 ):
     wc = WidgetConfigCRUD.get_by_user(db, current_user.id)
     if not wc:
@@ -526,7 +526,7 @@ def get_widget_config(
 def update_widget_config(
     data: schemas.WidgetConfigUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("admin", "manager")),
 ):
     return WidgetConfigCRUD.upsert(db, current_user.id, data.model_dump(exclude_none=True))
 
@@ -534,7 +534,7 @@ def update_widget_config(
 @router.post("/widget-config/api-key", response_model=schemas.WidgetConfigResponse)
 def regenerate_api_key(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("admin", "manager")),
 ):
     new_key = str(uuid.uuid4()).replace("-", "")
     return WidgetConfigCRUD.set_api_key(db, current_user.id, new_key)
@@ -546,7 +546,7 @@ def regenerate_api_key(
 @router.get("/crm-email", response_model=schemas.CRMEmailSettingsResponse)
 def get_crm_email_settings(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("admin", "manager", "staff")),
 ):
     ces = CRMEmailSettingsCRUD.get_by_user(db, current_user.id)
     if not ces:
@@ -558,7 +558,7 @@ def get_crm_email_settings(
 def update_crm_email_settings(
     data: schemas.CRMEmailSettingsUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("admin", "manager", "staff")),
 ):
     return CRMEmailSettingsCRUD.upsert(db, current_user.id, data.model_dump(exclude_none=True))
 
@@ -566,7 +566,7 @@ def update_crm_email_settings(
 @router.delete("/crm-email/disconnect", response_model=schemas.CRMEmailSettingsResponse)
 def disconnect_crm_email(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("admin", "manager", "staff")),
 ):
     ces = CRMEmailSettingsCRUD.disconnect(db, current_user.id)
     if not ces:

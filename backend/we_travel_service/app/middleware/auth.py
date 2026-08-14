@@ -25,16 +25,19 @@ def get_current_user(
 
 
 def require_admin(current_user: User = Depends(get_current_user)) -> User:
-    if current_user.role != UserRole.ADMIN:
+    role_str = (current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role or "")).lower()
+    if role_str != "admin":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin access required")
     return current_user
 
 
-def require_roles(*roles: UserRole):
+def require_roles(*allowed_roles):
     def checker(current_user: User = Depends(get_current_user)) -> User:
-        if current_user.role not in roles:
+        user_role_str = (current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role or "")).lower()
+        allowed_str = [(r.value if hasattr(r, "value") else str(r)).lower() for r in allowed_roles]
+        if user_role_str != "admin" and user_role_str not in allowed_str:
             raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions"
+                status_code=status.HTTP_403_FORBIDDEN, detail="Insufficient permissions for this account module"
             )
         return current_user
     return checker

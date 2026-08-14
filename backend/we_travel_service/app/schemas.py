@@ -657,7 +657,7 @@ class BalanceResponse(BaseModel):
     pending_balance: float
 
 class BusinessPaymentResponse(BaseModel):
-    booking_id: str
+    booking_id: Optional[str] = None
     payment_id: str
     customer_name: Optional[str] = None
     customer_email: Optional[str] = None
@@ -668,7 +668,7 @@ class BusinessPaymentResponse(BaseModel):
     transaction_date: datetime
     stripe_payment_intent_id: Optional[str] = None
     receipt_url: Optional[str] = None
-    refund_status: str
+    refund_status: Optional[str] = "none"
 
 class SupplierPaymentCreate(BaseModel):
     supplier_id: str
@@ -795,8 +795,8 @@ class GuideAssignmentResponse(BaseModel):
 
 
 class SupplierCreate(BaseModel):
-    name: str
-    type: str
+    name: Optional[str] = "Unnamed Supplier"
+    type: Optional[str] = "General"
     contact_email: Optional[str] = None
     contact_phone: Optional[str] = None
     country: Optional[str] = None
