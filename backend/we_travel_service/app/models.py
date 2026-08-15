@@ -178,6 +178,8 @@ class Destination(Base):
     cover_image = Column(String, nullable=True)
     is_featured = Column(Boolean, default=False)
     destination_type = Column(String, default="tours")
+    latitude    = Column(Float, nullable=True)
+    longitude   = Column(Float, nullable=True)
 
     trips = relationship("Trip", back_populates="destination_rel")
 

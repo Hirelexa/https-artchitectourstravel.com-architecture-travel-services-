@@ -54,7 +54,12 @@ async def upload_file(
         f.write(contents)
         
     host = request.headers.get("host", "localhost:8000")
-    proto = request.headers.get("x-forwarded-proto", "http")
+    is_local = host.startswith("localhost") or host.startswith("127.0.0.1")
+    # Trust X-Forwarded-Proto when the reverse proxy sets it; otherwise default to https
+    # for any non-local host. Silently defaulting to http here bakes a permanently
+    # insecure URL into the database the moment a file is uploaded, since this URL is
+    # stored as-is rather than recomputed later.
+    proto = request.headers.get("x-forwarded-proto", "http" if is_local else "https")
     url = f"{proto}://{host}/uploads/{unique_name}"
     return schemas.FileUploadResponse(filename=unique_name, url=url, size=len(contents))
 

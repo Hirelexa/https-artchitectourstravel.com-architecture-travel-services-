@@ -320,6 +320,29 @@ class ActivityLogCRUD:
 # ════════════════════════════════════════
 #  DESTINATION
 # ════════════════════════════════════════
+def _geocode_destination(name: Optional[str], country: Optional[str]) -> Optional[tuple]:
+    """Best-effort live geocode via OpenStreetMap Nominatim. Returns (lat, lng) or
+    None on any failure/no-match — callers must never fabricate a coordinate."""
+    query = ", ".join(p for p in (name, country) if p)
+    if not query:
+        return None
+    try:
+        import httpx
+        resp = httpx.get(
+            "https://nominatim.openstreetmap.org/search",
+            params={"q": query, "format": "json", "limit": 1},
+            headers={"User-Agent": "artchitectours-we-travel-service/1.0"},
+            timeout=8.0,
+        )
+        resp.raise_for_status()
+        results = resp.json()
+        if results:
+            return float(results[0]["lat"]), float(results[0]["lon"])
+    except Exception as geo_err:
+        print(f"[Warning] Destination geocode failed for '{query}': {geo_err}")
+    return None
+
+
 class DestinationCRUD:
     @staticmethod
     def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.Destination]:
@@ -331,6 +354,10 @@ class DestinationCRUD:
 
     @staticmethod
     def create(db: Session, data: dict) -> models.Destination:
+        if data.get("latitude") is None or data.get("longitude") is None:
+            coords = _geocode_destination(data.get("name"), data.get("country"))
+            if coords:
+                data = {**data, "latitude": coords[0], "longitude": coords[1]}
         dest = models.Destination(**data)
         db.add(dest)
         db.commit()
@@ -341,6 +368,10 @@ class DestinationCRUD:
     def update(db: Session, dest: models.Destination, data: dict) -> models.Destination:
         for k, v in data.items():
             setattr(dest, k, v)
+        if ("name" in data or "country" in data) and "latitude" not in data and "longitude" not in data:
+            coords = _geocode_destination(dest.name, dest.country)
+            if coords:
+                dest.latitude, dest.longitude = coords
         db.commit()
         db.refresh(dest)
         return dest
@@ -2106,19 +2137,43 @@ def _trip_city(db: Optional[Session], trip: models.Trip) -> str:
     return trip.title or ""
 
 
+def _ensure_trip_slug(db: Optional[Session], trip: models.Trip) -> str:
+    """Trips saved without a slug used to get a throwaway one regenerated from the
+    title on every request — two trips with similar titles could collide, which made
+    slug-keyed lookups (map pins, trip detail routing) resolve to the wrong trip.
+    This assigns a real unique slug once and persists it, so it's stable everywhere."""
+    if trip.slug:
+        return trip.slug
+    base = re.sub(r'[^a-z0-9]+', '-', (trip.title or "trip").lower()).strip('-') or str(trip.id)
+    if db is None:
+        return base
+    candidate = base
+    n = 2
+    while db.query(models.Trip).filter(models.Trip.slug == candidate, models.Trip.id != trip.id).first():
+        candidate = f"{base}-{n}"
+        n += 1
+    trip.slug = candidate
+    db.commit()
+    db.refresh(trip)
+    return trip.slug
+
+
 def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optional[Session] = None) -> dict:
     metadata = _parse_trip_metadata(trip)
     gallery = [url for url in (metadata.get("gallery") or []) if url] or (
         [trip.cover_image] if trip.cover_image else []
     )
     dates, month, departure_date, return_date = _trip_calendar_info(trip)
-    slug = trip.slug or re.sub(r'[^a-z0-9]+', '-', (trip.title or "trip").lower()).strip('-') or str(trip.id)
+    slug = _ensure_trip_slug(db, trip)
+    dest_record = _trip_destination_record(db, trip)
     return {
         "slug": slug,
         "title": trip.title,
         "city": _trip_city(db, trip),
         "country": _trip_country(db, trip),
         "continent": _trip_continent(db, trip),
+        "lat": dest_record.latitude if dest_record else None,
+        "lng": dest_record.longitude if dest_record else None,
         "heroImage": trip.cover_image or (gallery[0] if gallery else _PLACEHOLDER_IMAGE),
         "gallery": gallery,
         "meta": _trip_meta_rows(trip),
@@ -2635,6 +2690,8 @@ def destination_to_public_out(dest: models.Destination) -> dict:
         "name": dest.name,
         "country": dest.country,
         "continent": dest.region or _COUNTRY_TO_CONTINENT.get(dest.country) or "Other",
+        "latitude": dest.latitude,
+        "longitude": dest.longitude,
         "image": dest.cover_image or _PLACEHOLDER_IMAGE,
         "description": dest.description or "",
         "sourceUrl": None,

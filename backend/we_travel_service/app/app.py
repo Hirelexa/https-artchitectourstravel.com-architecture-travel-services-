@@ -22,6 +22,8 @@ async def lifespan(app: FastAPI):
     try:
         with engine.begin() as conn:
             conn.execute(text("ALTER TABLE we_travel.destinations ADD COLUMN IF NOT EXISTS destination_type VARCHAR DEFAULT 'tours'"))
+            conn.execute(text("ALTER TABLE we_travel.destinations ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION"))
+            conn.execute(text("ALTER TABLE we_travel.destinations ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION"))
             conn.execute(text("ALTER TABLE we_travel.itinerary_docs ADD COLUMN IF NOT EXISTS description TEXT"))
             conn.execute(text("ALTER TABLE we_travel.itinerary_docs ADD COLUMN IF NOT EXISTS customer_email VARCHAR"))
             conn.execute(text("ALTER TABLE we_travel.payments ADD COLUMN IF NOT EXISTS customer_email VARCHAR"))
@@ -111,6 +113,26 @@ async def lifespan(app: FastAPI):
         print(f"Error parsing metadata descriptions: {parse_err}")
         
     Base.metadata.create_all(bind=engine)
+
+    # Backfill latitude/longitude on destinations that predate those columns,
+    # using the curated seed table. Destinations created after this point are
+    # geocoded live in DestinationService.create_destination instead.
+    try:
+        from .data.geo_seed import lookup_geo_seed
+        with engine.begin() as conn:
+            rows = conn.execute(text(
+                "SELECT id, name, country FROM we_travel.destinations WHERE latitude IS NULL OR longitude IS NULL"
+            )).fetchall()
+            for dest_id, name, country in rows:
+                match = lookup_geo_seed(name, country)
+                if match:
+                    lat, lng = match
+                    conn.execute(
+                        text("UPDATE we_travel.destinations SET latitude = :lat, longitude = :lng WHERE id = :id"),
+                        {"lat": lat, "lng": lng, "id": dest_id},
+                    )
+    except Exception as geo_err:
+        print(f"[Warning] Destination geo backfill failed: {geo_err}")
 
     # Decoupled Forms Seeder / Migration for Trips
     try:
