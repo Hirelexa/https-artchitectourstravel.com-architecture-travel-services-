@@ -1,7 +1,6 @@
 import json
 import re
-from datetime import datetime, timezone
-from sqlalchemy import func
+from sqlalchemy import func, cast, String
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from . import models, schemas
@@ -1009,7 +1008,7 @@ class ItineraryDocCRUD:
         if category:
             q = q.filter(models.ItineraryDoc.category == category)
         if status:
-            q = q.filter(models.ItineraryDoc.status.ilike(status))
+            q = q.filter(cast(models.ItineraryDoc.status, String).ilike(status))
         if search:
             q = q.filter(models.ItineraryDoc.name.ilike(f"%{search}%"))
         return q.order_by(models.ItineraryDoc.updated_at.desc()).offset(skip).limit(limit).all()
