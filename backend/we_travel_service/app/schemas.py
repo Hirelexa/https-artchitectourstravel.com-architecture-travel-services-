@@ -1467,6 +1467,8 @@ class PublicTourListItem(BaseModel):
     city: str
     country: Optional[str] = None
     continent: Optional[str] = None
+    lat: Optional[float] = None
+    lng: Optional[float] = None
     heroImage: str
     gallery: List[str] = []
     meta: List[PublicTourMetaOut] = []
@@ -1539,6 +1541,8 @@ class PublicDestinationOut(BaseModel):
     name: str
     country: str
     continent: str
+    latitude: Optional[float] = None
+    longitude: Optional[float] = None
     image: str
     description: str
     sourceUrl: Optional[str] = None
