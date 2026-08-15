@@ -1,5 +1,5 @@
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Optional, List
 from sqlalchemy.orm import Session
 from sqlalchemy import text
@@ -142,7 +142,9 @@ class TripService:
     def create_trip(db: Session, data: schemas.TripCreate) -> models.Trip:
         if not data.slug:
             data = data.model_copy(update={"slug": TripService._unique_slug(db, _slugify(data.title))})
-        return TripCRUD.create(db, data)
+        trip = TripCRUD.create(db, data)
+        TripService._sync_departure_from_dates(db, trip)
+        return trip
 
     @staticmethod
     def _unique_slug(db: Session, base: str) -> str:
@@ -152,6 +154,36 @@ class TripService:
             slug = f"{base}-{n}"
             n += 1
         return slug
+
+    @staticmethod
+    def _sync_departure_from_dates(db: Session, trip: models.Trip) -> None:
+        """A trip's own start/end date is what the admin sets while creating or
+        editing it — but "Scheduled Open Travel Packages" on the public site and
+        the admin Calendar both read real Tour rows (Manage Dates), not this
+        field. Without this, a trip saved with a date silently never shows up
+        anywhere until someone manually adds a matching date via Manage Dates.
+        So: the first time a trip gets a start_date, auto-create the matching
+        Tour row from it — after that, Manage Dates/the Calendar own it (this
+        never runs again once the trip has at least one Tour, so it won't touch
+        or duplicate whatever the admin has already scheduled by hand)."""
+        if not trip.start_date:
+            return
+        has_tours = db.query(models.Tour.id).filter(models.Tour.trip_id == trip.id).first()
+        if has_tours:
+            return
+        TourCRUD.create(db, {
+            "trip_id": trip.id,
+            "departure_date": trip.start_date,
+            "return_date": trip.end_date or trip.start_date,
+            "available_slots": trip.max_pax or 10,
+            "status": "scheduled",
+        })
+
+    @staticmethod
+    def update_trip(db: Session, trip: models.Trip, data: dict) -> models.Trip:
+        trip = TripCRUD.update(db, trip, data)
+        TripService._sync_departure_from_dates(db, trip)
+        return trip
 
     @staticmethod
     def publish_trip(db: Session, trip_id: str) -> tuple[models.Trip, bool]:
@@ -1142,32 +1174,64 @@ class AnalyticsService:
         ).count()
         completed = stored_completed + confirmed_past_departure
 
-        active_trips = db.query(models.Trip).filter(models.Trip.status == models.TripStatus.ACTIVE).count()
+        # No trip is ever actually written with status=ACTIVE — trips only ever carry
+        # DRAFT/UPCOMING/PAST — so "active" has to be derived the same way the Trips
+        # catalogue page derives it client-side (getEffectiveTripStatus in
+        # features/my-trips/utils/tripUtils.js): a non-draft trip is active if today
+        # falls within its start/end dates, or its (or its earliest scheduled tour's)
+        # departure falls in the current calendar month.
+        from sqlalchemy.orm import joinedload
 
-        # Matches the "trips"/"tours"/"both" convention already used elsewhere in the
-        # app (e.g. CataloguePage.jsx, CreateTourPage.jsx) — "both" counts toward
-        # both categories, it is not a third bucket.
+        now_aware = datetime.now(timezone.utc)
+        non_draft_trips = db.query(models.Trip).options(joinedload(models.Trip.tours)).filter(
+            models.Trip.status != models.TripStatus.DRAFT
+        ).all()
+
+        active_trips = 0
+        for trip in non_draft_trips:
+            start, end = trip.start_date, trip.end_date
+            if not start:
+                scheduled_tours = sorted(
+                    (t for t in trip.tours if t.departure_date and t.status != "cancelled"),
+                    key=lambda t: t.departure_date,
+                )
+                if scheduled_tours:
+                    start = scheduled_tours[0].departure_date
+                    end = scheduled_tours[0].return_date or start
+            if not start:
+                continue
+            end = end or start
+            if end < now_aware:
+                continue
+            is_ongoing = start <= now_aware <= end
+            is_this_month = start.year == now_aware.year and start.month == now_aware.month
+            if is_ongoing or is_this_month:
+                active_trips += 1
+
+        # A destination tagged "both" still represents one place (its trip), so it
+        # counts toward trip_destinations, not double-counted into tour_destinations
+        # too — only destinations tagged purely "tours" count as tour destinations.
+        # This keeps trip_destinations + tour_destinations == total_destinations.
         total_destinations = db.query(models.Destination).count()
-        trip_destinations = db.query(models.Destination).filter(
-            models.Destination.destination_type.in_(["trips", "both"])
-        ).count()
         tour_destinations = db.query(models.Destination).filter(
-            models.Destination.destination_type.in_(["tours", "both"])
+            models.Destination.destination_type == "tours"
         ).count()
+        trip_destinations = total_destinations - tour_destinations
 
-        booking_destination_join = db.query(models.Booking).join(
+        # A destination tagged "both" still represents one product (its trip), so a
+        # booking under it is a trip booking, not two separate bookings — only
+        # destinations tagged purely "tours" count toward tour_bookings. This keeps
+        # trip_bookings + tour_bookings == total_bookings instead of double-counting.
+        tour_bookings = db.query(models.Booking).join(
             models.Tour, models.Booking.tour_id == models.Tour.id
         ).join(
             models.Trip, models.Tour.trip_id == models.Trip.id
         ).join(
             models.Destination, models.Trip.destination_id == models.Destination.id
-        )
-        trip_bookings = booking_destination_join.filter(
-            models.Destination.destination_type.in_(["trips", "both"])
+        ).filter(
+            models.Destination.destination_type == "tours"
         ).count()
-        tour_bookings = booking_destination_join.filter(
-            models.Destination.destination_type.in_(["tours", "both"])
-        ).count()
+        trip_bookings = total_bookings - tour_bookings
 
         return {
             "total_bookings": total_bookings,

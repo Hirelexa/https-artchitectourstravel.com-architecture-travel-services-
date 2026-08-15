@@ -32,6 +32,8 @@ class PackageType(str, enum.Enum):
 
 class UserRole(str, enum.Enum):
     ADMIN = "admin"
+    MANAGER = "manager"
+    STAFF = "staff"
     CUSTOMER = "customer"
     GUIDE = "guide"
     SUPPLIER = "supplier"
@@ -57,6 +59,11 @@ class User(Base):
     email           = Column(String, unique=True, index=True)
     hashed_password = Column(String)
     full_name       = Column(String, nullable=True)
+    first_name      = Column(String, nullable=True)
+    last_name       = Column(String, nullable=True)
+    phone           = Column(String, nullable=True)
+    country         = Column(String, nullable=True)
+    job_title       = Column(String, nullable=True)
     role            = Column(Enum(UserRole), default=UserRole.CUSTOMER)
     is_active       = Column(Boolean, default=True)
     created_at      = Column(DateTime(timezone=True), server_default=func.now())
