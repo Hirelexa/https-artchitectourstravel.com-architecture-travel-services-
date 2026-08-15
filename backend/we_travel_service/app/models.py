@@ -19,12 +19,31 @@ class ContactStatus(str, enum.Enum):
     CUSTOMER = "Customer"
 
 class TripStatus(str, enum.Enum):
-    DRAFT = "draft"
-    UPCOMING = "upcoming"
-    ACTIVE = "active"
-    PAST = "past"
-    ARCHIVED = "archived"
-    CANCELLED = "cancelled"
+    DRAFT = "DRAFT"
+    UPCOMING = "UPCOMING"
+    ACTIVE = "ACTIVE"
+    PAST = "PAST"
+    ARCHIVED = "ARCHIVED"
+    CANCELLED = "CANCELLED"
+    DEACTIVATED = "DEACTIVATED"
+    PUBLISHED = "PUBLISHED"
+    DRAFT_LOWER = "draft"
+    UPCOMING_LOWER = "upcoming"
+    ACTIVE_LOWER = "active"
+    PAST_LOWER = "past"
+    ARCHIVED_LOWER = "archived"
+    CANCELLED_LOWER = "cancelled"
+    DEACTIVATED_LOWER = "deactivated"
+    PUBLISHED_LOWER = "published"
+
+    @classmethod
+    def _missing_(cls, value):
+        if isinstance(value, str):
+            val_upper = value.upper()
+            for member in cls:
+                if member.value == val_upper:
+                    return member
+        return cls.DRAFT
 
 class PackageType(str, enum.Enum):
     SHARED = "Shared"
@@ -202,7 +221,7 @@ class Trip(Base):
     slug           = Column(String, nullable=True, unique=True)
     start_date     = Column(DateTime(timezone=True), nullable=True)
     end_date       = Column(DateTime(timezone=True), nullable=True)
-    status         = Column(Enum(TripStatus), default=TripStatus.DRAFT)
+    status         = Column(Enum(TripStatus, values_callable=lambda obj: [e.value for e in obj]), default=TripStatus.DRAFT)
     trip_metadata  = Column(Text, nullable=True)
     customizable   = Column(Boolean, default=False, nullable=True)
     duration       = Column(String, nullable=True)
