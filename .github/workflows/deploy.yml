@@ -90,9 +90,11 @@ jobs:
             export ECR_IMAGE=${{ needs.build-and-push.outputs.image }}
             export TRIP_IMAGE=${{ needs.build-and-push.outputs.trip_image }}
             printf 'ECR_IMAGE=%s\nTRIP_IMAGE=%s\n' "$ECR_IMAGE" "$TRIP_IMAGE" > .ecr_image.env
+            sudo docker image prune -af || true
+            sudo docker builder prune -af || true
             sudo docker compose --env-file .env --env-file .ecr_image.env pull app trip-service
             sudo docker compose --env-file .env --env-file .ecr_image.env up -d
-            sudo docker image prune -f
+            sudo docker image prune -af || true
 
       - name: Revoke runner IP from SSH
         if: always()
