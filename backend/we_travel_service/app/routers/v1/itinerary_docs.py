@@ -20,11 +20,13 @@ def _fmt(db: Session, doc, lang: Optional[str] = None) -> dict:
         initial = owner.email[0].upper()
     else:
         initial = "?"
+    raw_status = doc.status.value if hasattr(doc.status, "value") else str(doc.status or "Draft")
+    status_str = raw_status.capitalize() if raw_status else "Draft"
     item = {
         "id": doc.id,
         "name": doc.name,
         "customer_name": doc.customer_name,
-        "status": doc.status.value if hasattr(doc.status, "value") else doc.status,
+        "status": status_str,
         "owner_id": doc.owner_id,
         "owner_name": owner_name,
         "owner_initial": initial,

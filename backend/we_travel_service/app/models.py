@@ -46,6 +46,9 @@ class ItineraryDocStatus(str, enum.Enum):
     DRAFT = "Draft"
     SHARED = "Shared"
     CONFIRMED = "Confirmed"
+    DRAFT_UPPER = "DRAFT"
+    SHARED_UPPER = "SHARED"
+    CONFIRMED_UPPER = "CONFIRMED"
 
 
 # ════════════════════════════════════════

@@ -957,7 +957,9 @@ class LibraryBlockCRUD:
 
     @staticmethod
     def create(db: Session, data: dict, owner_id: str) -> models.LibraryBlock:
-        block = models.LibraryBlock(**data, owner_id=owner_id)
+        user_exists = db.query(models.User.id).filter(models.User.id == owner_id).first()
+        valid_owner_id = owner_id if user_exists else None
+        block = models.LibraryBlock(**data, owner_id=valid_owner_id)
         db.add(block)
         db.commit()
         db.refresh(block)
@@ -1007,7 +1009,7 @@ class ItineraryDocCRUD:
         if category:
             q = q.filter(models.ItineraryDoc.category == category)
         if status:
-            q = q.filter(models.ItineraryDoc.status == status)
+            q = q.filter(models.ItineraryDoc.status.ilike(status))
         if search:
             q = q.filter(models.ItineraryDoc.name.ilike(f"%{search}%"))
         return q.order_by(models.ItineraryDoc.updated_at.desc()).offset(skip).limit(limit).all()
@@ -1018,7 +1020,12 @@ class ItineraryDocCRUD:
 
     @staticmethod
     def create(db: Session, data: dict, owner_id: str) -> models.ItineraryDoc:
-        doc = models.ItineraryDoc(**data, owner_id=owner_id)
+        user_exists = db.query(models.User.id).filter(models.User.id == owner_id).first()
+        valid_owner_id = owner_id if user_exists else None
+        if "status" in data and data["status"] is not None:
+            val = data["status"].value if hasattr(data["status"], "value") else str(data["status"])
+            data["status"] = val.upper()
+        doc = models.ItineraryDoc(**data, owner_id=valid_owner_id)
         db.add(doc)
         db.commit()
         db.refresh(doc)
@@ -1026,6 +1033,9 @@ class ItineraryDocCRUD:
 
     @staticmethod
     def update(db: Session, doc: models.ItineraryDoc, data: dict) -> models.ItineraryDoc:
+        if "status" in data and data["status"] is not None:
+            val = data["status"].value if hasattr(data["status"], "value") else str(data["status"])
+            data["status"] = val.upper()
         for k, v in data.items():
             setattr(doc, k, v)
         db.commit()
