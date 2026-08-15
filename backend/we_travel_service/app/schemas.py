@@ -493,8 +493,8 @@ class UserBriefResponse(BaseModel):
 
 class BookingResponse(BaseModel):
     id: str
-    tour_id: str
-    customer_id: str
+    tour_id: Optional[str] = None
+    customer_id: Optional[str] = None
     status: BookingStatus
     total_price: float
     deposit_paid: float

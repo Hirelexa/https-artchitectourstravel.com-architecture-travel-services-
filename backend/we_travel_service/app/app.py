@@ -24,6 +24,9 @@ async def lifespan(app: FastAPI):
             conn.execute(text("ALTER TABLE we_travel.destinations ADD COLUMN IF NOT EXISTS destination_type VARCHAR DEFAULT 'tours'"))
             conn.execute(text("ALTER TABLE we_travel.itinerary_docs ADD COLUMN IF NOT EXISTS description TEXT"))
             conn.execute(text("ALTER TABLE we_travel.itinerary_docs ADD COLUMN IF NOT EXISTS customer_email VARCHAR"))
+            conn.execute(text("UPDATE we_travel.itinerary_docs SET status = 'Draft' WHERE UPPER(status::text) = 'DRAFT'"))
+            conn.execute(text("UPDATE we_travel.itinerary_docs SET status = 'Shared' WHERE UPPER(status::text) = 'SHARED'"))
+            conn.execute(text("UPDATE we_travel.itinerary_docs SET status = 'Confirmed' WHERE UPPER(status::text) = 'CONFIRMED'"))
             conn.execute(text("ALTER TABLE we_travel.payments ADD COLUMN IF NOT EXISTS customer_email VARCHAR"))
             
             # Migration to add new metadata columns to trips
