@@ -806,7 +806,14 @@ class TripCRUD:
 
     @staticmethod
     def create(db: Session, trip: schemas.TripCreate) -> models.Trip:
-        db_trip = models.Trip(**trip.model_dump())
+        data = trip.model_dump()
+        if data.get("status"):
+            val = data["status"]
+            if hasattr(val, "value"):
+                val = val.value
+            if isinstance(val, str):
+                data["status"] = val.upper()
+        db_trip = models.Trip(**data)
         db.add(db_trip)
         db.commit()
         db.refresh(db_trip)
@@ -815,6 +822,10 @@ class TripCRUD:
     @staticmethod
     def update(db: Session, trip: models.Trip, data: dict) -> models.Trip:
         for k, v in data.items():
+            if k == "status" and v:
+                val = v.value if hasattr(v, "value") else v
+                if isinstance(val, str):
+                    v = val.upper()
             setattr(trip, k, v)
         db.commit()
         db.refresh(trip)
