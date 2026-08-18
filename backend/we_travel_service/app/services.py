@@ -133,7 +133,7 @@ class CRMService:
 #  TRIP SERVICE
 # ════════════════════════════════════════
 def _slugify(text: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    slug = re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")
     return slug or "trip"
 
 
