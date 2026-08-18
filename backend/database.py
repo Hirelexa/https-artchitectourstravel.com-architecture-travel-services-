@@ -57,5 +57,21 @@ def init_db():
             conn.execute(text("ALTER TABLE trip.inquiries ADD COLUMN IF NOT EXISTS brevo_contact_id VARCHAR"))
             conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS customizable BOOLEAN DEFAULT FALSE"))
             conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS duration VARCHAR"))
+            conn.execute(text("ALTER TABLE we_travel.users ADD COLUMN IF NOT EXISTS first_name VARCHAR"))
+            conn.execute(text("ALTER TABLE we_travel.users ADD COLUMN IF NOT EXISTS last_name VARCHAR"))
+            conn.execute(text("ALTER TABLE we_travel.users ADD COLUMN IF NOT EXISTS phone VARCHAR"))
+            conn.execute(text("ALTER TABLE we_travel.users ADD COLUMN IF NOT EXISTS country VARCHAR"))
+            conn.execute(text("ALTER TABLE we_travel.users ADD COLUMN IF NOT EXISTS job_title VARCHAR"))
     except Exception as migration_err:
         print("[Warning] Failed to run inquiries columns migration:", migration_err)
+
+    # Migration: extend the users.role enum with MANAGER/STAFF (must run outside
+    # the block above — ALTER TYPE ... ADD VALUE cannot execute in the same
+    # transaction as other statements on Postgres).
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TYPE userrole ADD VALUE IF NOT EXISTS 'MANAGER'"))
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TYPE userrole ADD VALUE IF NOT EXISTS 'STAFF'"))
+    except Exception as migration_err:
+        print("[Warning] Failed to run user role enum migration:", migration_err)

@@ -32,6 +32,10 @@ services:
       - .env
     environment:
       - PORT=8007
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      redis:
+        condition: service_started
     restart: unless-stopped
 
 volumes:

@@ -1,4 +1,5 @@
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from typing import List, Optional
 
@@ -32,7 +33,17 @@ def create_trip(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    trip = TripService.create_trip(db, data)
+    try:
+        trip = TripService.create_trip(db, data)
+    except IntegrityError as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=400,
+            detail=f"Could not create trip — check that the selected destination still exists ({e.orig})",
+        )
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=f"Failed to create trip: {e}")
     # Notifies trip-service/tours_service (webhook) and this service's own admin
     # UI (local SSE broadcast) so the new trip appears everywhere instantly.
     enqueue_and_broadcast(db, "trip.created", _trip_event_payload(trip))
@@ -78,7 +89,7 @@ def update_trip(
     trip = TripCRUD.get_by_id(db, trip_id)
     if not trip:
         raise HTTPException(status_code=404, detail="Trip not found")
-    trip = TripCRUD.update(db, trip, data.model_dump(exclude_none=True))
+    trip = TripService.update_trip(db, trip, data.model_dump(exclude_none=True))
     enqueue_and_broadcast(db, "trip.updated", _trip_event_payload(trip))
     return trip
 
