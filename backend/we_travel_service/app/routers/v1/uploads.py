@@ -1,6 +1,8 @@
+import io
 import os
 import uuid
 from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, Request
+from PIL import Image, ImageOps
 
 from ...config import settings
 from ... import schemas
@@ -19,6 +21,50 @@ ALLOWED_EXTENSIONS = {
     ".jpg", ".jpeg", ".png", ".gif", ".webp", ".pdf",
     ".mp4", ".mov", ".avi", ".webm", ".mkv", ".ogg", ".mpeg", ".mpg"
 }
+
+# GIF is excluded — most GIFs on this site are animated, and re-encoding through
+# Pillow would flatten them to a single frame.
+OPTIMIZABLE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
+MAX_DIMENSION = 2400
+JPEG_QUALITY = 82
+WEBP_QUALITY = 82
+
+
+def optimize_image(contents: bytes, ext: str) -> bytes:
+    """Downscale oversized images and re-encode them, so CMS uploads (often
+    straight off a camera/export at several MB) don't ship at full size. Falls
+    back to the original bytes on any decode/encode failure — a bad upload
+    should never 500, it should just skip optimization."""
+    try:
+        img = Image.open(io.BytesIO(contents))
+        img.load()
+    except Exception:
+        return contents
+
+    try:
+        img = ImageOps.exif_transpose(img) or img
+
+        if max(img.size) > MAX_DIMENSION:
+            img.thumbnail((MAX_DIMENSION, MAX_DIMENSION), Image.LANCZOS)
+
+        buffer = io.BytesIO()
+        if ext in (".jpg", ".jpeg"):
+            if img.mode in ("RGBA", "P", "CMYK"):
+                img = img.convert("RGB")
+            img.save(buffer, format="JPEG", quality=JPEG_QUALITY, optimize=True, progressive=True)
+        elif ext == ".png":
+            img.save(buffer, format="PNG", optimize=True)
+        elif ext == ".webp":
+            img.save(buffer, format="WEBP", quality=WEBP_QUALITY, method=6)
+        else:
+            return contents
+
+        optimized = buffer.getvalue()
+        # Only keep the re-encode if it's actually smaller — a tiny/already-compressed
+        # source image can re-encode larger.
+        return optimized if len(optimized) < len(contents) else contents
+    except Exception:
+        return contents
 
 
 @router.post("", response_model=schemas.FileUploadResponse, status_code=201)
@@ -43,6 +89,9 @@ async def upload_file(
             status_code=413,
             detail=f"File exceeds {settings.MAX_UPLOAD_SIZE_MB}MB limit.",
         )
+
+    if ext in OPTIMIZABLE_EXTENSIONS:
+        contents = optimize_image(contents, ext)
 
     # Save to local storage
     unique_name = f"{uuid.uuid4().hex}{ext}"

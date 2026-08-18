@@ -78,7 +78,7 @@ def update_trip(
     trip = TripCRUD.get_by_id(db, trip_id)
     if not trip:
         raise HTTPException(status_code=404, detail="Trip not found")
-    trip = TripCRUD.update(db, trip, data.model_dump(exclude_none=True))
+    trip = TripService.update_trip(db, trip, data.model_dump(exclude_none=True))
     enqueue_and_broadcast(db, "trip.updated", _trip_event_payload(trip))
     return trip
 

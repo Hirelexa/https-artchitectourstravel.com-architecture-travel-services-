@@ -17,6 +17,11 @@ class UserCreate(BaseModel):
     email: EmailStr
     password: str
     full_name: Optional[str] = None
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    phone: Optional[str] = None
+    country: Optional[str] = None
+    job_title: Optional[str] = None
     role: UserRole = UserRole.CUSTOMER
     is_active: bool = True
 
@@ -36,6 +41,11 @@ class UserResponse(BaseModel):
     id: str
     email: str
     full_name: Optional[str] = None
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    phone: Optional[str] = None
+    country: Optional[str] = None
+    job_title: Optional[str] = None
     role: UserRole
     is_active: bool
     created_at: datetime
@@ -46,6 +56,11 @@ class UserResponse(BaseModel):
 class UserUpdate(BaseModel):
     email: Optional[EmailStr] = None
     full_name: Optional[str] = None
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    phone: Optional[str] = None
+    country: Optional[str] = None
+    job_title: Optional[str] = None
     is_active: Optional[bool] = None
     role: Optional[UserRole] = None
 
