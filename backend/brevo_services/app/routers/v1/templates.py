@@ -4,7 +4,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ...db_config import get_db
-from ... import schemas, crud
+from ... import schemas, crud, models
 from ...middleware.auth import get_current_user, require_admin, CurrentUser
 
 router = APIRouter()
