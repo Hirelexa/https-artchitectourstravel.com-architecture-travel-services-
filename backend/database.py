@@ -55,6 +55,7 @@ def init_db():
             conn.execute(text("ALTER TABLE trip.inquiries ADD COLUMN IF NOT EXISTS country VARCHAR"))
             conn.execute(text("ALTER TABLE trip.inquiries ADD COLUMN IF NOT EXISTS favorite_destinations VARCHAR"))
             conn.execute(text("ALTER TABLE trip.inquiries ADD COLUMN IF NOT EXISTS brevo_contact_id VARCHAR"))
+            conn.execute(text("ALTER TABLE trip.inquiries ADD COLUMN IF NOT EXISTS extra_fields TEXT"))
             conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS customizable BOOLEAN DEFAULT FALSE"))
             conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS duration VARCHAR"))
             conn.execute(text("ALTER TABLE we_travel.users ADD COLUMN IF NOT EXISTS first_name VARCHAR"))
