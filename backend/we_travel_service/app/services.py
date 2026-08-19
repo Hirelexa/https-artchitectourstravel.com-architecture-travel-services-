@@ -1,3 +1,4 @@
+import json
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional, List
@@ -1137,6 +1138,79 @@ class PDFService:
         )
 
 
+_TRIP_MONTH_NAMES = {
+    "january": 1, "february": 2, "feb": 2, "march": 3, "mar": 3, "april": 4, "apr": 4,
+    "may": 5, "june": 6, "jun": 6, "july": 7, "jul": 7, "august": 8, "aug": 8,
+    "september": 9, "sep": 9, "sept": 9, "october": 10, "oct": 10,
+    "november": 11, "nov": 11, "december": 12, "dec": 12,
+}
+
+
+def _parse_loose_date(text: str):
+    """Best-effort port of the free-text date parsing in resolveTripDates (tripUtils.js)."""
+    if not text:
+        return None
+    clean = re.sub(r"(\d+)(st|nd|rd|th)", r"\1", str(text), flags=re.IGNORECASE)
+    clean = re.sub(r"^(from|to)\s+", "", clean.strip(), flags=re.IGNORECASE).strip()
+    for fmt in ("%d %B %Y", "%d %B", "%B %d %Y", "%B %d", "%d %b %Y", "%d %b", "%b %d %Y", "%b %d"):
+        try:
+            parsed = datetime.strptime(clean, fmt)
+            if "%Y" not in fmt:
+                parsed = parsed.replace(year=datetime.now().year)
+            return parsed.replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+    return None
+
+
+def _resolve_trip_metadata_dates(trip):
+    """Mirrors the trip_metadata fallback in resolveTripDates (tripUtils.js) for trips
+    with no start_date/end_date columns and no scheduled tours."""
+    if not trip.trip_metadata:
+        return None, None
+    try:
+        meta = json.loads(trip.trip_metadata) if isinstance(trip.trip_metadata, str) else trip.trip_metadata
+    except (ValueError, TypeError):
+        return None, None
+    if not isinstance(meta, dict):
+        return None, None
+
+    def _to_aware(value):
+        if not value:
+            return None
+        if isinstance(value, datetime):
+            return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+        try:
+            parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+            return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+        except ValueError:
+            return None
+
+    start = _to_aware(meta.get("departure_date"))
+    end = _to_aware(meta.get("return_date"))
+
+    dep_text = meta.get("departure_text") or meta.get("departure_time_text")
+    ret_text = meta.get("return_time_text")
+    if not start and dep_text:
+        start = _parse_loose_date(dep_text)
+        if ret_text:
+            end = _parse_loose_date(ret_text)
+
+    months = meta.get("months")
+    if not start and isinstance(months, list) and months:
+        month_idx = _TRIP_MONTH_NAMES.get(str(months[0]).strip().lower())
+        if month_idx is not None:
+            year = datetime.now().year
+            start = datetime(year, month_idx, 1, tzinfo=timezone.utc)
+            last_idx = _TRIP_MONTH_NAMES.get(str(months[-1]).strip().lower(), month_idx)
+            if last_idx == 12:
+                end = datetime(year, 12, 31, 23, 59, 59, tzinfo=timezone.utc)
+            else:
+                end = datetime(year, last_idx + 1, 1, tzinfo=timezone.utc) - timedelta(seconds=1)
+
+    return start, end
+
+
 # ════════════════════════════════════════
 #  ANALYTICS SERVICE
 # ════════════════════════════════════════
@@ -1184,7 +1258,11 @@ class AnalyticsService:
 
         now_aware = datetime.now(timezone.utc)
         non_draft_trips = db.query(models.Trip).options(joinedload(models.Trip.tours)).filter(
-            models.Trip.status != models.TripStatus.DRAFT
+            models.Trip.status.notin_([
+                models.TripStatus.DRAFT,
+                models.TripStatus.ARCHIVED,
+                models.TripStatus.CANCELLED,
+            ])
         ).all()
 
         active_trips = 0
@@ -1198,6 +1276,8 @@ class AnalyticsService:
                 if scheduled_tours:
                     start = scheduled_tours[0].departure_date
                     end = scheduled_tours[0].return_date or start
+            if not start:
+                start, end = _resolve_trip_metadata_dates(trip)
             if not start:
                 continue
             end = end or start
