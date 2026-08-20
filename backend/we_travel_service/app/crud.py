@@ -2265,7 +2265,12 @@ def _normalize_public_status(trip: models.Trip, return_date: Optional[str] = Non
 
     # Check trip_metadata JSON dates — many trips store their dates ONLY in metadata
     # (departure_date, return_date keys, or months[]) exactly as the admin portal reads them.
-    if trip.trip_metadata:
+    # Only consulted when there's no real scheduled departure (tours_with_dates) already
+    # settling the question above — months[] has no year, so re-applying it against the
+    # current year on top of a real future/past tour date silently overrides a correct
+    # answer with a wrong one (e.g. a real Jan-2027 departure was being marked "Completed"
+    # because months=["january"] resolved to Jan-2026, which is in the past).
+    if trip.trip_metadata and not tours_with_dates:
         try:
             meta = json.loads(trip.trip_metadata) if isinstance(trip.trip_metadata, str) else trip.trip_metadata
             end_date_str = None
@@ -2364,6 +2369,129 @@ def _trip_price(trip: models.Trip, metadata: dict) -> Optional[str]:
     return f"€ {min(prices):,.0f}" if prices else None
 
 
+def _to_float(raw) -> Optional[float]:
+    try:
+        return float(raw) if raw not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _to_int(raw) -> Optional[int]:
+    try:
+        return int(raw) if raw not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _wizard_packages_detailed(metadata: dict) -> List[dict]:
+    """Structured packages for the public booking wizard's "Select Package" step —
+    reads the same trip_metadata.packages the operator's Create Trip wizard writes
+    (PackageForm), which _wizard_package_prices only reduces to bare prices."""
+    out = []
+    for pkg in metadata.get("packages") or []:
+        pkg = pkg or {}
+        name = pkg.get("name")
+        price = _to_float(pkg.get("fullPrice"))
+        if not name or price is None:
+            continue
+        out.append({
+            "id": pkg.get("id") or f"pkg-{len(out)}",
+            "name": name,
+            "price": price,
+            "currency": pkg.get("currency") or "EUR",
+            "type": pkg.get("type"),
+            "min_pax": _to_int(pkg.get("min_pax")),
+            "max_pax": _to_int(pkg.get("max_pax")),
+            "description": pkg.get("description"),
+            "depositAmount": _to_float(pkg.get("depositAmount")),
+            "installmentCount": _to_int(pkg.get("installmentCount")),
+        })
+    return out
+
+
+def _wizard_packages_detailed_or_fallback(trip: models.Trip, metadata: dict) -> List[dict]:
+    detailed = _wizard_packages_detailed(metadata)
+    if detailed:
+        return detailed
+    # Legacy trips that used the old real-TripPackage-row flow instead of
+    # trip_metadata — no deposit/installment columns exist on that table.
+    return [
+        {
+            "id": p.id,
+            "name": p.name,
+            "price": p.price,
+            "currency": "EUR",
+            "type": p.type.value if hasattr(p.type, "value") else p.type,
+            "min_pax": p.min_pax,
+            "max_pax": p.max_pax,
+            "description": p.description,
+            "depositAmount": None,
+            "installmentCount": None,
+        }
+        for p in trip.packages
+        if p.price is not None
+    ]
+
+
+def _wizard_addons_detailed(metadata: dict) -> List[dict]:
+    """Structured add-ons for the public booking wizard's "Select Add-ons" step —
+    reads trip_metadata.addons (AddonRow), which _metadata_string_list only
+    flattens into a display string."""
+    out = []
+    for addon in metadata.get("addons") or []:
+        addon = addon or {}
+        if addon.get("enabled") is False:
+            continue
+        name = addon.get("name")
+        price = _to_float(addon.get("price"))
+        if not name or price is None:
+            continue
+        out.append({
+            "id": addon.get("id") or f"addon-{len(out)}",
+            "name": name,
+            "price": price,
+            "currency": addon.get("currency") or "EUR",
+            "description": addon.get("description"),
+            "depositAmount": _to_float(addon.get("depositAmount")),
+            "installmentCount": _to_int(addon.get("installmentCount")),
+        })
+    return out
+
+
+def find_metadata_package(trip: models.Trip, metadata: dict, package_id: Optional[str]) -> Optional[dict]:
+    if not package_id:
+        return None
+    for pkg in _wizard_packages_detailed_or_fallback(trip, metadata):
+        if pkg["id"] == package_id:
+            return pkg
+    return None
+
+
+def get_or_create_package_row(db: Session, trip: models.Trip, package: dict) -> models.TripPackage:
+    """Lazily sync a trip_metadata package into a real TripPackage row the first
+    time it's actually booked, purely so Booking.package_id (and the existing
+    booking.package.name admin display path) keep working without requiring the
+    operator wizard to write real DB rows up front — mirrors _get_or_create_tour
+    in public_bookings.py."""
+    for existing in trip.packages:
+        if existing.name == package["name"] and existing.price == package["price"]:
+            return existing
+    pkg_type = package.get("type")
+    row = models.TripPackage(
+        trip_id=trip.id,
+        name=package["name"],
+        price=package["price"],
+        type=models.PackageType(pkg_type) if pkg_type in ("Shared", "Private") else models.PackageType.SHARED,
+        min_pax=package.get("min_pax"),
+        max_pax=package.get("max_pax"),
+        description=package.get("description"),
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
 def _trip_dates(trip: models.Trip) -> Optional[str]:
     if trip.start_date and trip.end_date:
         return f"{trip.start_date.strftime('%d %b %Y')} - {trip.end_date.strftime('%d %b %Y')}"
@@ -2426,6 +2554,12 @@ def _trip_program(trip: models.Trip) -> list:
 
 
 def _trip_booking_conditions(trip: models.Trip, metadata: dict) -> list:
+    # Real booking-conditions text (deposit schedule, payment deadlines, etc.), where it
+    # exists, is always more informative than an auto-generated price restatement -- prefer
+    # it. Only fall back to summarizing trip.packages when no real text was ever captured.
+    real = _metadata_string_list(metadata.get("bookingConditions"))
+    if real:
+        return real
     conditions = [
         f"{p.name} ({p.type.value if hasattr(p.type, 'value') else p.type}): € {p.price:,.0f}"
         for p in trip.packages
@@ -2566,6 +2700,8 @@ def trip_to_public_detail(trip: models.Trip, related_slugs: list, db: Optional[S
     item["included"] = _split_lines(trip.includes) or _metadata_string_list(metadata.get("includedItems"))
     item["notIncluded"] = _split_lines(trip.excludes) or _metadata_string_list(metadata.get("notIncludedItems"))
     item["addons"] = _metadata_string_list(metadata.get("addons"))
+    item["packages"] = _wizard_packages_detailed_or_fallback(trip, metadata)
+    item["addonsDetailed"] = _wizard_addons_detailed(metadata)
     item["checkoutQuestions"] = metadata.get("checkoutQuestions") or []
     item["tasks"] = metadata.get("tasks") or []
     return item
@@ -2589,6 +2725,7 @@ class PublicTourCRUD:
         limit: Optional[int] = None,
         page: Optional[int] = None,
         site: Optional[str] = None,
+        source: Optional[str] = None,
     ):
         query = PublicTourCRUD._base_query(db)
         if slugs:
@@ -2598,6 +2735,8 @@ class PublicTourCRUD:
         query = query.order_by(models.Trip.created_at.desc())
 
         trips = [t for t in query.all() if PublicTourCRUD._is_public(t, site)]
+        if source:
+            trips = [t for t in trips if t.slug and _parse_trip_metadata(t).get("source") == source]
         total = len(trips)
         if page is not None:
             page = max(page, 1)
