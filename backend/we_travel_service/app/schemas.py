@@ -1476,6 +1476,34 @@ class PublicTourDeparture(BaseModel):
     returnDate: Optional[str] = None
     availableSlots: int
 
+class PublicPackageOut(BaseModel):
+    """Structured package option for the public booking wizard's "Select Package"
+    step — built from Trip.trip_metadata (see crud._wizard_packages_detailed), the
+    same data the operator's Create Trip wizard already captures."""
+    id: str
+    name: str
+    price: float
+    currency: str = "EUR"
+    type: Optional[str] = None
+    min_pax: Optional[int] = None
+    max_pax: Optional[int] = None
+    description: Optional[str] = None
+    depositAmount: Optional[float] = None
+    installmentCount: Optional[int] = None
+
+
+class PublicAddonOut(BaseModel):
+    """Structured add-on option for the public booking wizard's "Select Add-ons"
+    step — built from Trip.trip_metadata (see crud._wizard_addons_detailed)."""
+    id: str
+    name: str
+    price: float
+    currency: str = "EUR"
+    description: Optional[str] = None
+    depositAmount: Optional[float] = None
+    installmentCount: Optional[int] = None
+
+
 class PublicTourListItem(BaseModel):
     slug: str
     title: str
@@ -1540,6 +1568,11 @@ class PublicTourDetail(PublicTourListItem):
     included: List[str] = []
     notIncluded: List[str] = []
     addons: List[str] = []
+    # Structured versions of packages/addons for the public booking wizard — the
+    # customer-facing "Select Package" / "Select Add-ons" steps read these instead
+    # of parsing prices back out of the display strings above.
+    packages: List[PublicPackageOut] = []
+    addonsDetailed: List[PublicAddonOut] = []
     checkoutQuestions: List[dict] = []
     tasks: List[dict] = []
 

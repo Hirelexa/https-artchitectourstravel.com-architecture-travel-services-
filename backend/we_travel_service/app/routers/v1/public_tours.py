@@ -23,11 +23,12 @@ def list_public_tours(
     limit: Optional[int] = None,
     page: Optional[int] = None,
     site: Optional[str] = None,
+    source: Optional[str] = None,
     lang: Optional[str] = None,
     db: Session = Depends(get_db),
 ):
     trips, total, page, limit = PublicTourCRUD.list_public_trips(
-        db, slugs=_split_csv(slugs), city=city, limit=limit, page=page, site=site
+        db, slugs=_split_csv(slugs), city=city, limit=limit, page=page, site=site, source=source
     )
     data = [
         trip_to_public_list_item(t, PublicTourCRUD.related_slugs(db, t), db)
