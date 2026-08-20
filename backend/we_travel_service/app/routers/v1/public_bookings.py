@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from ...db_config import get_db
 from ... import models
 from ...config import settings
+from ... import crud as crud_module
 from ...crud import TourCRUD, BookingCRUD, PaymentCRUD, InvoiceCRUD
 from ...services import PaymentService, PDFService
 from ...utils.security import hash_password
@@ -72,6 +73,8 @@ class PublicBookingCreate(BaseModel):
     participants: list[PublicParticipant] | None = None
     addons: list[PublicAddon] | None = None
     paymentAmountType: str = "full"
+    # id of one of PublicTourDetail.packages, selected on the "Select Package" step.
+    packageId: str | None = None
 
 
 class PublicBookingResponse(BaseModel):
@@ -134,6 +137,11 @@ def _price_per_traveler(trip: models.Trip) -> float:
     return min(prices) if prices else _FALLBACK_PRICE_PER_TRAVELER
 
 
+# Used only when a booking has no package selected/matched — keeps older trips
+# (or a malformed packageId) bookable instead of hard-failing.
+_FALLBACK_DEPOSIT_PER_TRAVELER = 500.0
+
+
 @router.post("", response_model=PublicBookingResponse, status_code=201)
 def create_public_booking(
     data: PublicBookingCreate,
@@ -149,8 +157,16 @@ def create_public_booking(
         raise HTTPException(status_code=400, detail="Not enough slots available for this departure")
 
     guest = _get_or_create_guest(db, data.name, data.email)
+
+    # Resolve the selected package (from Trip.trip_metadata.packages, or a legacy
+    # real TripPackage row) — drives per-traveler price and the deposit schedule
+    # instead of the trip-wide min() price / hardcoded €500 deposit.
+    metadata = crud_module._parse_trip_metadata(trip)
+    package = crud_module.find_metadata_package(trip, metadata, data.packageId)
+
     # Calculate base price and add-ons
-    base_price = _price_per_traveler(trip) * data.travelers
+    price_per_traveler = package["price"] if package else _price_per_traveler(trip)
+    base_price = price_per_traveler * data.travelers
     addons_total = 0.0
     if data.addons:
         for addon in data.addons:
@@ -159,10 +175,16 @@ def create_public_booking(
 
     total_price = round(base_price + addons_total, 2)
 
-    # Calculate deposit vs full payment
-    deposit_required = 500.0 * data.travelers
+    # Calculate deposit vs full payment — from the selected package's configured
+    # deposit when available, otherwise the fallback flat rate.
+    deposit_per_traveler = (
+        package.get("depositAmount") if package and package.get("depositAmount") else _FALLBACK_DEPOSIT_PER_TRAVELER
+    )
+    deposit_required = deposit_per_traveler * data.travelers
     if deposit_required > total_price:
         deposit_required = total_price
+
+    package_row = crud_module.get_or_create_package_row(db, trip, package) if package else None
 
     amount_to_pay = total_price
     if data.paymentAmountType == "deposit":
@@ -177,21 +199,24 @@ def create_public_booking(
     booking = BookingCRUD.create(db, {
         "tour_id": tour.id,
         "customer_id": guest.id,
+        "package_id": package_row.id if package_row else None,
         "total_price": total_price,
         "deposit_paid": 0.0,
         "balance_due": total_price,
         "notes": booking_notes,
     })
 
-    # Add participants
+    # Add participants — booking-level add-ons are attached to every participant so
+    # admin's Manage Trip participants table (which reads BookingParticipant.extra_data)
+    # shows what was purchased instead of always rendering "—".
+    addon_names = [a.name for a in data.addons] if data.addons else []
     if data.participants:
-        import json
         for p in data.participants:
             # We assume dob is string or None, nationality is not in PublicParticipant but could be
             extra = {}
             if p.address: extra["address"] = p.address
             if p.notes: extra["notes"] = p.notes
-            
+
             BookingCRUD.add_participant(db, booking.id, {
                 "first_name": p.firstName,
                 "last_name": p.lastName,
@@ -199,6 +224,7 @@ def create_public_booking(
                 "phone": p.phone,
                 "passport_number": p.passportNumber,
                 "dob": p.dob, # string ISO
+                "addons": addon_names,
                 # extra_data will be populated by _participant_fields_to_extra inside add_participant but we can just let add_participant do it
             })
 
