@@ -7,7 +7,7 @@ from .routers.v1 import (
     auth, crm, trips, tours, bookings, payments,
     portal, content, ai, analytics, uploads, users, network,
     itinerary_docs, library_blocks, public_tours, public_destinations, public_bookings,
-    marketing, site_reviews, resources, suppliers, guides, site_stats,
+    marketing, site_reviews, resources, suppliers, guides, site_stats, public_settings,
 )
 from .realtime import models as realtime_models  # noqa: F401 - registers webhook_outbox/webhook_inbox on Base
 from .realtime.receiver import router as webhooks_router
@@ -270,6 +270,7 @@ app.include_router(tours.router,     prefix="/api/v1/tours",      tags=["Tours"]
 app.include_router(public_tours.router, prefix="/api/v1/public/tours", tags=["Public Tours"])
 app.include_router(public_destinations.router, prefix="/api/v1/public/destinations", tags=["Public Destinations"])
 app.include_router(public_bookings.router, prefix="/api/v1/public/bookings", tags=["Public Bookings"])
+app.include_router(public_settings.router, prefix="/api/v1/public/settings", tags=["Public Settings"])
 app.include_router(bookings.router,  prefix="/api/v1/bookings",   tags=["Bookings"])
 app.include_router(payments.router,  prefix="/api/v1/payments",   tags=["Payments"])
 app.include_router(suppliers.router, prefix="/api/v1/suppliers",  tags=["Suppliers"])

@@ -774,6 +774,21 @@ class NotificationSettings(Base):
     updated_at         = Column(DateTime(timezone=True), onupdate=func.now())
 
 
+class CompanySettings(Base):
+    """Single-row table of company-wide info shown to customers during checkout
+    (currently just the bank-transfer receiving account) -- was previously
+    hardcoded in the frontend. Not per-user, not per-trip: one physical bank
+    account for the whole business."""
+    __tablename__ = "company_settings"
+    id                  = Column(String, primary_key=True, default=generate_uuid)
+    bank_account_holder = Column(String)
+    bank_iban           = Column(String)
+    bank_swift          = Column(String)
+    bank_name           = Column(String)
+    created_at          = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at          = Column(DateTime(timezone=True), onupdate=func.now())
+
+
 class WidgetConfig(Base):
     __tablename__ = "widget_configs"
     id                      = Column(String, primary_key=True, default=generate_uuid)

@@ -1519,6 +1519,11 @@ class PublicTourListItem(BaseModel):
     # Real bookable departures (we_travel_service.Tour rows) — powers the trip card's
     # calendar button on /trips as well as the detail page's date picker.
     departures: List[PublicTourDeparture] = []
+    # Rough next-occurrence estimate (YYYY-MM-DD) derived from trip_metadata.months[]
+    # when no real Tour row exists yet — a low-confidence marketing-only fallback so
+    # trips without a formal booking date can still be sorted chronologically
+    # (e.g. "More departures"). Never a real bookable date -- see crud._estimated_next_date.
+    estimatedNextDate: Optional[str] = None
     status: Optional[str] = None
     price: Optional[str] = None
     # Derived from the trip's soonest real Tour departure (falls back to the
@@ -1596,6 +1601,12 @@ class PublicDestinationOut(BaseModel):
     sourceUrl: Optional[str] = None
     is_featured: Optional[bool] = False
     destination_type: Optional[str] = None
+
+class BankTransferSettings(BaseModel):
+    bankAccountHolder: Optional[str] = None
+    bankIban: Optional[str] = None
+    bankSwift: Optional[str] = None
+    bankName: Optional[str] = None
 
 class PublicDestinationListResponse(BaseModel):
     data: List[PublicDestinationOut]
