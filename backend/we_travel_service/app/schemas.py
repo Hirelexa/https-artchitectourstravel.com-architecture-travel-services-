@@ -1525,6 +1525,9 @@ class PublicTourListItem(BaseModel):
     # (e.g. "More departures"). Never a real bookable date -- see crud._estimated_next_date.
     estimatedNextDate: Optional[str] = None
     status: Optional[str] = None
+    # See crud.trip_to_public_list_item -- "Book Now" vs "Book This Tour", sourced
+    # from the WordPress import's checkout-widget presence, not hardcoded.
+    bookingCtaLabel: Optional[str] = None
     price: Optional[str] = None
     # Derived from the trip's soonest real Tour departure (falls back to the
     # wizard's manual start_date/end_date range when no departure is scheduled

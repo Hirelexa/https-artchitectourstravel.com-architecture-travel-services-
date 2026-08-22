@@ -2181,6 +2181,10 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
         "departures": _trip_departures(trip),
         "estimatedNextDate": _estimated_next_date(metadata),
         "status": _normalize_public_status(trip, return_date),
+        # WordPress-sourced booking CTA label: "Book Now" when the trip has a real
+        # checkout-widget integration, "Book This Tour" (generic/contact-based
+        # fallback) otherwise -- see metadata.ctaLabel, set at import time.
+        "bookingCtaLabel": metadata.get("ctaLabel") or None,
         "price": _trip_price(trip, metadata),
         "dates": dates,
         "month": month,
