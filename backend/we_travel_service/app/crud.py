@@ -806,7 +806,14 @@ class TripCRUD:
 
     @staticmethod
     def create(db: Session, trip: schemas.TripCreate) -> models.Trip:
-        db_trip = models.Trip(**trip.model_dump())
+        data = trip.model_dump()
+        if data.get("status"):
+            val = data["status"]
+            if hasattr(val, "value"):
+                val = val.value
+            if isinstance(val, str):
+                data["status"] = val.upper()
+        db_trip = models.Trip(**data)
         db.add(db_trip)
         db.commit()
         db.refresh(db_trip)
@@ -815,6 +822,10 @@ class TripCRUD:
     @staticmethod
     def update(db: Session, trip: models.Trip, data: dict) -> models.Trip:
         for k, v in data.items():
+            if k == "status" and v:
+                val = v.value if hasattr(v, "value") else v
+                if isinstance(val, str):
+                    v = val.upper()
             setattr(trip, k, v)
         db.commit()
         db.refresh(trip)
@@ -988,7 +999,9 @@ class LibraryBlockCRUD:
 
     @staticmethod
     def create(db: Session, data: dict, owner_id: str) -> models.LibraryBlock:
-        block = models.LibraryBlock(**data, owner_id=owner_id)
+        user_exists = db.query(models.User.id).filter(models.User.id == owner_id).first()
+        valid_owner_id = owner_id if user_exists else None
+        block = models.LibraryBlock(**data, owner_id=valid_owner_id)
         db.add(block)
         db.commit()
         db.refresh(block)
@@ -1038,7 +1051,7 @@ class ItineraryDocCRUD:
         if category:
             q = q.filter(models.ItineraryDoc.category == category)
         if status:
-            q = q.filter(models.ItineraryDoc.status == status)
+            q = q.filter(cast(models.ItineraryDoc.status, String).ilike(status))
         if search:
             q = q.filter(models.ItineraryDoc.name.ilike(f"%{search}%"))
         return q.order_by(models.ItineraryDoc.updated_at.desc()).offset(skip).limit(limit).all()
@@ -1049,7 +1062,12 @@ class ItineraryDocCRUD:
 
     @staticmethod
     def create(db: Session, data: dict, owner_id: str) -> models.ItineraryDoc:
-        doc = models.ItineraryDoc(**data, owner_id=owner_id)
+        user_exists = db.query(models.User.id).filter(models.User.id == owner_id).first()
+        valid_owner_id = owner_id if user_exists else None
+        if "status" in data and data["status"] is not None:
+            val = data["status"].value if hasattr(data["status"], "value") else str(data["status"])
+            data["status"] = val.upper()
+        doc = models.ItineraryDoc(**data, owner_id=valid_owner_id)
         db.add(doc)
         db.commit()
         db.refresh(doc)
@@ -1057,6 +1075,9 @@ class ItineraryDocCRUD:
 
     @staticmethod
     def update(db: Session, doc: models.ItineraryDoc, data: dict) -> models.ItineraryDoc:
+        if "status" in data and data["status"] is not None:
+            val = data["status"].value if hasattr(data["status"], "value") else str(data["status"])
+            data["status"] = val.upper()
         for k, v in data.items():
             setattr(doc, k, v)
         db.commit()
