@@ -1,7 +1,7 @@
 import json
 import re
-from datetime import datetime, timezone
-from sqlalchemy import func, cast, String
+from datetime import date, datetime, timezone
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from . import models, schemas
@@ -2200,7 +2200,12 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
         "meta": _trip_meta_rows(trip),
         "relatedSlugs": related_slugs,
         "departures": _trip_departures(trip),
+        "estimatedNextDate": _estimated_next_date(metadata),
         "status": _normalize_public_status(trip, return_date),
+        # WordPress-sourced booking CTA label: "Book Now" when the trip has a real
+        # checkout-widget integration, "Book This Tour" (generic/contact-based
+        # fallback) otherwise -- see metadata.ctaLabel, set at import time.
+        "bookingCtaLabel": metadata.get("ctaLabel") or None,
         "price": _trip_price(trip, metadata),
         "dates": dates,
         "month": month,
@@ -2650,6 +2655,32 @@ def _metadata_transport_list(items) -> list:
 
 
 _BOOKABLE_TOUR_STATUSES = {"scheduled", "confirmed"}
+
+
+_MONTH_NUMBERS = {
+    "january": 1, "february": 2, "march": 3, "april": 4, "may": 5, "june": 6,
+    "july": 7, "august": 8, "september": 9, "october": 10, "november": 11, "december": 12,
+}
+
+
+def _estimated_next_date(metadata: dict) -> Optional[str]:
+    """For trips with no real scheduled Tour row yet (no formal departure booked),
+    estimate a rough next-occurrence date from trip_metadata.months[] -- a WordPress
+    'this trip typically runs in X' marketing field, not a real booking date. Used
+    only as a low-confidence fallback so such trips can still be chronologically
+    sorted (e.g. in "More departures"), never presented as an actual bookable date."""
+    months = metadata.get("months") or []
+    if not months:
+        return None
+    today = datetime.now(timezone.utc).date()
+    candidates = []
+    for m in months:
+        month_num = _MONTH_NUMBERS.get(str(m).strip().lower())
+        if not month_num:
+            continue
+        year = today.year if month_num >= today.month else today.year + 1
+        candidates.append(date(year, month_num, 1))
+    return min(candidates).isoformat() if candidates else None
 
 
 def _trip_departures(trip: models.Trip) -> list:
