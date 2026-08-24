@@ -123,7 +123,7 @@ def get_recipient_emails(db: Session, target_list: str):
 
 def send_bulk_campaign_emails(campaign_id: str):
     from sqlalchemy.orm import sessionmaker
-    from ...integrations.smtp import SMTPClient
+    from backend.brevo_services.app.integrations.smtp import SMTPClient  # shared client (plan Step 19)
     SessionLocal = sessionmaker(bind=engine)
     db = SessionLocal()
 

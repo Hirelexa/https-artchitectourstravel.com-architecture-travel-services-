@@ -44,6 +44,10 @@ class Settings(BaseSettings):
     UPLOAD_DIR: str = "uploads_brevo"
     MAX_UPLOAD_SIZE_MB: int = 20
 
+    # Rate limiting for public, unauthenticated endpoints (form submit, etc.)
+    PUBLIC_ENDPOINT_RATE_LIMIT_MAX: int = 5
+    PUBLIC_ENDPOINT_RATE_LIMIT_WINDOW_SECONDS: int = 3600
+
     # Cloudinary
     CLOUDINARY_CLOUD_NAME: Optional[str] = None
     CLOUDINARY_API_KEY: Optional[str] = None

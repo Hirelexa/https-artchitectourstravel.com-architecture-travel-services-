@@ -1,8 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from pydantic import BaseModel, EmailStr
-import smtplib
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
 from ...config import settings
 from sqlalchemy.orm import Session
 from typing import List
@@ -409,14 +406,11 @@ def delete_calendar_event(
 
 
 def dispatch_inquiry_reply_email(to_email: str, subject: str, body: str):
-    try:
-        msg = MIMEMultipart("alternative")
-        msg["Subject"] = subject
-        msg["From"] = settings.SMTP_USER
-        msg["To"] = to_email
-
-        # Format body to HTML (preserving newlines as <br>)
-        html_content = f"""<!DOCTYPE html>
+    """Same branded HTML template as before; the raw smtplib transmission
+    (this service's third independent copy of it) now delegates to the one
+    shared SMTP client (plan Step 19 — production hardening / email-sender
+    consolidation)."""
+    html_content = f"""<!DOCTYPE html>
 <html>
 <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
   <div style="max-width: 600px; margin: 20px auto; padding: 20px; border: 1px solid #ddd; border-radius: 8px; background-color: #fff;">
@@ -434,20 +428,12 @@ def dispatch_inquiry_reply_email(to_email: str, subject: str, body: str):
 </body>
 </html>
 """
-        part = MIMEText(html_content, "html")
-        msg.attach(part)
-
-        server = smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=15)
-        if settings.SMTP_PORT == 587 or not settings.SMTP_SECURE:
-            server.starttls()
-        if settings.SMTP_USER and settings.SMTP_PASS:
-            server.login(settings.SMTP_USER, settings.SMTP_PASS)
-        
-        server.sendmail(settings.SMTP_USER, to_email, msg.as_string())
-        server.quit()
+    from backend.brevo_services.app.integrations.smtp import SMTPClient
+    ok = SMTPClient.send(to=to_email, subject=subject, body=html_content, sender={"email": settings.SMTP_USER})
+    if ok:
         print(f"[CRM Reply] Successfully sent reply email to {to_email}")
-    except Exception as e:
-        print(f"[CRM Reply Error] Failed to send reply email to {to_email}: {e}")
+    else:
+        print(f"[CRM Reply Error] Failed to send reply email to {to_email}")
 
 
 class InquiryReplyRequest(BaseModel):

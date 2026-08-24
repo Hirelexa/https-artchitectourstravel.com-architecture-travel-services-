@@ -1,18 +1,82 @@
-from typing import List
+from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ...db_config import get_db
 from ... import schemas, crud, models
+from ...email_service import EmailService
 from ...middleware.auth import get_current_user, require_admin, CurrentUser
 
 router = APIRouter()
 
 
 @router.get("", response_model=List[schemas.TemplateResponse])
-def list_templates(db: Session = Depends(get_db), current_user: CurrentUser = Depends(get_current_user)):
-    return crud.TemplateCRUD.get_all(db)
+def list_templates(
+    include_archived: bool = False,
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    return crud.TemplateCRUD.get_all(db, include_archived=include_archived)
+
+
+@router.post("/{template_id}/archive", response_model=schemas.TemplateResponse)
+def archive_template(
+    template_id: str, db: Session = Depends(get_db), current_user: CurrentUser = Depends(require_admin)
+):
+    obj = crud.TemplateCRUD.archive(db, template_id)
+    if not obj:
+        raise HTTPException(status_code=404, detail="Template not found")
+    return obj
+
+
+@router.post("/{template_id}/unarchive", response_model=schemas.TemplateResponse)
+def unarchive_template(
+    template_id: str, db: Session = Depends(get_db), current_user: CurrentUser = Depends(require_admin)
+):
+    obj = crud.TemplateCRUD.unarchive(db, template_id)
+    if not obj:
+        raise HTTPException(status_code=404, detail="Template not found")
+    return obj
+
+
+@router.get("/{template_id}/preview", response_model=schemas.TemplatePreviewResponse)
+def preview_template(
+    template_id: str,
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    """Renders the template with sample variables filled in so an admin can
+    see how {{tokens}} resolve without sending anything."""
+    template = crud.TemplateCRUD.get_by_id(db, template_id)
+    if not template:
+        raise HTTPException(status_code=404, detail="Template not found")
+    from ...services import render_template
+    sample = {
+        "first_name": "Alex", "last_name": "Traveler", "email": "alex@example.com",
+        "trip_name": "Sample Trip", "destination": "Sample Destination",
+        "booking_reference": "SAMPLE-0000", "company_name": "Artchitectours",
+    }
+    subject, content = render_template(template.subject, template.content, sample)
+    return schemas.TemplatePreviewResponse(subject=subject, content=content)
+
+
+@router.post("/{template_id}/test-send", status_code=202)
+def test_send_template(
+    template_id: str,
+    data: schemas.TemplateTestSendRequest,
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(require_admin),
+):
+    template = crud.TemplateCRUD.get_by_id(db, template_id)
+    if not template:
+        raise HTTPException(status_code=404, detail="Template not found")
+    from ...services import render_template
+    subject, content = render_template(template.subject, template.content, data.variables)
+    ok = EmailService.send_test(data.to_email, f"[TEST] {subject}", content)
+    if not ok:
+        raise HTTPException(status_code=502, detail="Test send failed — check SMTP configuration")
+    return {"status": "sent"}
 
 
 @router.post("", response_model=schemas.TemplateResponse, status_code=201)

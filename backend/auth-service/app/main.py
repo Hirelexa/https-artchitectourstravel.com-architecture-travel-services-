@@ -14,40 +14,27 @@ def seed_initial_data(db: Session):
     crud.seed_roles_and_permissions(db)
 
 import random
-import smtplib
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
 
 otp_store = {}
 
 def send_otp_email(to_email: str, otp_code: str):
-    smtp_host = os.getenv("SMTP_HOST", "smtp.gmail.com")
-    smtp_port = int(os.getenv("SMTP_PORT", "587"))
-    smtp_user = os.getenv("SMTP_USER", "")
-    smtp_pass = os.getenv("SMTP_PASS", "")
-    smtp_from = os.getenv("SMTP_FROM", smtp_user or "info@hirelexa.com")
-    
+    """Delegates the actual SMTP transmission to the one shared SMTP client
+    (plan Step 19 — production hardening / email-sender consolidation).
+    Subject/body and the dev-fallback-to-console behavior are unchanged from
+    before; only the duplicated smtplib/MIME boilerplate is gone."""
+    if not (os.getenv("SMTP_USER") and os.getenv("SMTP_PASS")):
+        print(f"[OTP DEV FALLBACK] OTP for {to_email} is {otp_code}")
+        return
+
+    from backend.brevo_services.app.integrations.smtp import SMTPClient
+
     subject = "Your Verification Code — Artchitectours"
     body = f"Hello,\n\nYour verification code is: {otp_code}\n\nThis code will expire in 10 minutes.\n\nThank you,\nArtchitectours Team"
-    
-    msg = MIMEMultipart()
-    msg["From"] = smtp_from
-    msg["To"] = to_email
-    msg["Subject"] = subject
-    msg.attach(MIMEText(body, "plain"))
-    
-    try:
-        if smtp_user and smtp_pass:
-            server = smtplib.SMTP(smtp_host, smtp_port, timeout=10)
-            server.starttls()
-            server.login(smtp_user, smtp_pass)
-            server.sendmail(smtp_from, [to_email], msg.as_string())
-            server.quit()
-            print(f"[OTP] Sent verification email to {to_email}")
-        else:
-            print(f"[OTP DEV FALLBACK] OTP for {to_email} is {otp_code}")
-    except Exception as err:
-        print(f"[OTP ERROR] Failed to send email via SMTP ({err}). OTP for {to_email} is {otp_code}")
+    ok = SMTPClient.send(to=to_email, subject=subject, body=body)
+    if ok:
+        print(f"[OTP] Sent verification email to {to_email}")
+    else:
+        print(f"[OTP ERROR] Failed to send email via SMTP. OTP for {to_email} is {otp_code}")
 
 @router.post("/api/v1/auth/send-otp")
 def send_otp(payload: schemas.SendOTPSchema, db: Session = Depends(get_db)):

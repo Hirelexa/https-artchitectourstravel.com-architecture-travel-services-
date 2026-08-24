@@ -1,44 +1,15 @@
-import smtplib
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
-from ..config import settings
-
 def send_smtp_email(to_email: str, subject: str, html_body: str):
-    """
-    Sends an email using standard library smtplib with TLS.
-    """
-    try:
-        from_sender = settings.smtp_from or settings.smtp_user or "info@hirelexa.com"
-        
-        msg = MIMEMultipart("alternative")
-        msg["Subject"] = subject
-        msg["From"] = from_sender
-        msg["To"] = to_email
-
-        # Attach HTML content
-        part = MIMEText(html_body, "html")
-        msg.attach(part)
-
-        # Connect to server
-        host = settings.smtp_host or "smtp.gmail.com"
-        port = settings.smtp_port or 587
-        server = smtplib.SMTP(host, port, timeout=15)
-        
-        # Start TLS if required/supported
-        if port == 587 or not settings.smtp_secure:
-            server.starttls()
-            
-        # Log in if user/pass are provided
-        if settings.smtp_user and settings.smtp_pass:
-            server.login(settings.smtp_user, settings.smtp_pass)
-            
-        server.sendmail(from_sender, to_email, msg.as_string())
-        server.quit()
+    """Delegates the actual SMTP transmission to the one shared SMTP client
+    (plan Step 19 — production hardening / email-sender consolidation);
+    this service's own duplicate smtplib/MIME boilerplate is gone, the
+    template lookup below (_predefined_template) is unchanged."""
+    from backend.brevo_services.app.integrations.smtp import SMTPClient
+    ok = SMTPClient.send(to=to_email, subject=subject, body=html_body)
+    if ok:
         print(f"[Email Service] Successfully sent email to {to_email}")
-        return True
-    except Exception as e:
-        print(f"[Email Service Error] Failed to send email to {to_email}: {e}")
-        return False
+    else:
+        print(f"[Email Service Error] Failed to send email to {to_email}")
+    return ok
 
 def _predefined_template(name: str):
     """Looks up a predefined template row from brevo.templates (shared Postgres

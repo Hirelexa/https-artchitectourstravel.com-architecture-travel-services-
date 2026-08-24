@@ -52,6 +52,16 @@ async def lifespan(app: FastAPI):
             conn.execute(text("ALTER TABLE tours.cms_section_translations ADD COLUMN IF NOT EXISTS image_url VARCHAR(1000) NULL"))
             conn.execute(text("ALTER TABLE tours.cms_section_item_translations ADD COLUMN IF NOT EXISTS image_url VARCHAR(1000) NULL"))
             conn.execute(text("ALTER TABLE tours.cms_section_item_translations ADD COLUMN IF NOT EXISTS link_url VARCHAR(1000) NULL"))
+            # CRM inquiry lifecycle (plan Step 5 / Phase 2)
+            conn.execute(text("ALTER TABLE tours.inquiries ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ"))
+            conn.execute(text("ALTER TABLE tours.inquiries ADD COLUMN IF NOT EXISTS assigned_user_id VARCHAR(64)"))
+            conn.execute(text("ALTER TABLE tours.inquiries ALTER COLUMN status SET DEFAULT 'New'"))
+            conn.execute(text("ALTER TABLE tours.inquiries DROP CONSTRAINT IF EXISTS inquiry_status_check"))
+            conn.execute(text(
+                "ALTER TABLE tours.inquiries ADD CONSTRAINT inquiry_status_check "
+                "CHECK (status IN ('received', 'in_review', 'responded', 'closed', "
+                "'New', 'In Progress', 'Qualified', 'Converted', 'Closed', 'Lost'))"
+            ))
     except Exception as e:
         print(f"[Warning] DDL migration for translation tables failed: {e}")
     Base.metadata.create_all(bind=engine)

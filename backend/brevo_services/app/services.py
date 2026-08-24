@@ -1,35 +1,45 @@
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy.exc import IntegrityError
-
 from . import models, crud
 from .db_config import SessionLocal
 from .integrations.brevo import BrevoClient
 from .integrations.smtp import SMTPClient
 from .integrations.sms import SmsClient
+from .email_service import EmailService
 
 
-def _personalize(content: str, contact: models.Contact) -> str:
-    first = contact.first_name or "Subscriber"
-    last = contact.last_name or ""
-    return (
-        content.replace("{{first_name}}", first)
-        .replace("{{FIRSTNAME}}", first)
-        .replace("{{last_name}}", last)
-        .replace("{{LASTNAME}}", last)
-        .replace("{{email}}", contact.email)
-    )
+def personalize(content: str, contact: "models.Contact | None" = None, extra: dict | None = None) -> str:
+    """Fills {{variable}} tokens in template/campaign/automation content.
+    Combines contact fields (first_name, last_name, email, phone, country,
+    language — both snake_case and the legacy UPPERCASE aliases some existing
+    templates use) with arbitrary extra variables a caller supplies (e.g.
+    trip_name, destination, booking_reference, company_name). Unknown tokens
+    are left as-is — templates are free-form admin content, not a strict
+    schema (plan Step 7 — generalizes the old contact-only personalizer)."""
+    values: dict = {}
+    if contact is not None:
+        first = contact.first_name or "Subscriber"
+        last = contact.last_name or ""
+        values.update({
+            "first_name": first, "FIRSTNAME": first,
+            "last_name": last, "LASTNAME": last,
+            "email": contact.email,
+            "phone": contact.phone or "",
+            "country": contact.country or "",
+            "language": contact.language or "",
+        })
+    if extra:
+        values.update(extra)
+    for key, value in values.items():
+        content = content.replace("{{" + key + "}}", str(value if value is not None else ""))
+    return content
 
 
 def render_template(subject: str, content: str, context: dict) -> tuple[str, str]:
     """Fills {{placeholder}} tokens in a Template's subject/content with values
-    from context. Missing keys are left as-is rather than raising, since
-    templates are free-form admin content."""
-    def _fill(text: str) -> str:
-        for key, value in context.items():
-            text = text.replace("{{" + key + "}}", str(value if value is not None else ""))
-        return text
-    return _fill(subject), _fill(content)
+    from context (e.g. a transactional send's variables) — same engine as
+    personalize(), just without a Contact to pull from."""
+    return personalize(subject, extra=context), personalize(content, extra=context)
 
 
 import threading
@@ -52,7 +62,18 @@ def send_email(to: str, subject: str, html_content: str, sender: dict = None, re
 
 def send_campaign_emails(campaign_id: str) -> None:
     """Runs as a FastAPI BackgroundTask after /campaigns/{id}/send responds —
-    needs its own DB session since the request-scoped one is already closed."""
+    needs its own DB session since the request-scoped one is already closed.
+
+    Writes CampaignRecipient rows (not the legacy CampaignSend table — see
+    plan Step 8) and sends through the central EmailService. Opens/clicks are
+    left unset here; they're only ever written by the real tracking endpoints
+    (Step 9's tracking.py), never simulated.
+
+    NOTE: this still sends everything inline in one background task — Step 12
+    replaces this with real Celery batching so a large recipient list doesn't
+    block one long-running task. Not changed here to avoid rewriting this
+    function twice in back-to-back steps.
+    """
     db = SessionLocal()
     try:
         campaign = db.query(models.Campaign).filter(models.Campaign.id == campaign_id).first()
@@ -71,45 +92,45 @@ def send_campaign_emails(campaign_id: str) -> None:
                 if c.status == models.ContactStatus.SUBSCRIBED
             ]
 
-        import random
+        sender = (
+            {"name": campaign.sender_name, "email": campaign.sender_email}
+            if campaign.sender_email else None
+        )
+        reply_to = {"email": campaign.reply_to_email} if campaign.reply_to_email else None
+
+        from .tracking_tokens import instrument_email_html, append_unsubscribe_footer
+
         sent_count = 0
-        sends = []
+        now = datetime.now(timezone.utc)
         for contact in recipients:
-            body = _personalize(campaign.content, contact)
-            ok = send_email(contact.email, campaign.subject, body)
-            send = models.CampaignSend(
-                campaign_id=campaign.id,
-                contact_id=contact.id,
-                status=models.CampaignSendStatus.SENT if ok else models.CampaignSendStatus.FAILED,
+            # Create the recipient row first so its id exists to embed in the
+            # tracking pixel/click links before the email is actually sent.
+            recipient = models.CampaignRecipient(
+                campaign_id=campaign.id, contact_id=contact.id, state=models.CampaignRecipientState.QUEUED,
             )
-            db.add(send)
+            db.add(recipient)
+            db.flush()
+
+            body = personalize(campaign.content, contact)
+            body = instrument_email_html(body, recipient.id)
+            body = append_unsubscribe_footer(body, contact.id, campaign.id)
+            ok = EmailService.send_campaign(contact.email, campaign.subject, body, sender=sender, reply_to=reply_to)
+
+            recipient.state = models.CampaignRecipientState.SENT if ok else models.CampaignRecipientState.FAILED
+            recipient.sent_at = now if ok else None
+            recipient.error_message = None if ok else "Send failed — check SMTP configuration"
             if ok:
                 sent_count += 1
-                sends.append(send)
-
-        # Simulate analytics (Opens & Clicks)
-        open_count = 0
-        click_count = 0
-        for send in sends:
-            # 45% chance of opening
-            if random.random() < 0.45:
-                send.opened_at = datetime.now(timezone.utc)
-                open_count += 1
-                # 30% chance of clicking if opened (~13.5% overall)
-                if random.random() < 0.30:
-                    send.clicked_at = datetime.now(timezone.utc)
-                    click_count += 1
 
         campaign.status = models.CampaignStatus.SENT
-        campaign.sent_at = datetime.now(timezone.utc)
+        campaign.sent_at = now
         campaign.sent_count = sent_count
-        campaign.open_count = open_count
-        campaign.click_count = click_count
         db.commit()
-        print(f"[Campaign] '{campaign.name}' sent to {sent_count}/{len(recipients)} recipients. Simulated Opens: {open_count}, Clicks: {click_count}.")
+        print(f"[Campaign] '{campaign.name}' sent to {sent_count}/{len(recipients)} recipients.")
     except Exception as e:
         print(f"[Campaign] Error sending campaign {campaign_id}: {e}")
         try:
+            db.rollback()
             campaign = db.query(models.Campaign).filter(models.Campaign.id == campaign_id).first()
             if campaign:
                 campaign.status = models.CampaignStatus.FAILED
@@ -120,87 +141,11 @@ def send_campaign_emails(campaign_id: str) -> None:
         db.close()
 
 
-def run_automation_for_contact(automation_id: str, contact_id: str) -> None:
-    """Runs every message step of an automation, in order, for one contact.
-    Steps here execute immediately (delay_minutes is recorded but not
-    scheduled) since there's no cron/queue infra wired up yet — logs still
-    reflect the intended step order and delay."""
-    db = SessionLocal()
-    try:
-        automation = db.query(models.Automation).filter(models.Automation.id == automation_id).first()
-        contact = db.query(models.Contact).filter(models.Contact.id == contact_id).first()
-        if not automation or not contact:
-            return
-        if automation.status != models.AutomationStatus.ACTIVE:
-            db.add(models.AutomationLog(
-                automation_id=automation_id, contact_id=contact_id,
-                status=models.AutomationLogStatus.SKIPPED, detail="Automation is not active",
-            ))
-            db.commit()
-            return
-
-        messages = (
-            db.query(models.AutomationMessage)
-            .filter(models.AutomationMessage.automation_id == automation_id)
-            .order_by(models.AutomationMessage.step_order)
-            .all()
-        )
-        # Snapshot into plain values immediately — a step can take seconds to
-        # send, during which another request could delete that message; a
-        # live ORM object would then raise on attribute access mid-loop.
-        steps = [
-            {"id": m.id, "subject": m.subject, "content": m.content, "step_order": m.step_order}
-            for m in messages
-        ]
-        if contact.status != models.ContactStatus.SUBSCRIBED:
-            db.add(models.AutomationLog(
-                automation_id=automation_id, contact_id=contact_id,
-                status=models.AutomationLogStatus.SKIPPED, detail="Contact is unsubscribed",
-            ))
-            db.commit()
-            return
-
-        # Commit each step independently — one step's failure (e.g. its message
-        # got deleted mid-run) must not roll back and silently discard the
-        # logs already recorded for the steps that already sent successfully.
-        completed = 0
-        for step in steps:
-            status = None
-            try:
-                body = _personalize(step["content"], contact)
-                ok = send_email(contact.email, step["subject"], body)
-                status = models.AutomationLogStatus.SENT if ok else models.AutomationLogStatus.FAILED
-                db.add(models.AutomationLog(
-                    automation_id=automation_id,
-                    message_id=step["id"],
-                    contact_id=contact_id,
-                    status=status,
-                    detail=f"Step {step['step_order']}: '{step['subject']}'",
-                ))
-                db.commit()
-                completed += 1
-            except IntegrityError:
-                # The email already sent (side effect happened) before the log
-                # insert failed — the step's message row is gone, so record
-                # the outcome without the now-dangling message_id FK.
-                db.rollback()
-                db.add(models.AutomationLog(
-                    automation_id=automation_id,
-                    message_id=None,
-                    contact_id=contact_id,
-                    status=status or models.AutomationLogStatus.SENT,
-                    detail=f"Step {step['step_order']}: '{step['subject']}' (step deleted mid-run)",
-                ))
-                db.commit()
-                completed += 1
-            except Exception as step_error:
-                db.rollback()
-                print(f"[Automation] Step '{step['subject']}' failed for contact {contact_id}: {step_error}")
-        print(f"[Automation] '{automation.name}' ran for contact {contact.email} ({completed}/{len(steps)} step(s) logged).")
-    except Exception as e:
-        print(f"[Automation] Error running automation {automation_id} for contact {contact_id}: {e}")
-    finally:
-        db.close()
+# Automation execution now lives in automation_engine.execute_automation_run
+# (plan Step 11) — durable AutomationRun state, typed steps, real WAIT
+# semantics. The old run_automation_for_contact (immediate, in-memory,
+# non-resumable) has been removed; automation_bus.emit() is the new single
+# entry point every trigger call site uses.
 
 
 # ════════════════════════════════════════

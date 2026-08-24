@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from ...db_config import get_db
 from ... import schemas, crud, models, services
+from ... import automation_bus
 from ...middleware.auth import get_current_user, require_admin, CurrentUser
 
 router = APIRouter()
@@ -70,12 +71,71 @@ def trigger_workflow(
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_current_user),
 ):
-    if not crud.AutomationCRUD.get_by_id(db, automation_id):
+    automation = crud.AutomationCRUD.get_by_id(db, automation_id)
+    if not automation:
         raise HTTPException(status_code=404, detail="Automation not found")
     if not crud.ContactCRUD.get_by_id(db, contact_id):
         raise HTTPException(status_code=404, detail="Contact not found")
-    background_tasks.add_task(services.run_automation_for_contact, automation_id, contact_id)
-    return {"queued": True}
+
+    # Manual trigger creates a durable AutomationRun and dispatches it via
+    # Celery (plan Step 12), same as every real trigger call site
+    # (automation_bus.emit) — replaces the old direct call to the
+    # now-removed run_automation_for_contact.
+    run = models.AutomationRun(
+        automation_id=automation_id, contact_id=contact_id,
+        state=models.AutomationRunState.PENDING, trigger_event="manual",
+    )
+    db.add(run)
+    db.commit()
+    db.refresh(run)
+
+    try:
+        from backend.workers.app.tasks import execute_automation_run_task
+        execute_automation_run_task.delay(run.id)
+    except Exception as celery_err:
+        print(f"[Automations] Celery dispatch failed for run {run.id}, falling back: {celery_err}")
+        from ...automation_engine import execute_automation_run
+        background_tasks.add_task(execute_automation_run, run.id)
+    return {"queued": True, "run_id": run.id}
+
+
+@router.get("/runs/{run_id}", response_model=schemas.AutomationRunResponse)
+def get_run(run_id: str, db: Session = Depends(get_db), current_user: CurrentUser = Depends(get_current_user)):
+    run = db.query(models.AutomationRun).filter(models.AutomationRun.id == run_id).first()
+    if not run:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return run
+
+
+@router.get("/runs/{run_id}/logs", response_model=List[schemas.AutomationLogResponse])
+def get_run_logs(run_id: str, db: Session = Depends(get_db), current_user: CurrentUser = Depends(get_current_user)):
+    """The full step-by-step trail for one run — what admin should look at
+    to answer "why did/didn't this contact get the next email"."""
+    if not db.query(models.AutomationRun).filter(models.AutomationRun.id == run_id).first():
+        raise HTTPException(status_code=404, detail="Run not found")
+    return (
+        db.query(models.AutomationLog)
+        .filter(models.AutomationLog.run_id == run_id)
+        .order_by(models.AutomationLog.executed_at.asc())
+        .all()
+    )
+
+
+@router.get("/{automation_id}/runs", response_model=List[schemas.AutomationRunResponse])
+def list_runs(
+    automation_id: str,
+    state: Optional[str] = None,
+    skip: int = 0,
+    limit: int = 100,
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    if not crud.AutomationCRUD.get_by_id(db, automation_id):
+        raise HTTPException(status_code=404, detail="Automation not found")
+    q = db.query(models.AutomationRun).filter(models.AutomationRun.automation_id == automation_id)
+    if state:
+        q = q.filter(models.AutomationRun.state == state)
+    return q.order_by(models.AutomationRun.started_at.desc()).offset(skip).limit(limit).all()
 
 
 # ════════════════════════════════════════
