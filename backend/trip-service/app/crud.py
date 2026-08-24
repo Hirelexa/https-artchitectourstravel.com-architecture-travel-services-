@@ -209,7 +209,9 @@ def create_booking(db: Session, trip: models.TripListing, booking_in: schemas.Bo
     return db_booking
 
 
-def create_inquiry(db: Session, inquiry_in: schemas.InquiryCreateSchema) -> models.TripInquiry:
+def create_inquiry(
+    db: Session, inquiry_in: schemas.InquiryCreateSchema, source: Optional[str] = None
+) -> models.TripInquiry:
     db_inquiry = models.TripInquiry(
         first_name=inquiry_in.firstName,
         last_name=inquiry_in.lastName,
@@ -224,6 +226,7 @@ def create_inquiry(db: Session, inquiry_in: schemas.InquiryCreateSchema) -> mode
         interests=inquiry_in.interests,
         country=inquiry_in.country,
         favorite_destinations=inquiry_in.favorite_destinations,
+        source=source,
     )
     db.add(db_inquiry)
     db.commit()

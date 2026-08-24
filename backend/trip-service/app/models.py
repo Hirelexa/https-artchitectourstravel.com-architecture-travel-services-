@@ -122,7 +122,10 @@ class TripInquiry(Base):
     message = Column(Text, nullable=False)
     language = Column(String, nullable=False)
     subscribe_newsletter = Column(Boolean, nullable=False, default=False)
-    status = Column(String, nullable=False, default="received", server_default="received")
+    # New inquiries default to the CRM lifecycle vocabulary ("New"); the
+    # legacy received/in_review/responded/closed values remain valid for
+    # existing rows — see schemas.VALID_INQUIRY_STATUSES.
+    status = Column(String, nullable=False, default="New", server_default="received")
     interests = Column(String, nullable=True)
     country = Column(String, nullable=True)
     favorite_destinations = Column(String, nullable=True)
@@ -130,8 +133,15 @@ class TripInquiry(Base):
     # so the CMS form builder can add fields without a migration each time.
     extra_fields = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
-    # Soft link to brevo.contacts.id (cross-service — see the inline upsert in
-    # main.py's create_inquiry) so a Contact's detail view can show inquiries from them.
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=True)
+    # Soft link to a we_travel.users.id admin/staff member handling this inquiry.
+    assigned_user_id = Column(String, nullable=True)
+    # Where this inquiry came from (e.g. "Trips Portal Inquiry", "Trips Portal Newsletter") —
+    # distinct from inquiry_type (what they're asking about).
+    source = Column(String, nullable=True)
+    # Soft link to brevo.contacts.id (cross-service — see identity.py's
+    # resolve_or_create_contact()) so a Contact's detail view can show
+    # inquiries from them.
     brevo_contact_id = Column(String, nullable=True)
 
 

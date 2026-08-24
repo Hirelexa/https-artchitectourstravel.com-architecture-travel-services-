@@ -3,6 +3,15 @@ from typing import List, Optional
 from uuid import UUID
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
+# CRM inquiry lifecycle (plan Step 5 / Phase 2). The legacy values
+# ('received'/'in_review'/'responded'/'closed') are kept valid so existing
+# rows and any client still sending them don't break — new inquiries default
+# to "New" going forward (see models.TripInquiry.status default), and admin
+# UIs should offer the new set.
+LEGACY_INQUIRY_STATUSES = ("received", "in_review", "responded", "closed")
+INQUIRY_LIFECYCLE_STATUSES = ("New", "In Progress", "Qualified", "Converted", "Closed", "Lost")
+VALID_INQUIRY_STATUSES = LEGACY_INQUIRY_STATUSES + INQUIRY_LIFECYCLE_STATUSES
+
 
 # ---------------------------------------------------------------------------
 # Trip (list + detail) — field names match the frontend JSON contract exactly
@@ -196,8 +205,8 @@ class InquiryStatusUpdateSchema(BaseModel):
     @field_validator("status")
     @classmethod
     def validate_status(cls, v: str) -> str:
-        if v not in ("received", "in_review", "responded", "closed"):
-            raise ValueError("status must be one of 'received', 'in_review', 'responded', 'closed'")
+        if v not in VALID_INQUIRY_STATUSES:
+            raise ValueError(f"status must be one of {VALID_INQUIRY_STATUSES}")
         return v
 
 
@@ -213,12 +222,13 @@ class InquiryUpdateSchema(BaseModel):
     language: Optional[str] = None
     subscribeNewsletter: Optional[bool] = None
     status: Optional[str] = None
+    assigned_user_id: Optional[str] = None
 
     @field_validator("status")
     @classmethod
     def validate_status(cls, v: Optional[str]) -> Optional[str]:
-        if v is not None and v not in ("received", "in_review", "responded", "closed"):
-            raise ValueError("status must be one of 'received', 'in_review', 'responded', 'closed'")
+        if v is not None and v not in VALID_INQUIRY_STATUSES:
+            raise ValueError(f"status must be one of {VALID_INQUIRY_STATUSES}")
         return v
 
 

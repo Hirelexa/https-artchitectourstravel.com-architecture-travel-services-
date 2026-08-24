@@ -63,10 +63,14 @@ class ContactAttributeCRUD:
 
 class ContactListCRUD:
     @staticmethod
-    def get_all(db: Session, folder_id: Optional[str] = None) -> List[models.ContactList]:
+    def get_all(
+        db: Session, folder_id: Optional[str] = None, include_archived: bool = False
+    ) -> List[models.ContactList]:
         q = db.query(models.ContactList)
         if folder_id:
             q = q.filter(models.ContactList.folder_id == folder_id)
+        if not include_archived:
+            q = q.filter(models.ContactList.archived_at.is_(None))
         return q.order_by(models.ContactList.created_at.desc()).all()
 
     @staticmethod
@@ -152,6 +156,32 @@ class ContactListCRUD:
         return True
 
     @staticmethod
+    def archive(db: Session, list_id: str) -> Optional[models.ContactList]:
+        """Soft-archive instead of delete — the list stops showing up in the
+        default list view (get_all's include_archived=False) but stays
+        intact for lists still referenced by past campaigns, which hard
+        delete already blocks via FK integrity anyway."""
+        obj = ContactListCRUD.get_by_id(db, list_id)
+        if not obj:
+            return None
+        if obj.archived_at is None:
+            obj.archived_at = datetime.now(timezone.utc)
+            db.commit()
+            db.refresh(obj)
+        return obj
+
+    @staticmethod
+    def unarchive(db: Session, list_id: str) -> Optional[models.ContactList]:
+        obj = ContactListCRUD.get_by_id(db, list_id)
+        if not obj:
+            return None
+        if obj.archived_at is not None:
+            obj.archived_at = None
+            db.commit()
+            db.refresh(obj)
+        return obj
+
+    @staticmethod
     def contact_count(db: Session, list_id: str) -> int:
         return db.query(models.ListMembership).filter(models.ListMembership.list_id == list_id).count()
 
@@ -198,20 +228,25 @@ class ContactCRUD:
             )
         if status:
             q = q.filter(models.Contact.status == status)
-        # Contact.attributes is a JSON blob (no portable JSON operator across the
-        # sqlite-in-tests / postgres-in-prod split this codebase supports), so these
-        # three filter in Python rather than in SQL — fine at admin-panel scale.
-        total = q.count()
-        items = q.order_by(models.Contact.created_at.desc()).all()
+        # Real Postgres deployment throughout this codebase (see the Step 4/18
+        # segments engine and test suite, both built against Postgres) — these
+        # push down via the JSON ->> operator instead of loading every
+        # matching row into Python just to filter/paginate it there.
         if language:
-            items = [c for c in items if language.lower() in str((c.attributes or {}).get("idioma") or "").lower()]
+            like = f"%{language}%"
+            from sqlalchemy import or_
+            q = q.filter(or_(
+                models.Contact.language.ilike(like),
+                models.Contact.attributes.op("->>")("idioma").ilike(like),
+            ))
         if client_type:
-            items = [c for c in items if client_type.lower() in str((c.attributes or {}).get("tipo_de_cliente") or "").lower()]
+            q = q.filter(models.Contact.attributes.op("->>")("tipo_de_cliente").ilike(f"%{client_type}%"))
         if newsletter:
-            items = [c for c in items if newsletter.lower() in str((c.attributes or {}).get("bd_newsletter") or "").lower()]
-        if language or client_type or newsletter:
-            total = len(items)
-        return items[skip:skip + limit], total
+            q = q.filter(models.Contact.attributes.op("->>")("bd_newsletter").ilike(f"%{newsletter}%"))
+
+        total = q.count()
+        items = q.order_by(models.Contact.created_at.desc()).offset(skip).limit(limit).all()
+        return items, total
 
     @staticmethod
     def get_by_id(db: Session, contact_id: str) -> Optional[models.Contact]:
@@ -265,7 +300,7 @@ class ContactCRUD:
         return True
 
     @staticmethod
-    def add_to_list(db: Session, contact_id: str, list_id: str) -> None:
+    def add_to_list(db: Session, contact_id: str, list_id: str, actor_id: Optional[str] = None) -> None:
         exists = (
             db.query(models.ListMembership)
             .filter(models.ListMembership.contact_id == contact_id, models.ListMembership.list_id == list_id)
@@ -273,17 +308,32 @@ class ContactCRUD:
         )
         if not exists:
             db.add(models.ListMembership(contact_id=contact_id, list_id=list_id))
+            db.add(models.ListMembershipEvent(
+                contact_id=contact_id, list_id=list_id,
+                action=models.ListMembershipAction.ADDED, actor_id=actor_id,
+            ))
             db.commit()
 
     @staticmethod
-    def remove_from_list(db: Session, contact_id: str, list_id: str) -> None:
-        db.query(models.ListMembership).filter(
+    def remove_from_list(db: Session, contact_id: str, list_id: str, actor_id: Optional[str] = None) -> bool:
+        """Returns True if a membership row was actually deleted (False if
+        the contact wasn't a member of this list — matches add_to_list_bulk's
+        "skip if not applicable" semantics)."""
+        deleted = db.query(models.ListMembership).filter(
             models.ListMembership.contact_id == contact_id, models.ListMembership.list_id == list_id
         ).delete()
+        if deleted:
+            db.add(models.ListMembershipEvent(
+                contact_id=contact_id, list_id=list_id,
+                action=models.ListMembershipAction.REMOVED, actor_id=actor_id,
+            ))
         db.commit()
+        return bool(deleted)
 
     @staticmethod
-    def add_to_list_bulk(db: Session, contact_ids: List[str], list_id: str) -> Tuple[int, int]:
+    def add_to_list_bulk(
+        db: Session, contact_ids: List[str], list_id: str, actor_id: Optional[str] = None
+    ) -> Tuple[int, int]:
         """Adds each contact to the list, skipping ones already a member.
         Returns (added, skipped)."""
         existing_ids = {
@@ -296,11 +346,29 @@ class ContactCRUD:
             if contact_id in existing_ids:
                 continue
             db.add(models.ListMembership(contact_id=contact_id, list_id=list_id))
+            db.add(models.ListMembershipEvent(
+                contact_id=contact_id, list_id=list_id,
+                action=models.ListMembershipAction.ADDED, actor_id=actor_id,
+            ))
             existing_ids.add(contact_id)
             added += 1
         if added:
             db.commit()
         return added, len(contact_ids) - added
+
+    @staticmethod
+    def get_list_membership_events(
+        db: Session,
+        list_id: Optional[str] = None,
+        contact_id: Optional[str] = None,
+        limit: int = 100,
+    ) -> List[models.ListMembershipEvent]:
+        q = db.query(models.ListMembershipEvent)
+        if list_id:
+            q = q.filter(models.ListMembershipEvent.list_id == list_id)
+        if contact_id:
+            q = q.filter(models.ListMembershipEvent.contact_id == contact_id)
+        return q.order_by(models.ListMembershipEvent.created_at.desc()).limit(limit).all()
 
 
 class ContactExternalDataCRUD:
@@ -419,8 +487,11 @@ class SegmentCRUD:
 
 class TemplateCRUD:
     @staticmethod
-    def get_all(db: Session) -> List[models.Template]:
-        return db.query(models.Template).order_by(models.Template.created_at.desc()).all()
+    def get_all(db: Session, include_archived: bool = False) -> List[models.Template]:
+        q = db.query(models.Template)
+        if not include_archived:
+            q = q.filter(models.Template.archived_at.is_(None))
+        return q.order_by(models.Template.created_at.desc()).all()
 
     @staticmethod
     def get_by_id(db: Session, template_id: str) -> Optional[models.Template]:
@@ -445,6 +516,28 @@ class TemplateCRUD:
         db.delete(obj)
         db.commit()
         return True
+
+    @staticmethod
+    def archive(db: Session, template_id: str) -> Optional[models.Template]:
+        obj = TemplateCRUD.get_by_id(db, template_id)
+        if not obj:
+            return None
+        if obj.archived_at is None:
+            obj.archived_at = datetime.now(timezone.utc)
+            db.commit()
+            db.refresh(obj)
+        return obj
+
+    @staticmethod
+    def unarchive(db: Session, template_id: str) -> Optional[models.Template]:
+        obj = TemplateCRUD.get_by_id(db, template_id)
+        if not obj:
+            return None
+        if obj.archived_at is not None:
+            obj.archived_at = None
+            db.commit()
+            db.refresh(obj)
+        return obj
 
 
 class CampaignCRUD:
@@ -473,13 +566,32 @@ class CampaignCRUD:
             segment_id=data.segment_id,
             template_id=data.template_id,
             scheduled_at=data.scheduled_at,
+            status=models.CampaignStatus.SCHEDULED if data.scheduled_at else models.CampaignStatus.DRAFT,
             sender=data.sender,
+            sender_name=data.sender_name,
+            sender_email=data.sender_email,
+            reply_to_email=data.reply_to_email,
             preview_text=data.preview_text,
         )
         db.add(obj)
         db.commit()
         db.refresh(obj)
         return obj
+
+    @staticmethod
+    def recipient_count(db: Session, campaign_id: str) -> int:
+        return db.query(models.CampaignRecipient).filter(models.CampaignRecipient.campaign_id == campaign_id).count()
+
+    @staticmethod
+    def get_recipients(
+        db: Session, campaign_id: str, skip: int = 0, limit: int = 100
+    ) -> List[models.CampaignRecipient]:
+        return (
+            db.query(models.CampaignRecipient)
+            .filter(models.CampaignRecipient.campaign_id == campaign_id)
+            .order_by(models.CampaignRecipient.queued_at.desc())
+            .offset(skip).limit(limit).all()
+        )
 
     @staticmethod
     def update(db: Session, campaign_id: str, data: schemas.CampaignUpdate) -> Optional[models.Campaign]:
@@ -595,8 +707,10 @@ class AutomationCRUD:
     @staticmethod
     def add_message(db: Session, automation_id: str, data: schemas.AutomationMessageCreate) -> models.AutomationMessage:
         msg = models.AutomationMessage(
-            automation_id=automation_id, subject=data.subject, content=data.content,
-            step_order=data.step_order, delay_minutes=data.delay_minutes,
+            automation_id=automation_id, step_type=data.step_type, subject=data.subject, content=data.content,
+            step_order=data.step_order, delay_minutes=data.delay_minutes, config=data.config,
+            next_step_id=data.next_step_id, branch_true_step_id=data.branch_true_step_id,
+            branch_false_step_id=data.branch_false_step_id,
         )
         db.add(msg)
         db.commit()

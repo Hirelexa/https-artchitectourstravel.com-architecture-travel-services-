@@ -161,7 +161,8 @@ class Inquiry(Base):
             name="inquiry_form_type_check",
         ),
         CheckConstraint(
-            "status IN ('received', 'in_review', 'responded', 'closed')",
+            "status IN ('received', 'in_review', 'responded', 'closed', "
+            "'New', 'In Progress', 'Qualified', 'Converted', 'Closed', 'Lost')",
             name="inquiry_status_check",
         ),
     )
@@ -177,12 +178,15 @@ class Inquiry(Base):
     duration: Mapped[str | None] = mapped_column(String(50), nullable=True)
     interests: Mapped[str | None] = mapped_column(String(500), nullable=True)
     message: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[str] = mapped_column(String(20), nullable=False, default="received")
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="New")
     source: Mapped[str | None] = mapped_column(String(500), nullable=True)
     # Admin-added custom form fields that don't map to a fixed column above,
     # so the CMS form builder can add fields without a migration each time.
     extra_fields: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, onupdate=func.now())
+    # Soft link to a we_travel.users.id admin/staff member handling this inquiry.
+    assigned_user_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     # Soft link to brevo.contacts.id (cross-service — see the inline upsert in
     # app.py's create_inquiry) so a Contact's detail view can show inquiries from them.
     brevo_contact_id: Mapped[str | None] = mapped_column(String(64), nullable=True)

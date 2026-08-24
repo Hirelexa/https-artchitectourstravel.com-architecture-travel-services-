@@ -188,7 +188,7 @@ def create_booking(
 
 @app.post("/api/v1/trip/inquiries", response_model=schemas.InquiryResponseSchema, status_code=status.HTTP_201_CREATED)
 def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
-    inquiry = crud.create_inquiry(db, inquiry_in)
+    inquiry = crud.create_inquiry(db, inquiry_in, source="Trips Portal Inquiry")
 
     # Dispatch confirmation email in the background (tours_service's inquiry
     # endpoint already does this — trip-service's never did).
@@ -216,97 +216,35 @@ def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, background_tasks: Ba
         except Exception as newsletter_err:
             print("Newsletter subscription from inquiry opt-in failed:", newsletter_err)
             
-    # 2. CRM Lead Integration: upsert into we_travel.contacts
+    # 2. Contact identity — one call resolves/creates both the CRM
+    # (we_travel.contacts) and marketing (brevo.contacts) records, linked to
+    # each other. `marketing_opt_in` is only passed as True when the visitor
+    # actually checked the newsletter box — never inferred from submitting
+    # the form at all (see backend/brevo_services/app/identity.py docstring).
     try:
         from sqlalchemy import text
-        res = db.execute(
-            text("SELECT id, status FROM we_travel.contacts WHERE email = :email"),
-            {"email": inquiry_in.email}
-        ).fetchone()
-        
-        if res:
-            if res[1] != 'CUSTOMER':
-                db.execute(
-                    text("UPDATE we_travel.contacts SET status = 'LEAD', first_name = :first_name, last_name = :last_name, phone = :phone WHERE id = :id"),
-                    {
-                        "id": res[0],
-                        "first_name": inquiry_in.firstName,
-                        "last_name": inquiry_in.lastName,
-                        "phone": inquiry_in.phone
-                    }
-                )
-        else:
-            import uuid
-            contact_id = str(uuid.uuid4())
-            db.execute(
-                text("""
-                    INSERT INTO we_travel.contacts (id, first_name, last_name, email, phone, status, source)
-                    VALUES (:id, :first_name, :last_name, :email, :phone, 'LEAD', 'Trips Portal Inquiry')
-                """),
-                {
-                    "id": contact_id,
-                    "first_name": inquiry_in.firstName,
-                    "last_name": inquiry_in.lastName,
-                    "email": inquiry_in.email,
-                    "phone": inquiry_in.phone
-                }
-            )
+        from backend.brevo_services.app.identity import resolve_or_create_contact
 
-        # ── Brevo Contacts Integration ──
-        import json
-        res_brevo = db.execute(
-            text("SELECT id FROM brevo.contacts WHERE email = :email"),
-            {"email": inquiry_in.email}
-        ).fetchone()
-
-        status_str = "subscribed" if inquiry_in.subscribeNewsletter else "unsubscribed"
-        alta_str = "Quiero recibir e..." if inquiry_in.subscribeNewsletter else "No quiero recib..."
-
-        brevo_attrs = {
-            "description": inquiry_in.message,
-            "alta_en_lista": alta_str,
-            "tipo_de_cliente": "Viajes",
-            "bd_newsletter": "General Updates",
-            "idioma": inquiry_in.language or "English",
-            "city": inquiry_in.destination or ""
-        }
-
-        if res_brevo:
-            db.execute(
-                text("""
-                    UPDATE brevo.contacts 
-                    SET first_name = :first_name, last_name = :last_name, phone = :phone, status = :status, attributes = :attributes, updated_at = NOW()
-                    WHERE id = :id
-                """),
-                {
-                    "id": res_brevo[0],
-                    "first_name": inquiry_in.firstName,
-                    "last_name": inquiry_in.lastName,
-                    "phone": inquiry_in.phone,
-                    "status": status_str,
-                    "attributes": json.dumps(brevo_attrs)
-                }
-            )
-        else:
-            import uuid
-            brevo_id = str(uuid.uuid4())
-            db.execute(
-                text("""
-                    INSERT INTO brevo.contacts (id, email, first_name, last_name, phone, status, attributes, created_at, updated_at)
-                    VALUES (:id, :email, :first_name, :last_name, :phone, :status, :attributes, NOW(), NOW())
-                """),
-                {
-                    "id": brevo_id,
-                    "email": inquiry_in.email,
-                    "first_name": inquiry_in.firstName,
-                    "last_name": inquiry_in.lastName,
-                    "phone": inquiry_in.phone,
-                    "status": status_str,
-                    "attributes": json.dumps(brevo_attrs)
-                }
-            )
+        resolved = resolve_or_create_contact(
+            db,
+            inquiry_in.email,
+            first_name=inquiry_in.firstName,
+            last_name=inquiry_in.lastName,
+            phone=inquiry_in.phone,
+            language=inquiry_in.language,
+            source="Trips Portal Inquiry",
+            attributes={
+                "description": inquiry_in.message,
+                "tipo_de_cliente": "Viajes",
+                "city": inquiry_in.destination or "",
+            },
+            marketing_opt_in=bool(inquiry_in.subscribeNewsletter),
+            consent_source="Contact Form Inquiry",
+        )
+        contact_id_to_member = resolved.contact.id
 
         # ── Auto-Subscribe to Lists mapping inquiry types ──
+        import json
         inq_type_input = (inquiry_in.inquiryType or "").lower()
         inquiry_type_str = "Tour Package Inquiry"
         if "workshops" in inq_type_input:
@@ -319,8 +257,6 @@ def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, background_tasks: Ba
             inquiry_type_str = "Newsletter Subscription"
         elif "booking" in inq_type_input:
             inquiry_type_str = "Tour Bookings"
-
-        contact_id_to_member = res_brevo[0] if res_brevo else brevo_id
 
         lists_matching = db.execute(
             text("SELECT id, inquiry_types FROM brevo.contact_lists")
@@ -354,9 +290,30 @@ def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, background_tasks: Ba
         inquiry.brevo_contact_id = contact_id_to_member
         db.add(inquiry)
         db.commit()
+
+        from backend.brevo_services.app import automation_bus, models as brevo_models
+
+        # Passport registration is submitted through this same general
+        # inquiry form (no dedicated subsystem — see plan Step 9/Phase 9), so
+        # the minimum the marketing platform needs is a durable tag plus its
+        # own trigger, distinct from a generic inquiry.
+        is_passport = "passport" in (inquiry_in.inquiryType or "").lower()
+        if is_passport:
+            tags = list(resolved.contact.tags or [])
+            if "passport_member" not in tags:
+                tags.append("passport_member")
+                resolved.contact.tags = tags
+                db.commit()
+
+        automation_bus.emit(db, brevo_models.AutomationTriggerType.INQUIRY_CREATED, contact_id_to_member)
+        if is_passport:
+            automation_bus.emit(db, brevo_models.AutomationTriggerType.PASSPORT_REGISTERED, contact_id_to_member)
+        if inquiry_in.subscribeNewsletter:
+            automation_bus.emit(db, brevo_models.AutomationTriggerType.NEWSLETTER_SUBSCRIBED, contact_id_to_member)
     except Exception as crm_err:
-        print("CRM Lead integration failed in trip-service:", crm_err)
-        
+        db.rollback()
+        print("Contact identity resolution failed in trip-service:", crm_err)
+
     return {"id": f"inq_{inquiry.id.hex[:10]}", "status": inquiry.status}
 
 
@@ -395,36 +352,29 @@ def subscribe_newsletter(
 ):
     _, created = crud.create_newsletter_subscription(db, newsletter_in.email)
 
-    # ── Brevo Contacts Integration ── standalone newsletter signups (not tied
-    # to an inquiry form) previously never touched brevo.contacts — mirrors the
-    # same upsert the inquiry flows already do, so every subscriber becomes a
-    # Brevo contact regardless of which form they came through.
+    # Contact identity — submitting this form IS the explicit consent signal,
+    # so marketing_opt_in=True is correct here (unlike the general inquiry
+    # form, where it's only True if the newsletter checkbox was ticked).
+    # Also resolves/creates the matching we_travel.contacts CRM lead, which
+    # standalone newsletter signups (not tied to an inquiry) never did before.
     try:
-        from sqlalchemy import text
-        import json
-        res_brevo = db.execute(
-            text("SELECT id, attributes FROM brevo.contacts WHERE email = :email"),
-            {"email": newsletter_in.email}
-        ).fetchone()
-        if res_brevo:
-            attrs = dict(res_brevo[1] or {})
-            attrs["bd_newsletter"] = "General Updates"
-            db.execute(
-                text("UPDATE brevo.contacts SET status = 'subscribed', attributes = :attributes, updated_at = NOW() WHERE id = :id"),
-                {"id": res_brevo[0], "attributes": json.dumps(attrs)}
-            )
-        else:
-            import uuid
-            db.execute(
-                text("""
-                    INSERT INTO brevo.contacts (id, email, status, attributes, created_at, updated_at)
-                    VALUES (:id, :email, 'subscribed', :attributes, NOW(), NOW())
-                """),
-                {"id": str(uuid.uuid4()), "email": newsletter_in.email, "attributes": json.dumps({"bd_newsletter": "General Updates"})}
-            )
+        from backend.brevo_services.app.identity import resolve_or_create_contact
+
+        resolved = resolve_or_create_contact(
+            db,
+            newsletter_in.email,
+            source="Trips Portal Newsletter",
+            attributes={"bd_newsletter": "General Updates"},
+            marketing_opt_in=True,
+            consent_source="Newsletter Signup",
+        )
         db.commit()
+
+        from backend.brevo_services.app import automation_bus, models as brevo_models
+        automation_bus.emit(db, brevo_models.AutomationTriggerType.NEWSLETTER_SUBSCRIBED, resolved.contact.id)
     except Exception as crm_err:
-        print("Brevo contact sync failed for newsletter subscribe:", crm_err)
+        db.rollback()
+        print("Contact identity resolution failed for newsletter subscribe:", crm_err)
 
     if created:
         # Sent in the background so the request doesn't wait on outbound SMTP;

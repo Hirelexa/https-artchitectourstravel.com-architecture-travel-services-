@@ -299,6 +299,36 @@ class BookingService:
         return BookingCRUD.update_status(db, booking, models.BookingStatus.CANCELLED)
 
 
+def _promote_contact_to_customer(db: Session, email: Optional[str]) -> None:
+    """Mark the CRM contact for this email as CUSTOMER. Called only once a
+    payment actually succeeds (plan Step 5 — fixes a prior bug where the
+    public booking flow marked someone CUSTOMER at booking *creation*, before
+    payment was confirmed, with no reversion if it later failed).
+
+    Also fires BOOKING_COMPLETED and CONTACT_STATUS_CHANGED on the marketing
+    automation bus (plan Step 11) — the one choke point both the synchronous
+    Stripe confirm and the webhook path call through, so an automation
+    listening for either trigger fires exactly once regardless of which path
+    actually confirmed the payment.
+    """
+    if not email:
+        return
+    contact = db.query(models.Contact).filter(models.Contact.email == email).first()
+    if contact and contact.status != models.ContactStatus.CUSTOMER:
+        contact.status = models.ContactStatus.CUSTOMER
+        db.commit()
+
+    try:
+        from sqlalchemy import text as _text
+        row = db.execute(_text("SELECT id FROM brevo.contacts WHERE email = :email"), {"email": email}).fetchone()
+        if row:
+            from backend.brevo_services.app import automation_bus, models as brevo_models
+            automation_bus.emit(db, brevo_models.AutomationTriggerType.BOOKING_COMPLETED, row[0])
+            automation_bus.emit(db, brevo_models.AutomationTriggerType.CONTACT_STATUS_CHANGED, row[0])
+    except Exception as bus_err:
+        logger.warning("Automation bus emit failed for %s: %s", email, bus_err)
+
+
 # ════════════════════════════════════════
 #  PAYMENT SERVICE
 # ════════════════════════════════════════
@@ -470,6 +500,7 @@ class PaymentService:
                     booking.deposit_paid = booking.total_price
                     booking.balance_due = 0.0
                     db.commit()
+                    _promote_contact_to_customer(db, payment.customer_email)
                     try:
                         EmailService.send_payment_receipt(db, payment.id)
                         EmailService.send_invoice(db, booking.id)
@@ -528,6 +559,7 @@ class PaymentService:
                         booking.deposit_paid = booking.total_price
                         booking.balance_due = 0.0
                         db.commit()
+                        _promote_contact_to_customer(db, payment.customer_email)
 
                         # Automatically sync supplier payable if supplier exists
                         try:
@@ -700,7 +732,9 @@ class EmailService:
         logged (never silently swallowed) so delivery problems stay visible."""
         if settings.SMTP_HOST and settings.SMTP_USER and settings.SMTP_PASS:
             try:
-                from .integrations.smtp import SMTPClient
+                # Shared SMTP client (plan Step 19) — this service's own
+                # integrations/smtp.py was a near-identical duplicate.
+                from backend.brevo_services.app.integrations.smtp import SMTPClient
                 if SMTPClient.send(to=to, subject=subject, body=body):
                     return True
                 logger.warning("SMTP send to %s returned falsy without raising", to)

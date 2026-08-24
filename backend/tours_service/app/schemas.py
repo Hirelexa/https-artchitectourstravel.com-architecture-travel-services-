@@ -4,7 +4,12 @@ from typing import Literal
 from pydantic import BaseModel, EmailStr, Field
 
 FormType = Literal["contact", "tour-package", "tailor-made", "talk", "workshop"]
-InquiryStatus = Literal["received", "in_review", "responded", "closed"]
+# Legacy values kept valid for existing rows/back-compat; new inquiries
+# default to the CRM lifecycle vocabulary (plan Step 5 / Phase 2).
+InquiryStatus = Literal[
+    "received", "in_review", "responded", "closed",
+    "New", "In Progress", "Qualified", "Converted", "Closed", "Lost",
+]
 TestimonialTag = Literal["talks", "workshops", "events"]
 BlogPostTag = Literal["Essay", "Journal", "Guide", "History"]
 

@@ -1,0 +1,293 @@
+"""Real automation execution (plan Step 11, and the WAIT-resumption side of
+Step 12). Replaces the old services.run_automation_for_contact, which ran
+every step immediately in a loop with no real delay and no durable state.
+
+Every run's progress lives in AutomationRun (state, current_step_id,
+next_run_at, retry_count) — this function always reloads that row fresh from
+the DB rather than trusting anything held in memory, so it's safe to resume
+from a completely different process (a Celery worker after a restart, once
+Step 12 wires that up) as well as to call again on an already-finished run
+(idempotent no-op).
+"""
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy.orm import Session
+
+from . import models
+from .db_config import SessionLocal
+
+MAX_STEPS_PER_INVOCATION = 50
+
+
+def _schedule_resume(run_id: str, next_run_at: datetime) -> None:
+    """Schedules the durable resumption of a WAITING run via Celery's ETA
+    (plan Step 12) — never blocks this call, never sleeps. A Celery Beat
+    sweep (tasks.sweep_waiting_automation_runs, every minute) is the backstop
+    for any ETA task lost to a broker restart; this is the primary path.
+    Import is lazy and failure-tolerant so automation_engine has no hard
+    dependency on the workers package being importable/configured (e.g. in a
+    context — like a script or test — where Celery isn't set up)."""
+    try:
+        from backend.workers.app.tasks import execute_automation_run_task
+        execute_automation_run_task.apply_async(args=[run_id], eta=next_run_at)
+    except Exception as e:
+        print(f"[Automation] Could not schedule resume for run {run_id} (Beat sweep will still catch it): {e}")
+
+
+def _ordered_steps(db: Session, automation_id: str):
+    return (
+        db.query(models.AutomationMessage)
+        .filter(models.AutomationMessage.automation_id == automation_id)
+        .order_by(models.AutomationMessage.step_order)
+        .all()
+    )
+
+
+def _next_linear_step(step, ordered_steps):
+    """Falls back to "the next one in step_order" when a step doesn't set
+    next_step_id explicitly — keeps every automation created before branching
+    existed working exactly as it did (a flat ordered list)."""
+    try:
+        idx = next(i for i, s in enumerate(ordered_steps) if s.id == step.id)
+    except StopIteration:
+        return None
+    return ordered_steps[idx + 1] if idx + 1 < len(ordered_steps) else None
+
+
+def _log(db: Session, run: models.AutomationRun, status, detail: str, message_id=None):
+    db.add(models.AutomationLog(
+        automation_id=run.automation_id, contact_id=run.contact_id, run_id=run.id,
+        message_id=message_id, status=status, detail=detail,
+    ))
+
+
+def _execute_step(db: Session, run: models.AutomationRun, step: models.AutomationMessage, contact: models.Contact):
+    """Performs one step's action. Returns the step to advance to next, or
+    the sentinel "WAIT" (a str) if this step paused the run, or None if the
+    run should complete. Raises on failure — the caller retries/fails the run."""
+    step_type = step.step_type
+    config = step.config or {}
+
+    if step_type == models.AutomationStepType.SEND_EMAIL:
+        from .email_service import EmailService
+        from .services import personalize
+        from .tracking_tokens import append_unsubscribe_footer
+        subject = personalize(step.subject or "", contact)
+        content = personalize(step.content or "", contact)
+        content = append_unsubscribe_footer(content, contact.id)
+        ok = EmailService.send_automation_email(contact.email, subject, content)
+        _log(db, run, models.AutomationLogStatus.SENT if ok else models.AutomationLogStatus.FAILED,
+             f"Email '{subject}' {'sent' if ok else 'failed to send'}", message_id=step.id)
+
+    elif step_type == models.AutomationStepType.WAIT:
+        minutes = config.get("minutes", step.delay_minutes or 0)
+        next_step = _next_linear_step(step, _ordered_steps(db, run.automation_id))
+        run.state = models.AutomationRunState.WAITING
+        run.next_run_at = datetime.now(timezone.utc) + timedelta(minutes=max(0, minutes))
+        run.current_step_id = next_step.id if next_step else None
+        _log(db, run, models.AutomationLogStatus.SENT,
+             f"Waiting {minutes} minute(s) until {run.next_run_at.isoformat()}", message_id=step.id)
+        _schedule_resume(run.id, run.next_run_at)
+        return "WAIT"
+
+    elif step_type == models.AutomationStepType.CONDITION:
+        from .segments_engine import evaluate_condition
+        result = evaluate_condition(db, contact.id, config.get("condition") or {})
+        _log(db, run, models.AutomationLogStatus.SENT, f"Condition evaluated to {result}", message_id=step.id)
+        next_id = step.branch_true_step_id if result else step.branch_false_step_id
+        return db.query(models.AutomationMessage).filter(models.AutomationMessage.id == next_id).first() if next_id else None
+
+    elif step_type == models.AutomationStepType.ADD_TO_LIST:
+        from . import crud
+        list_id = config.get("list_id")
+        if list_id:
+            crud.ContactCRUD.add_to_list(db, contact.id, list_id, actor_id=None)
+        _log(db, run, models.AutomationLogStatus.SENT, f"Added to list {list_id}", message_id=step.id)
+
+    elif step_type == models.AutomationStepType.REMOVE_FROM_LIST:
+        from . import crud
+        list_id = config.get("list_id")
+        if list_id:
+            crud.ContactCRUD.remove_from_list(db, contact.id, list_id, actor_id=None)
+        _log(db, run, models.AutomationLogStatus.SENT, f"Removed from list {list_id}", message_id=step.id)
+
+    elif step_type == models.AutomationStepType.UPDATE_CONTACT:
+        for field, value in (config.get("fields") or {}).items():
+            if hasattr(contact, field):
+                setattr(contact, field, value)
+        _log(db, run, models.AutomationLogStatus.SENT, f"Updated contact fields: {list((config.get('fields') or {}).keys())}", message_id=step.id)
+
+    elif step_type == models.AutomationStepType.ADD_TAG:
+        tag = config.get("tag")
+        if tag:
+            tags = list(contact.tags or [])
+            if tag not in tags:
+                tags.append(tag)
+                contact.tags = tags
+        _log(db, run, models.AutomationLogStatus.SENT, f"Added tag '{tag}'", message_id=step.id)
+
+    elif step_type == models.AutomationStepType.CHANGE_STATUS:
+        status_value = config.get("status")
+        if status_value in (s.value for s in models.ContactStatus):
+            contact.status = status_value
+        _log(db, run, models.AutomationLogStatus.SENT, f"Changed status to '{status_value}'", message_id=step.id)
+
+    elif step_type in (
+        models.AutomationStepType.CREATE_CRM_TASK,
+        models.AutomationStepType.CREATE_DEAL,
+        models.AutomationStepType.UPDATE_DEAL,
+    ):
+        _execute_crm_action(db, run, step, contact, config)
+
+    else:
+        _log(db, run, models.AutomationLogStatus.SKIPPED, f"Unknown step type '{step_type}'", message_id=step.id)
+
+    return _next_linear_step(step, _ordered_steps(db, run.automation_id)) if step.next_step_id is None else (
+        db.query(models.AutomationMessage).filter(models.AutomationMessage.id == step.next_step_id).first()
+    )
+
+
+def _execute_crm_action(db: Session, run, step, contact: models.Contact, config: dict):
+    """CRM actions write into we_travel_service's own tables (crm_tasks,
+    opportunities) via parameterized raw SQL — the same cross-schema pattern
+    already used everywhere else in this codebase (no service imports
+    another service's ORM models directly). Requires a linked
+    we_travel_contact_id; if the contact was never linked to a CRM contact
+    (e.g. a marketing-only contact from a form import), the action is
+    skipped and logged rather than failing the whole run."""
+    from sqlalchemy import text
+    import uuid
+
+    if not contact.we_travel_contact_id:
+        _log(db, run, models.AutomationLogStatus.SKIPPED,
+             f"{step.step_type.value}: contact has no linked CRM record", message_id=step.id)
+        return
+
+    if step.step_type == models.AutomationStepType.CREATE_CRM_TASK:
+        db.execute(text(
+            "INSERT INTO we_travel.crm_tasks (id, contact_id, title, due_date, completed, assigned_to) "
+            "VALUES (:id, :contact_id, :title, :due_date, false, :assigned_to)"
+        ), {
+            "id": str(uuid.uuid4()), "contact_id": contact.we_travel_contact_id,
+            "title": config.get("title") or "Automation follow-up",
+            "due_date": config.get("due_date"), "assigned_to": config.get("assigned_to"),
+        })
+        _log(db, run, models.AutomationLogStatus.SENT, f"Created CRM task '{config.get('title')}'", message_id=step.id)
+
+    elif step.step_type == models.AutomationStepType.CREATE_DEAL:
+        stage_id = config.get("stage_id")
+        if not stage_id:
+            row = db.execute(text(
+                "SELECT id FROM we_travel.pipeline_stages ORDER BY order_index ASC LIMIT 1"
+            )).fetchone()
+            stage_id = row[0] if row else None
+        if not stage_id:
+            _log(db, run, models.AutomationLogStatus.SKIPPED, "Create deal: no pipeline stage available", message_id=step.id)
+            return
+        db.execute(text(
+            "INSERT INTO we_travel.opportunities (id, title, contact_id, stage_id, source, value) "
+            "VALUES (:id, :title, :contact_id, :stage_id, :source, :value)"
+        ), {
+            "id": str(uuid.uuid4()), "title": config.get("title") or "Automation-created deal",
+            "contact_id": contact.we_travel_contact_id, "stage_id": stage_id,
+            "source": "Automation", "value": config.get("value"),
+        })
+        _log(db, run, models.AutomationLogStatus.SENT, f"Created deal '{config.get('title')}'", message_id=step.id)
+
+    elif step.step_type == models.AutomationStepType.UPDATE_DEAL:
+        opp_id = config.get("opportunity_id")
+        stage_id = config.get("stage_id")
+        if opp_id and stage_id:
+            db.execute(text(
+                "UPDATE we_travel.opportunities SET stage_id = :stage_id, last_activity_at = NOW() WHERE id = :id"
+            ), {"stage_id": stage_id, "id": opp_id})
+            _log(db, run, models.AutomationLogStatus.SENT, f"Updated deal {opp_id} to stage {stage_id}", message_id=step.id)
+        else:
+            _log(db, run, models.AutomationLogStatus.SKIPPED, "Update deal: missing opportunity_id/stage_id", message_id=step.id)
+
+
+def execute_automation_run(run_id: str) -> None:
+    db = SessionLocal()
+    try:
+        run = db.query(models.AutomationRun).filter(models.AutomationRun.id == run_id).first()
+        if not run or run.state in (
+            models.AutomationRunState.COMPLETED, models.AutomationRunState.FAILED, models.AutomationRunState.CANCELLED,
+        ):
+            return  # idempotency guard — a duplicate/late trigger for an already-finished run is a no-op
+
+        automation = db.query(models.Automation).filter(models.Automation.id == run.automation_id).first()
+        contact = db.query(models.Contact).filter(models.Contact.id == run.contact_id).first()
+        if not automation or not contact:
+            run.state = models.AutomationRunState.FAILED
+            run.failed_at = datetime.now(timezone.utc)
+            run.error = "Automation or contact no longer exists"
+            db.commit()
+            return
+
+        if automation.status != models.AutomationStatus.ACTIVE:
+            _log(db, run, models.AutomationLogStatus.SKIPPED, "Automation is not active")
+            run.state = models.AutomationRunState.CANCELLED
+            db.commit()
+            return
+
+        ordered = _ordered_steps(db, automation.id)
+        if not ordered:
+            run.state = models.AutomationRunState.COMPLETED
+            run.completed_at = datetime.now(timezone.utc)
+            db.commit()
+            return
+
+        run.state = models.AutomationRunState.RUNNING
+        current = (
+            db.query(models.AutomationMessage).filter(models.AutomationMessage.id == run.current_step_id).first()
+            if run.current_step_id else ordered[0]
+        )
+
+        for _ in range(MAX_STEPS_PER_INVOCATION):
+            if current is None:
+                run.state = models.AutomationRunState.COMPLETED
+                run.completed_at = datetime.now(timezone.utc)
+                break
+
+            if contact.status != models.ContactStatus.SUBSCRIBED and current.step_type == models.AutomationStepType.SEND_EMAIL:
+                _log(db, run, models.AutomationLogStatus.SKIPPED, "Contact is unsubscribed — email step skipped", message_id=current.id)
+                current = _next_linear_step(current, ordered) if current.next_step_id is None else (
+                    db.query(models.AutomationMessage).filter(models.AutomationMessage.id == current.next_step_id).first()
+                )
+                run.current_step_id = current.id if current else None
+                db.commit()
+                continue
+
+            result = _execute_step(db, run, current, contact)
+
+            if result == "WAIT":
+                # run.state/next_run_at/current_step_id (pointing at the step
+                # to resume AT, not the wait step itself) were already set
+                # inside _execute_step — must not be overwritten here.
+                db.commit()
+                break
+
+            current = result
+            run.current_step_id = current.id if current else None
+            db.commit()
+        else:
+            run.state = models.AutomationRunState.FAILED
+            run.failed_at = datetime.now(timezone.utc)
+            run.error = f"Exceeded {MAX_STEPS_PER_INVOCATION} steps in one run — possible misconfigured loop"
+
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        try:
+            run = db.query(models.AutomationRun).filter(models.AutomationRun.id == run_id).first()
+            if run:
+                run.retry_count = (run.retry_count or 0) + 1
+                run.state = models.AutomationRunState.FAILED
+                run.failed_at = datetime.now(timezone.utc)
+                run.error = str(e)
+                db.commit()
+        except Exception:
+            pass
+        print(f"[Automation] Error executing run {run_id}: {e}")
+    finally:
+        db.close()

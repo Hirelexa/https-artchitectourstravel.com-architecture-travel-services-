@@ -1,10 +1,14 @@
+import csv
+import io
 from typing import Optional, List
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, File, UploadFile
+from fastapi.responses import StreamingResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ...db_config import get_db
-from ... import schemas, crud, models, services
+from ... import schemas, crud, models, services, automation_bus
+from ...identity import resolve_or_create_contact
 from ...middleware.auth import get_current_user, require_admin, CurrentUser
 
 router = APIRouter()
@@ -93,10 +97,14 @@ def _to_list_response(db: Session, obj) -> schemas.ContactListResponse:
 @router.get("/lists", response_model=List[schemas.ContactListResponse])
 def list_lists(
     folder_id: Optional[str] = None,
+    include_archived: bool = False,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_current_user),
 ):
-    return [_to_list_response(db, l) for l in crud.ContactListCRUD.get_all(db, folder_id=folder_id)]
+    return [
+        _to_list_response(db, l)
+        for l in crud.ContactListCRUD.get_all(db, folder_id=folder_id, include_archived=include_archived)
+    ]
 
 
 @router.post("/lists", response_model=schemas.ContactListResponse, status_code=201)
@@ -134,6 +142,36 @@ def delete_list(
         raise HTTPException(status_code=404, detail="List not found")
 
 
+@router.post("/lists/{list_id}/archive", response_model=schemas.ContactListResponse)
+def archive_list(
+    list_id: str, db: Session = Depends(get_db), current_user: CurrentUser = Depends(require_admin)
+):
+    obj = crud.ContactListCRUD.archive(db, list_id)
+    if not obj:
+        raise HTTPException(status_code=404, detail="List not found")
+    return _to_list_response(db, obj)
+
+
+@router.post("/lists/{list_id}/unarchive", response_model=schemas.ContactListResponse)
+def unarchive_list(
+    list_id: str, db: Session = Depends(get_db), current_user: CurrentUser = Depends(require_admin)
+):
+    obj = crud.ContactListCRUD.unarchive(db, list_id)
+    if not obj:
+        raise HTTPException(status_code=404, detail="List not found")
+    return _to_list_response(db, obj)
+
+
+@router.get("/lists/{list_id}/membership-events", response_model=List[schemas.ListMembershipEventResponse])
+def list_membership_events(
+    list_id: str,
+    limit: int = 100,
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    return crud.ContactCRUD.get_list_membership_events(db, list_id=list_id, limit=limit)
+
+
 @router.post("/lists/{list_id}/members/bulk", response_model=schemas.BulkAddMembersResponse)
 def add_members_bulk(
     list_id: str,
@@ -144,15 +182,30 @@ def add_members_bulk(
 ):
     # NOTE: must stay registered before "/lists/{list_id}/members/{contact_id}" —
     # otherwise that route would swallow this one with contact_id="bulk".
-    added, skipped = crud.ContactCRUD.add_to_list_bulk(db, data.contact_ids, list_id)
+    added, skipped = crud.ContactCRUD.add_to_list_bulk(db, data.contact_ids, list_id, actor_id=current_user.id)
     if added:
-        triggered = crud.AutomationCRUD.get_active_by_trigger(
-            db, models.AutomationTriggerType.CONTACT_ADDED_TO_LIST, list_id
-        )
-        for automation in triggered:
-            for contact_id in data.contact_ids:
-                background_tasks.add_task(services.run_automation_for_contact, automation.id, contact_id)
+        for contact_id in data.contact_ids:
+            automation_bus.emit(
+                db, models.AutomationTriggerType.CONTACT_ADDED_TO_LIST, contact_id,
+                background_tasks=background_tasks, list_id=list_id,
+            )
     return schemas.BulkAddMembersResponse(added=added, skipped=skipped)
+
+
+@router.delete("/lists/{list_id}/members/bulk", response_model=schemas.BulkAddMembersResponse)
+def remove_members_bulk(
+    list_id: str,
+    data: schemas.BulkAddMembersRequest,
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(require_admin),
+):
+    # NOTE: must stay registered before "/lists/{list_id}/members/{contact_id}" —
+    # otherwise that route would swallow this one with contact_id="bulk".
+    removed = sum(
+        1 for contact_id in data.contact_ids
+        if crud.ContactCRUD.remove_from_list(db, contact_id, list_id, actor_id=current_user.id)
+    )
+    return schemas.BulkAddMembersResponse(added=removed, skipped=len(data.contact_ids) - removed)
 
 
 @router.post("/lists/{list_id}/members/{contact_id}", status_code=204)
@@ -163,13 +216,12 @@ def add_member(
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_current_user),
 ):
-    crud.ContactCRUD.add_to_list(db, contact_id, list_id)
+    crud.ContactCRUD.add_to_list(db, contact_id, list_id, actor_id=current_user.id)
     # Fire any automations set up to trigger when a contact joins this list.
-    triggered = crud.AutomationCRUD.get_active_by_trigger(
-        db, models.AutomationTriggerType.CONTACT_ADDED_TO_LIST, list_id
+    automation_bus.emit(
+        db, models.AutomationTriggerType.CONTACT_ADDED_TO_LIST, contact_id,
+        background_tasks=background_tasks, list_id=list_id,
     )
-    for automation in triggered:
-        background_tasks.add_task(services.run_automation_for_contact, automation.id, contact_id)
 
 
 @router.delete("/lists/{list_id}/members/{contact_id}", status_code=204)
@@ -179,7 +231,7 @@ def remove_member(
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_current_user),
 ):
-    crud.ContactCRUD.remove_from_list(db, contact_id, list_id)
+    crud.ContactCRUD.remove_from_list(db, contact_id, list_id, actor_id=current_user.id)
 
 
 # ════════════════════════════════════════
@@ -217,6 +269,182 @@ def create_contact(
     if crud.ContactCRUD.get_by_email(db, data.email):
         raise HTTPException(status_code=400, detail="Contact with this email already exists")
     return crud.ContactCRUD.create(db, data)
+
+
+@router.post("/import", response_model=schemas.ContactImportResult)
+def import_contacts(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(require_admin),
+):
+    """Bulk-import contacts from a CSV file. Expects an `email` column
+    (required) and optionally `first_name`, `last_name`, `phone`, `language`,
+    `country`. Dedupes by email via the same resolve_or_create_contact()
+    every other entry point uses — an existing contact's blank fields are
+    filled in, non-blank ones are left alone, nothing is deleted.
+
+    Does NOT set marketing_opt_in — importing a list of past leads/contacts
+    is not the same as those people having opted in to marketing email, so
+    imported contacts start unsubscribed until they explicitly opt in
+    (matches the "an inquiry/import is not automatically marketing consent"
+    rule applied consistently across every entry point).
+    """
+    if not file.filename or not file.filename.lower().endswith(".csv"):
+        raise HTTPException(status_code=400, detail="Expected a .csv file")
+
+    raw = file.file.read().decode("utf-8-sig", errors="replace")
+    reader = csv.DictReader(io.StringIO(raw))
+    if reader.fieldnames is None or "email" not in [f.strip().lower() for f in reader.fieldnames]:
+        raise HTTPException(status_code=400, detail="CSV must include an 'email' column")
+
+    created = updated = skipped = 0
+    errors: List[str] = []
+    MAX_ROWS = 20000
+
+    for i, row in enumerate(reader):
+        if i >= MAX_ROWS:
+            errors.append(f"Import truncated at {MAX_ROWS} rows")
+            break
+        norm = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items() if k}
+        email = norm.get("email")
+        if not email:
+            skipped += 1
+            continue
+        try:
+            already_existed = crud.ContactCRUD.get_by_email(db, email) is not None
+            resolve_or_create_contact(
+                db,
+                email,
+                first_name=norm.get("first_name") or None,
+                last_name=norm.get("last_name") or None,
+                phone=norm.get("phone") or None,
+                language=norm.get("language") or None,
+                country=norm.get("country") or None,
+                source="CSV Import",
+                sync_we_travel=False,  # a bulk import is a marketing-list action, not a new CRM lead
+            )
+            db.commit()
+            if already_existed:
+                updated += 1
+            else:
+                created += 1
+        except Exception as exc:
+            db.rollback()
+            skipped += 1
+            errors.append(f"Row {i + 2} ({email}): {exc}")
+
+    return schemas.ContactImportResult(created=created, updated=updated, skipped=skipped, errors=errors[:50])
+
+
+@router.get("/export")
+def export_contacts(
+    list_id: Optional[str] = None,
+    status: Optional[str] = None,
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(require_admin),
+):
+    """Streams contacts as CSV, paging through the DB rather than loading
+    everything into memory at once. Capped at MAX_ROWS so an accidental
+    export on a very large table can't exhaust memory or hang the request."""
+    MAX_ROWS = 50000
+    PAGE_SIZE = 500
+
+    def generate():
+        buf = io.StringIO()
+        writer = csv.writer(buf)
+        writer.writerow([
+            "email", "first_name", "last_name", "phone", "country", "language",
+            "status", "marketing_opt_in", "tags", "created_at",
+        ])
+        yield buf.getvalue()
+
+        skip = 0
+        exported = 0
+        while exported < MAX_ROWS:
+            buf.seek(0); buf.truncate(0)
+            items, total = crud.ContactCRUD.get_all(
+                db, skip=skip, limit=min(PAGE_SIZE, MAX_ROWS - exported), list_id=list_id, status=status,
+            )
+            if not items:
+                break
+            for c in items:
+                writer.writerow([
+                    c.email, c.first_name or "", c.last_name or "", c.phone or "",
+                    c.country or "", c.language or "", c.status.value if c.status else "",
+                    c.marketing_opt_in, ",".join(c.tags or []),
+                    c.created_at.isoformat() if c.created_at else "",
+                ])
+            yield buf.getvalue()
+            exported += len(items)
+            skip += len(items)
+            if skip >= total:
+                break
+
+    return StreamingResponse(
+        generate(),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=contacts_export.csv"},
+    )
+
+
+@router.get("/{contact_id}/timeline", response_model=List[schemas.ContactTimelineEvent])
+def get_contact_timeline(
+    contact_id: str, db: Session = Depends(get_db), current_user: CurrentUser = Depends(get_current_user)
+):
+    """Unified activity timeline (plan Step 15/21) — merges the marketing
+    side (brevo.contact_activity, automation logs, campaign engagement) with
+    the CRM side (we_travel.activity_logs) and booking activity, via the
+    contact's we_travel_contact_id link (identity.py). No new event bus
+    beyond what already exists on each side; this is read-only aggregation."""
+    from sqlalchemy import text
+    contact = crud.ContactCRUD.get_by_id(db, contact_id)
+    if not contact:
+        raise HTTPException(status_code=404, detail="Contact not found")
+
+    events = []
+
+    for a in db.query(models.ContactActivity).filter(models.ContactActivity.contact_id == contact_id).all():
+        events.append({"source": "marketing", "event_type": a.event_type, "detail": a.detail or {}, "created_at": a.created_at})
+
+    for log in (
+        db.query(models.AutomationLog).filter(models.AutomationLog.contact_id == contact_id)
+        .order_by(models.AutomationLog.executed_at.desc()).limit(200).all()
+    ):
+        events.append({
+            "source": "automation", "event_type": f"automation_{log.status.value}",
+            "detail": {"automation_id": log.automation_id, "detail": log.detail}, "created_at": log.executed_at,
+        })
+
+    for r in db.query(models.CampaignRecipient).filter(models.CampaignRecipient.contact_id == contact_id).all():
+        if r.sent_at:
+            events.append({"source": "campaign", "event_type": "campaign_sent", "detail": {"campaign_id": r.campaign_id}, "created_at": r.sent_at})
+        if r.opened_at:
+            events.append({"source": "campaign", "event_type": "campaign_opened", "detail": {"campaign_id": r.campaign_id}, "created_at": r.opened_at})
+        if r.clicked_at:
+            events.append({"source": "campaign", "event_type": "campaign_clicked", "detail": {"campaign_id": r.campaign_id}, "created_at": r.clicked_at})
+
+    if contact.we_travel_contact_id:
+        try:
+            for type_, desc, created_at in db.execute(
+                text("SELECT type, description, created_at FROM we_travel.activity_logs WHERE contact_id = :cid"),
+                {"cid": contact.we_travel_contact_id},
+            ).fetchall():
+                events.append({"source": "crm", "event_type": type_, "detail": {"description": desc}, "created_at": created_at})
+
+            for booking_id, status, created_at in db.execute(
+                text(
+                    "SELECT b.id, b.status, b.created_at FROM we_travel.bookings b "
+                    "JOIN we_travel.users u ON u.id = b.customer_id WHERE u.email = :email"
+                ),
+                {"email": contact.email},
+            ).fetchall():
+                status_str = status.value if hasattr(status, "value") else status
+                events.append({"source": "booking", "event_type": f"booking_{status_str}", "detail": {"booking_id": booking_id}, "created_at": created_at})
+        except Exception as cross_schema_err:
+            print(f"[Timeline] Cross-schema read failed for contact {contact_id}: {cross_schema_err}")
+
+    events.sort(key=lambda e: e["created_at"], reverse=True)
+    return events
 
 
 @router.get("/{contact_id}", response_model=schemas.ContactResponse)

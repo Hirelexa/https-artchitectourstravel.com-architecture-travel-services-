@@ -1,7 +1,7 @@
 from typing import Optional
 from sqlalchemy import (
     Column, String, Text, Boolean, DateTime, ForeignKey, JSON, Enum,
-    UniqueConstraint, Integer,
+    UniqueConstraint, Integer, Index,
 )
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
@@ -60,9 +60,12 @@ class CampaignSendStatus(str, enum.Enum):
 
 class CampaignStatus(str, enum.Enum):
     DRAFT = "draft"
+    SCHEDULED = "scheduled"
     SENDING = "sending"
     SENT = "sent"
+    PAUSED = "paused"
     FAILED = "failed"
+    CANCELLED = "cancelled"
 
 
 class AutomationStatus(str, enum.Enum):
@@ -73,6 +76,16 @@ class AutomationStatus(str, enum.Enum):
 class AutomationTriggerType(str, enum.Enum):
     CONTACT_ADDED_TO_LIST = "contact_added_to_list"
     CONTACT_CREATED = "contact_created"
+    CONTACT_UPDATED = "contact_updated"
+    NEWSLETTER_SUBSCRIBED = "newsletter_subscribed"
+    INQUIRY_CREATED = "inquiry_created"
+    PASSPORT_REGISTERED = "passport_registered"
+    BOOKING_CREATED = "booking_created"
+    BOOKING_COMPLETED = "booking_completed"
+    CAMPAIGN_OPENED = "campaign_opened"
+    CAMPAIGN_CLICKED = "campaign_clicked"
+    CONTACT_STATUS_CHANGED = "contact_status_changed"
+    FORM_SUBMITTED = "form_submitted"
     MANUAL = "manual"
 
 
@@ -80,6 +93,51 @@ class AutomationLogStatus(str, enum.Enum):
     SENT = "sent"
     FAILED = "failed"
     SKIPPED = "skipped"
+
+
+class AutomationStepType(str, enum.Enum):
+    """What an automation_messages row (an automation "step") actually does.
+    Defaults to SEND_EMAIL so every existing row — which only ever sent an
+    email — keeps behaving exactly as before once this column is added."""
+    SEND_EMAIL = "send_email"
+    WAIT = "wait"
+    CONDITION = "condition"
+    ADD_TO_LIST = "add_to_list"
+    REMOVE_FROM_LIST = "remove_from_list"
+    UPDATE_CONTACT = "update_contact"
+    ADD_TAG = "add_tag"
+    CREATE_CRM_TASK = "create_crm_task"
+    CREATE_DEAL = "create_deal"
+    UPDATE_DEAL = "update_deal"
+    CHANGE_STATUS = "change_status"
+
+
+class AutomationRunState(str, enum.Enum):
+    """Durable per-contact execution state for a single automation run —
+    survives process/worker restarts since it's stored, not in-memory."""
+    PENDING = "pending"
+    RUNNING = "running"
+    WAITING = "waiting"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+class CampaignRecipientState(str, enum.Enum):
+    QUEUED = "queued"
+    SENDING = "sending"
+    SENT = "sent"
+    DELIVERED = "delivered"
+    BOUNCED = "bounced"
+    OPENED = "opened"
+    CLICKED = "clicked"
+    UNSUBSCRIBED = "unsubscribed"
+    FAILED = "failed"
+
+
+class ListMembershipAction(str, enum.Enum):
+    ADDED = "added"
+    REMOVED = "removed"
 
 
 class TransactionalStatus(str, enum.Enum):
@@ -122,6 +180,9 @@ class ContactList(Base):
     description = Column(Text, nullable=True)
     folder_id   = Column(String, ForeignKey("contact_folders.id"), nullable=True)
     inquiry_types = Column(JSON, default=list)
+    # Soft-archive instead of delete when a list is retired but still referenced
+    # by past campaigns (hard delete is already blocked by FK integrity there).
+    archived_at = Column(DateTime(timezone=True), nullable=True)
     created_at  = Column(DateTime(timezone=True), server_default=func.now())
 
     folder  = relationship("ContactFolder", back_populates="lists")
@@ -142,6 +203,26 @@ class Contact(Base):
     # Set when a contact unsubscribes directly off a specific campaign send —
     # backs the "Unsubscribed after a specific email campaign" segment.
     unsubscribed_via_campaign_id = Column(String, nullable=True)
+
+    # ---- identity link (Contact/CRM Relationship, plan §7) ----
+    # Soft link to we_travel.contacts.id — the CRM/lifecycle (LEAD/CUSTOMER)
+    # source of truth. No cross-schema FK constraint; populated by
+    # identity.resolve_or_create_contact(), never by raw email matching once set.
+    we_travel_contact_id = Column(String, nullable=True, index=True)
+
+    # ---- attributes promoted to real columns (were JSON-only) ----
+    country  = Column(String, nullable=True)
+    language = Column(String, nullable=True)
+    tags     = Column(JSON, default=list)
+
+    # ---- consent (plan §2 / Phase 8) — separate from `status` (subscription
+    # state) so an inquiry can create/update a Contact without implying
+    # marketing consent was ever actually given. ----
+    marketing_opt_in  = Column(Boolean, default=False, nullable=False)
+    consent_at        = Column(DateTime(timezone=True), nullable=True)
+    consent_source    = Column(String, nullable=True)
+    unsubscribe_source = Column(String, nullable=True)
+
     created_at    = Column(DateTime(timezone=True), server_default=func.now())
     updated_at    = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -182,6 +263,34 @@ class ListMembership(Base):
     contact_list = relationship("ContactList", back_populates="members")
 
 
+class ListMembershipEvent(Base):
+    """Add/remove history for list membership (Phase 4) — ListMembership itself
+    only reflects current state; this is the audit trail."""
+    __tablename__ = "contact_list_membership_events"
+    id         = Column(String, primary_key=True, default=generate_uuid)
+    contact_id = Column(String, ForeignKey("contacts.id", ondelete="CASCADE"), nullable=False, index=True)
+    list_id    = Column(String, ForeignKey("contact_lists.id", ondelete="CASCADE"), nullable=False, index=True)
+    action     = Column(pg_enum(ListMembershipAction, "brevo_list_membership_action"), nullable=False)
+    actor_id   = Column(String, nullable=True)  # admin user id, null if system/automation-driven
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class ContactActivity(Base):
+    """The marketing half of the unified contact timeline (Phase 21). CRM-side
+    events (notes/tasks/opportunity changes) already live in
+    we_travel.activity_logs — this table is only for marketing events that
+    have no home today: list changes, consent changes, campaign engagement,
+    automation steps, form submissions."""
+    __tablename__ = "contact_activity"
+    id         = Column(String, primary_key=True, default=generate_uuid)
+    contact_id = Column(String, ForeignKey("contacts.id", ondelete="CASCADE"), nullable=False, index=True)
+    event_type = Column(String, nullable=False, index=True)
+    detail     = Column(JSON, default=dict)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+    contact = relationship("Contact")
+
+
 # ════════════════════════════════════════
 #  SEGMENTS
 # ════════════════════════════════════════
@@ -212,6 +321,35 @@ class CampaignSend(Base):
 
     contact  = relationship("Contact")
     campaign = relationship("Campaign", back_populates="sends")
+
+
+class CampaignRecipient(Base):
+    """Replaces CampaignSend as the per-recipient send/engagement record
+    (plan §5). As of Step 8, all campaign sends write here; CampaignSend
+    keeps its historical pre-Step-8 rows (never deleted — see
+    scripts/migrate_campaign_sends.py for the one-time, explicitly-run copy)
+    but nothing writes new rows to it anymore."""
+    __tablename__ = "campaign_recipients"
+    id          = Column(String, primary_key=True, default=generate_uuid)
+    campaign_id = Column(String, ForeignKey("campaigns.id", ondelete="CASCADE"), nullable=False, index=True)
+    contact_id  = Column(String, ForeignKey("contacts.id", ondelete="CASCADE"), nullable=False, index=True)
+    state       = Column(pg_enum(CampaignRecipientState, "brevo_campaign_recipient_state"), default=CampaignRecipientState.QUEUED, index=True)
+    queued_at   = Column(DateTime(timezone=True), server_default=func.now())
+    sent_at     = Column(DateTime(timezone=True), nullable=True)
+    opened_at   = Column(DateTime(timezone=True), nullable=True)
+    clicked_at  = Column(DateTime(timezone=True), nullable=True)
+    unsubscribed_at = Column(DateTime(timezone=True), nullable=True)
+    error_message   = Column(String, nullable=True)
+    attempts    = Column(Integer, default=0)
+
+    __table_args__ = (
+        # Backs "how is this campaign's send progressing" (Step 16's recipient
+        # queue panel groups by state) and analytics rollups (Step 23-adjacent).
+        Index("ix_brevo_campaign_recipients_campaign_state", "campaign_id", "state"),
+    )
+
+    contact  = relationship("Contact")
+    campaign = relationship("Campaign", back_populates="recipients")
 
 
 # ════════════════════════════════════════
@@ -246,6 +384,7 @@ class Template(Base):
     content       = Column(Text, nullable=False)
     thumbnail     = Column(String, nullable=True)
     is_predefined = Column(Boolean, default=False)
+    archived_at   = Column(DateTime(timezone=True), nullable=True)
     created_by    = Column(String, nullable=True)
     created_at    = Column(DateTime(timezone=True), server_default=func.now())
 
@@ -265,7 +404,10 @@ class Campaign(Base):
     sent_count   = Column(Integer, default=0)
     open_count   = Column(Integer, default=0)
     click_count  = Column(Integer, default=0)
-    sender       = Column(String, nullable=True)
+    sender       = Column(String, nullable=True)  # legacy free-text sender, kept for backward compatibility
+    sender_name  = Column(String, nullable=True)
+    sender_email = Column(String, nullable=True)
+    reply_to_email = Column(String, nullable=True)
     preview_text = Column(String, nullable=True)
     created_by   = Column(String, nullable=True)
     created_at   = Column(DateTime(timezone=True), server_default=func.now())
@@ -274,6 +416,7 @@ class Campaign(Base):
     template     = relationship("Template")
     attachments  = relationship("CampaignAttachment", back_populates="campaign", cascade="all, delete-orphan")
     sends        = relationship("CampaignSend", back_populates="campaign", cascade="all, delete-orphan")
+    recipients   = relationship("CampaignRecipient", back_populates="campaign", cascade="all, delete-orphan")
 
 
 class CampaignAttachment(Base):
@@ -293,6 +436,9 @@ class Form(Base):
     name       = Column(String, nullable=False)
     list_id    = Column(String, ForeignKey("contact_lists.id"), nullable=True)
     fields     = Column(JSON, default=list)  # [{"name": "email", "type": "email", "required": true}, ...]
+    trigger_automation_id = Column(String, ForeignKey("automations.id"), nullable=True)
+    success_message = Column(Text, nullable=True)
+    embed_config     = Column(JSON, nullable=True)
     created_by = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
@@ -319,13 +465,24 @@ class Automation(Base):
 
 
 class AutomationMessage(Base):
+    """A single step in an automation. Historically every step was implicitly
+    "send this email" — step_type now makes that explicit (defaulting to
+    SEND_EMAIL so every existing row keeps behaving exactly as before) and
+    config carries step-specific payload for the newer step types. next_step_id
+    / branch_true_step_id / branch_false_step_id are all nullable: when unset,
+    execution falls back to the existing linear step_order ordering."""
     __tablename__ = "automation_messages"
     id             = Column(String, primary_key=True, default=generate_uuid)
     automation_id  = Column(String, ForeignKey("automations.id"), nullable=False, index=True)
     step_order     = Column(Integer, default=0)
-    subject        = Column(String, nullable=False)
-    content        = Column(Text, nullable=False)
+    step_type      = Column(pg_enum(AutomationStepType, "brevo_automation_step_type"), default=AutomationStepType.SEND_EMAIL, nullable=False)
+    subject        = Column(String, nullable=True)
+    content        = Column(Text, nullable=True)
     delay_minutes  = Column(Integer, default=0)  # wait time before this step fires, relative to the previous one
+    config         = Column(JSON, default=dict)  # step-specific payload (wait minutes, condition tree, list_id, ...)
+    next_step_id         = Column(String, ForeignKey("automation_messages.id"), nullable=True)
+    branch_true_step_id  = Column(String, ForeignKey("automation_messages.id"), nullable=True)
+    branch_false_step_id = Column(String, ForeignKey("automation_messages.id"), nullable=True)
     created_at     = Column(DateTime(timezone=True), server_default=func.now())
 
     automation = relationship("Automation", back_populates="messages")
@@ -340,6 +497,8 @@ class AutomationLog(Base):
     message_id    = Column(String, ForeignKey("automation_messages.id", ondelete="SET NULL"), nullable=True)
     # A contact's automation history is theirs — deleting the contact clears it too.
     contact_id    = Column(String, ForeignKey("contacts.id", ondelete="CASCADE"), nullable=False, index=True)
+    # Nullable so historical rows (predating AutomationRun) aren't broken.
+    run_id        = Column(String, ForeignKey("automation_runs.id", ondelete="SET NULL"), nullable=True, index=True)
     status        = Column(pg_enum(AutomationLogStatus, "brevo_automation_log_status"), default=AutomationLogStatus.SENT)
     detail        = Column(String, nullable=True)
     executed_at   = Column(DateTime(timezone=True), server_default=func.now())
@@ -347,10 +506,40 @@ class AutomationLog(Base):
     automation = relationship("Automation", back_populates="logs")
     message    = relationship("AutomationMessage")
     contact    = relationship("Contact")
+    run        = relationship("AutomationRun", back_populates="logs")
 
     @property
     def contact_email(self) -> Optional[str]:
         return self.contact.email if self.contact else None
+
+
+class AutomationRun(Base):
+    """Durable per-contact execution state for a single automation run
+    (Phase 18) — the source of truth for where a contact is in a workflow.
+    Must survive process/worker restarts, so every field needed to resume is
+    persisted here rather than kept in memory."""
+    __tablename__ = "automation_runs"
+    id              = Column(String, primary_key=True, default=generate_uuid)
+    automation_id   = Column(String, ForeignKey("automations.id", ondelete="CASCADE"), nullable=False, index=True)
+    contact_id      = Column(String, ForeignKey("contacts.id", ondelete="CASCADE"), nullable=False, index=True)
+    current_step_id = Column(String, ForeignKey("automation_messages.id"), nullable=True)
+    state           = Column(pg_enum(AutomationRunState, "brevo_automation_run_state"), default=AutomationRunState.PENDING, index=True)
+    trigger_event   = Column(String, nullable=True)
+    started_at      = Column(DateTime(timezone=True), server_default=func.now())
+    next_run_at     = Column(DateTime(timezone=True), nullable=True, index=True)
+    completed_at    = Column(DateTime(timezone=True), nullable=True)
+    failed_at       = Column(DateTime(timezone=True), nullable=True)
+    error           = Column(Text, nullable=True)
+    retry_count     = Column(Integer, default=0)
+
+    __table_args__ = (
+        # Backs the Celery Beat sweep: WHERE state='waiting' AND next_run_at <= now()
+        Index("ix_brevo_automation_runs_state_next_run_at", "state", "next_run_at"),
+    )
+
+    automation = relationship("Automation")
+    contact    = relationship("Contact")
+    logs       = relationship("AutomationLog", back_populates="run")
 
 
 # ════════════════════════════════════════
