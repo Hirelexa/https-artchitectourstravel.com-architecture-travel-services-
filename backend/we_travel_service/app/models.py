@@ -104,15 +104,21 @@ class Session(Base):
 # ════════════════════════════════════════
 class Contact(Base):
     __tablename__ = "contacts"
-    id         = Column(String, primary_key=True, default=generate_uuid)
-    first_name = Column(String, index=True)
-    last_name  = Column(String, index=True)
-    email      = Column(String, unique=True, index=True)
-    phone      = Column(String, nullable=True)
-    status     = Column(Enum(ContactStatus), default=ContactStatus.LEAD)
-    source     = Column(String, nullable=True)
-    created_at = Column(DateTime(timezone=True), server_default=func.now())
-    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+    id             = Column(String, primary_key=True, default=generate_uuid)
+    crm_contact_id = Column(String, unique=True, nullable=True)
+    first_name     = Column(String, index=True)
+    last_name      = Column(String, index=True)
+    email          = Column(String, index=True)
+    phone          = Column(String, nullable=True)
+    landline_phone = Column(String, nullable=True)
+    status         = Column(Enum(ContactStatus), default=ContactStatus.LEAD)
+    source         = Column(String, nullable=True)
+    company        = Column(String, nullable=True)
+    job_title      = Column(String, nullable=True)
+    address        = Column(Text, nullable=True)
+    description    = Column(Text, nullable=True)
+    created_at     = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at     = Column(DateTime(timezone=True), onupdate=func.now())
 
     opportunities = relationship("Opportunity", back_populates="contact")
     notes         = relationship("Note", back_populates="contact")
@@ -569,15 +575,20 @@ class SupplierService(Base):
 class BlogPost(Base):
     __tablename__ = "blog_posts"
     id           = Column(String, primary_key=True, default=generate_uuid)
+    wp_post_id   = Column(Integer, unique=True, nullable=True)
     title        = Column(String)
     slug         = Column(String, unique=True)
     body         = Column(Text)
     excerpt      = Column(Text, nullable=True)
     cover_image  = Column(String, nullable=True)
+    categories   = Column(String, nullable=True)
+    tags         = Column(String, nullable=True)
+    author_name  = Column(String, nullable=True)
+    author_id    = Column(String, ForeignKey("users.id"), nullable=True)
     is_published = Column(Boolean, default=False)
     published_at = Column(DateTime(timezone=True), nullable=True)
-    author_id    = Column(String, ForeignKey("users.id"))
-    tags         = Column(String, nullable=True)
+    created_at   = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at   = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
 class SEOMetadata(Base):
