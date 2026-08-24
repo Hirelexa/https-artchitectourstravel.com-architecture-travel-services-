@@ -45,6 +45,7 @@ _origins = list({
     "http://localhost:8080",
     "http://localhost:8081",
     "http://localhost:8082",
+    "https://architectural-canvas-three.vercel.app",
 })
 
 app.add_middleware(
