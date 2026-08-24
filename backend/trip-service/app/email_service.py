@@ -1,8 +1,5 @@
 import logging
 import os
-import smtplib
-import ssl
-from email.mime.text import MIMEText
 
 logger = logging.getLogger(__name__)
 
@@ -36,32 +33,12 @@ def send_email(to: str, subject: str, body: str) -> bool:
         )
         return False
 
-    host = os.getenv("SMTP_HOST")
-    port = int(os.getenv("SMTP_PORT", "587"))
-    secure = os.getenv("SMTP_SECURE", "false").lower() == "true"
-    user = os.getenv("SMTP_USER")
-    password = os.getenv("SMTP_PASS")
-    from_addr = os.getenv("SMTP_FROM") or user
-
-    msg = MIMEText(body, "html")
-    msg["Subject"] = subject
-    msg["From"] = from_addr
-    msg["To"] = to
-
+    # Shared SMTP client (plan Step 19) — this was previously its own
+    # duplicate smtplib/MIME implementation, identical in substance to
+    # brevo_services' and the other two services' copies.
     try:
-        # Without a timeout, a stuck/unreachable SMTP host hangs this call
-        # indefinitely — and since this runs from a sync request handler, that
-        # freezes the whole app for every other request too, not just this one.
-        if secure:
-            with smtplib.SMTP_SSL(host, port, context=ssl.create_default_context(), timeout=15) as server:
-                server.login(user, password)
-                server.sendmail(from_addr, [to], msg.as_string())
-        else:
-            with smtplib.SMTP(host, port, timeout=15) as server:
-                server.starttls(context=ssl.create_default_context())
-                server.login(user, password)
-                server.sendmail(from_addr, [to], msg.as_string())
-        return True
+        from backend.brevo_services.app.integrations.smtp import SMTPClient
+        return SMTPClient.send(to=to, subject=subject, body=body)
     except Exception:
         logger.exception("SMTP send to %s failed", to)
         return False

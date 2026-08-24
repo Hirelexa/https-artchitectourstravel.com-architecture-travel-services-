@@ -19,4 +19,18 @@ celery.conf.update(
     timezone="UTC",
     enable_utc=True,
     broker_connection_retry_on_startup=True,
+    # Native marketing platform periodic tasks (plan Step 12) — run only
+    # inside a `celery -A backend.workers.app.celery_app beat` process (see
+    # docker-compose.yml's celery-beat service); the worker itself just
+    # executes whatever these enqueue.
+    beat_schedule={
+        "sweep-waiting-automation-runs": {
+            "task": "tasks.sweep_waiting_automation_runs",
+            "schedule": 60.0,
+        },
+        "dispatch-scheduled-campaigns": {
+            "task": "tasks.dispatch_scheduled_campaigns",
+            "schedule": 60.0,
+        },
+    },
 )

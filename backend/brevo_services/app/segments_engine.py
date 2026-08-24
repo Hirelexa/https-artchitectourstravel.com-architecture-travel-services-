@@ -1,9 +1,18 @@
-"""Predefined segment definitions + the custom-segment criteria evaluator."""
-from datetime import datetime, timedelta, timezone
-from typing import List, Optional
+"""Predefined segment definitions + the dynamic, SQL-pushdown custom-segment
+query builder (plan §4 / Step 4).
 
-from sqlalchemy import func as sa_func, or_
-from sqlalchemy.orm import Session
+Replaces the old hardcoded 4-field allowlist and Python full-table-scan
+matcher (`db.query(Contact).all()` then filter in a loop) with real
+SQLAlchemy filter expressions evaluated by Postgres — segments no longer
+load every contact into memory to evaluate a condition, and the definition
+in `Segment.criteria` stays the single source of truth (nothing is
+materialized into a separate table).
+"""
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict, List, Optional
+
+from sqlalchemy import and_, cast, func as sa_func, or_, String
+from sqlalchemy.orm import Query, Session
 
 from . import models
 
@@ -51,64 +60,39 @@ PREDEFINED_SEGMENTS = [
 ]
 
 
+def _language_filter(code: str, word: str):
+    """Real-column-first, JSON-attribute-fallback SQL match. Deliberately
+    stricter than the old version: the 2-letter code only matches exactly
+    (not as a substring), so e.g. "pt" no longer matches "sept" — only the
+    full word ("portuguese") is matched as a substring."""
+    lang_col = models.Contact.language
+    attr_val = models.Contact.attributes.op("->>")("idioma")
+    return or_(
+        sa_func.lower(lang_col) == code,
+        sa_func.lower(lang_col).ilike(f"%{word}%"),
+        sa_func.lower(attr_val) == code,
+        sa_func.lower(attr_val).ilike(f"%{word}%"),
+    )
+
+
 def resolve_language_portuguese(db: Session):
-    contacts = db.query(models.Contact).all()
-    matched_ids = []
-    for c in contacts:
-        val = str((c.attributes or {}).get("idioma") or "").lower()
-        if "portuguese" in val or "pt" in val or val == "pt":
-            matched_ids.append(c.id)
-    if not matched_ids:
-        return db.query(models.Contact).filter(False)
-    return db.query(models.Contact).filter(models.Contact.id.in_(matched_ids))
+    return db.query(models.Contact).filter(_language_filter("pt", "portuguese"))
 
 
 def resolve_language_french(db: Session):
-    contacts = db.query(models.Contact).all()
-    matched_ids = []
-    for c in contacts:
-        val = str((c.attributes or {}).get("idioma") or "").lower()
-        if "french" in val or "fr" in val or val == "fr":
-            matched_ids.append(c.id)
-    if not matched_ids:
-        return db.query(models.Contact).filter(False)
-    return db.query(models.Contact).filter(models.Contact.id.in_(matched_ids))
+    return db.query(models.Contact).filter(_language_filter("fr", "french"))
 
 
 def resolve_language_english(db: Session):
-    contacts = db.query(models.Contact).all()
-    matched_ids = []
-    for c in contacts:
-        val = str((c.attributes or {}).get("idioma") or "").lower()
-        if "english" in val or "en" in val or val == "en":
-            matched_ids.append(c.id)
-    if not matched_ids:
-        return db.query(models.Contact).filter(False)
-    return db.query(models.Contact).filter(models.Contact.id.in_(matched_ids))
+    return db.query(models.Contact).filter(_language_filter("en", "english"))
 
 
 def resolve_language_spanish(db: Session):
-    contacts = db.query(models.Contact).all()
-    matched_ids = []
-    for c in contacts:
-        val = str((c.attributes or {}).get("idioma") or "").lower()
-        if "spanish" in val or "es" in val or val == "es":
-            matched_ids.append(c.id)
-    if not matched_ids:
-        return db.query(models.Contact).filter(False)
-    return db.query(models.Contact).filter(models.Contact.id.in_(matched_ids))
+    return db.query(models.Contact).filter(_language_filter("es", "spanish"))
 
 
 def resolve_language_catalan(db: Session):
-    contacts = db.query(models.Contact).all()
-    matched_ids = []
-    for c in contacts:
-        val = str((c.attributes or {}).get("idioma") or "").lower()
-        if "catalan" in val or "ca" in val or val == "ca":
-            matched_ids.append(c.id)
-    if not matched_ids:
-        return db.query(models.Contact).filter(False)
-    return db.query(models.Contact).filter(models.Contact.id.in_(matched_ids))
+    return db.query(models.Contact).filter(_language_filter("ca", "catalan"))
 
 
 PREDEFINED_RESOLVERS = {
@@ -124,65 +108,226 @@ def resolve_predefined_segment(db: Session, key: str, campaign_id: Optional[str]
     resolver = PREDEFINED_RESOLVERS.get(key)
     if not resolver:
         return None
-    if key == "unsubscribed_after_campaign":
-        return resolver(db, campaign_id=campaign_id)
     return resolver(db)
 
 
 # ════════════════════════════════════════
-#  CUSTOM SEGMENT CRITERIA EVALUATOR
-#  Only four condition fields are allowed (product rule — see schemas.py
-#  ALLOWED_SEGMENT_FIELDS, validated on write; re-checked here on read so a
-#  segment written before this rule existed can't silently match on a
-#  since-disallowed field):
-#      {"field": "status", "operator": "equals", "value": "subscribed"},
-#      {"field": "attribute:bd_newsletter", "operator": "equals", "value": "..."},
-#      {"field": "attribute:idioma", "operator": "equals", "value": "..."},
-#      {"field": "attribute:tipo_de_cliente", "operator": "equals", "value": "..."},
+#  CUSTOM SEGMENTS — dynamic rule-based query builder
+#
+#  A segment's `criteria` is a tree:
+#    {"match": "all"|"any",
+#     "conditions": [{"field": "...", "operator": "...", "value": ...}, ...],
+#     "groups": [<nested criteria tree>, ...]}
+#  `groups` is what gives nested AND/OR — each group is itself a full
+#  criteria tree, combined into the parent with the parent's own `match`.
 # ════════════════════════════════════════
-ALLOWED_SEGMENT_FIELDS = {"status", "attribute:bd_newsletter", "attribute:idioma", "attribute:tipo_de_cliente"}
+
+# Real Contact columns a segment may filter on, grouped by comparison "kind"
+# (controls which operators are valid). Anything not listed here is only
+# reachable via the `attribute:<name>` prefix, which covers every
+# admin-defined ContactAttribute plus arbitrary keys already present in the
+# `attributes` JSON blob (e.g. legacy `idioma`/`tipo_de_cliente`/`bd_newsletter`).
+_STRING_FIELDS = {
+    "email": models.Contact.email,
+    "first_name": models.Contact.first_name,
+    "last_name": models.Contact.last_name,
+    "phone": models.Contact.phone,
+    "country": models.Contact.country,
+    "language": models.Contact.language,
+    "status": models.Contact.status,
+    "we_travel_contact_id": models.Contact.we_travel_contact_id,
+}
+_BOOLEAN_FIELDS = {
+    "marketing_opt_in": models.Contact.marketing_opt_in,
+}
+_DATETIME_FIELDS = {
+    "created_at": models.Contact.created_at,
+    "updated_at": models.Contact.updated_at,
+    "consent_at": models.Contact.consent_at,
+    "unsubscribed_at": models.Contact.unsubscribed_at,
+}
+
+STRING_OPERATORS = {"equals", "not_equals", "contains", "starts_with", "ends_with", "is_empty", "not_empty"}
+BOOLEAN_OPERATORS = {"equals", "not_equals"}
+DATETIME_OPERATORS = {"greater_than", "less_than", "equals", "is_empty", "not_empty"}
+TAGS_OPERATORS = {"contains", "not_empty", "is_empty"}
 
 
-def _condition_matches(contact: models.Contact, condition: dict) -> bool:
-    field = condition.get("field", "")
-    operator = condition.get("operator", "equals")
+def allowed_segment_fields() -> List[str]:
+    """Every field name a segment condition may reference — exposed so the
+    admin API/UI can introspect it instead of hardcoding a duplicate list."""
+    return sorted(set(_STRING_FIELDS) | set(_BOOLEAN_FIELDS) | set(_DATETIME_FIELDS)) + ["attribute:<name>", "tags"]
+
+
+def _field_kind(field: str) -> str:
+    if field == "tags":
+        return "tags"
+    if field in _STRING_FIELDS or field.startswith("attribute:"):
+        return "string"
+    if field in _BOOLEAN_FIELDS:
+        return "boolean"
+    if field in _DATETIME_FIELDS:
+        return "datetime"
+    raise ValueError(f"Unknown segment field '{field}'")
+
+
+def validate_field_operator(field: Optional[str], operator: Optional[str]) -> None:
+    """Raises ValueError if the field doesn't exist or the operator isn't
+    valid for that field's kind. Pure validation, no DB access — used both
+    at write time (schemas.py, before a segment is saved) and at
+    query-build time below."""
+    if not field:
+        raise ValueError("Segment condition is missing a 'field'")
+    if field.startswith("attribute:") and len(field) <= len("attribute:"):
+        raise ValueError("'attribute:' conditions must name an attribute, e.g. 'attribute:idioma'")
+    kind = _field_kind(field)
+    operator = operator or "equals"
+    allowed = {
+        "string": STRING_OPERATORS, "boolean": BOOLEAN_OPERATORS,
+        "datetime": DATETIME_OPERATORS, "tags": TAGS_OPERATORS,
+    }[kind]
+    if operator not in allowed:
+        raise ValueError(
+            f"Operator '{operator}' is not valid for field '{field}' — allowed: {sorted(allowed)}"
+        )
+
+
+def _coerce_datetime(value: Any) -> Optional[datetime]:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value
+    try:
+        text = str(value)
+        if text.endswith("Z"):
+            text = text[:-1] + "+00:00"
+        return datetime.fromisoformat(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def _condition_to_clause(condition: Dict[str, Any]):
+    """Translate one {"field","operator","value"} condition into a real
+    SQLAlchemy filter expression."""
+    field = condition.get("field")
+    operator = condition.get("operator") or "equals"
     value = condition.get("value")
+    validate_field_operator(field, operator)
+    kind = _field_kind(field)
 
-    if field not in ALLOWED_SEGMENT_FIELDS:
-        return False
-
-    if field == "status":
-        actual = contact.status.value if hasattr(contact.status, "value") else contact.status
-        return actual == value
-
-    if field.startswith("attribute:"):
-        attr_name = field.split(":", 1)[1]
-        actual = (contact.attributes or {}).get(attr_name)
-        if operator == "contains":
-            return str(value or "").lower() in str(actual or "").lower()
+    if kind == "tags":
+        # Contact.tags is a JSON array (not JSONB), so there's no indexed
+        # containment operator available — cast to text and substring-match
+        # the quoted tag name. Correct for our controlled tag vocabulary
+        # (single words, no embedded quotes) and fine at admin-panel scale.
+        tags_text = cast(models.Contact.tags, String)
+        if operator == "is_empty":
+            return or_(models.Contact.tags.is_(None), tags_text == "[]")
         if operator == "not_empty":
-            return bool(actual)
-        return str(actual or "").strip().lower() == str(value or "").strip().lower()
+            return and_(models.Contact.tags.isnot(None), tags_text != "[]")
+        tag_value = str(value or "")
+        return tags_text.ilike(f'%"{tag_value}"%')
 
-    return False
+    if kind == "string":
+        if field.startswith("attribute:"):
+            attr_name = field.split(":", 1)[1]
+            column = models.Contact.attributes.op("->>")(attr_name)
+        else:
+            column = _STRING_FIELDS[field]
+            if field == "status":
+                value = value.value if hasattr(value, "value") else value
+
+        if operator == "is_empty":
+            return or_(column.is_(None), cast(column, String) == "")
+        if operator == "not_empty":
+            return and_(column.isnot(None), cast(column, String) != "")
+
+        text_value = "" if value is None else str(value)
+        col_text = cast(column, String)
+        if operator == "equals":
+            return sa_func.lower(col_text) == text_value.lower()
+        if operator == "not_equals":
+            return sa_func.lower(col_text) != text_value.lower()
+        if operator == "contains":
+            return col_text.ilike(f"%{text_value}%")
+        if operator == "starts_with":
+            return col_text.ilike(f"{text_value}%")
+        if operator == "ends_with":
+            return col_text.ilike(f"%{text_value}")
+
+    if kind == "boolean":
+        column = _BOOLEAN_FIELDS[field]
+        bool_value = value in (True, "true", "True", "1", 1)
+        return column == bool_value if operator == "equals" else column != bool_value
+
+    if kind == "datetime":
+        column = _DATETIME_FIELDS[field]
+        if operator == "is_empty":
+            return column.is_(None)
+        if operator == "not_empty":
+            return column.isnot(None)
+        dt_value = _coerce_datetime(value)
+        if dt_value is None:
+            raise ValueError(f"Invalid date value for field '{field}': {value!r}")
+        if operator == "greater_than":
+            return column > dt_value
+        if operator == "less_than":
+            return column < dt_value
+        if operator == "equals":
+            return column == dt_value
+
+    raise ValueError(f"Unsupported field/operator combination: {field} / {operator}")
+
+
+def _criteria_to_clause(criteria: Dict[str, Any]):
+    """Recursively translate a {"match","conditions","groups"} tree into one
+    SQLAlchemy boolean expression."""
+    match = (criteria.get("match") or "all").lower()
+    combinator = and_ if match == "all" else or_
+
+    clauses = [_condition_to_clause(c) for c in (criteria.get("conditions") or [])]
+    for group in criteria.get("groups") or []:
+        group_clause = _criteria_to_clause(group)
+        if group_clause is not None:
+            clauses.append(group_clause)
+
+    if not clauses:
+        return None
+    return combinator(*clauses)
+
+
+def build_segment_query(db: Session, criteria: Dict[str, Any]) -> Optional[Query]:
+    """Returns a Query already filtered by the criteria tree, or None if
+    there are no conditions at all (an empty segment matches nobody, same
+    as before this rewrite — not "everybody")."""
+    clause = _criteria_to_clause(criteria or {})
+    if clause is None:
+        return None
+    return db.query(models.Contact).filter(clause)
 
 
 def resolve_custom_segment_contacts(db: Session, segment: models.Segment) -> List[models.Contact]:
-    criteria = segment.criteria or {}
-    conditions = criteria.get("conditions") or []
-    match = criteria.get("match", "all")
+    q = build_segment_query(db, segment.criteria or {})
+    return q.all() if q is not None else []
 
-    if not conditions:
-        return []
 
-    candidates = db.query(models.Contact).all()
-    matched = []
-    for contact in candidates:
-        results = [_condition_matches(contact, c) for c in conditions]
-        ok = all(results) if match == "all" else any(results)
-        if ok:
-            matched.append(contact)
-    return matched
+def count_custom_segment_contacts(db: Session, segment: models.Segment) -> int:
+    """SQL COUNT(*) instead of fetching every matching Contact row just to
+    call len() on them — used by the segment list view, which only needs
+    the number."""
+    q = build_segment_query(db, segment.criteria or {})
+    return q.count() if q is not None else 0
+
+
+def evaluate_condition(db: Session, contact_id: str, condition: Dict[str, Any]) -> bool:
+    """Evaluates one {"field","operator","value"} condition against a single
+    contact — used by automation CONDITION/branch steps (plan Step 11). Reuses
+    the exact same clause-building logic as segment queries
+    (_condition_to_clause / validate_field_operator) rather than a separate
+    Python re-implementation, so a segment and an automation condition can
+    never disagree on what "language equals FR" means."""
+    clause = _condition_to_clause(condition)
+    return db.query(models.Contact.id).filter(models.Contact.id == contact_id, clause).first() is not None
 
 
 def get_segment_contacts(db: Session, segment_id: str) -> List[models.Contact]:
@@ -192,6 +337,6 @@ def get_segment_contacts(db: Session, segment_id: str) -> List[models.Contact]:
         return resolve_custom_segment_contacts(db, segment)
     # Check predefined segment
     q = resolve_predefined_segment(db, segment_id)
-    if q:
+    if q is not None:
         return q.all()
     return []

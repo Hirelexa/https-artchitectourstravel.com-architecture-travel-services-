@@ -36,5 +36,42 @@ services:
         condition: service_started
     restart: unless-stopped
 
+  # Runs backend/workers' Celery tasks — required for automation WAIT-step
+  # resumption and chunked campaign sending (plan Step 12). Same image as
+  # `app` since everything ships as one codebase; only the container command
+  # differs. Previously nothing in this file ran the worker at all, so
+  # backend/workers/app/tasks.py's tasks — including the pre-existing
+  # webhook-delivery retry logic — had nowhere to actually execute.
+  celery-worker:
+    image: ${ECR_IMAGE}
+    container_name: travel_os_celery_worker
+    command: celery -A backend.workers.app.celery_app worker --loglevel=info
+    env_file:
+      - .env
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      redis:
+        condition: service_started
+    restart: unless-stopped
+
+  # Fires the periodic sweeps configured in backend/workers/app/celery_app.py's
+  # beat_schedule (sweep-waiting-automation-runs, dispatch-scheduled-campaigns).
+  # A separate container from celery-worker — Beat only schedules tasks, it
+  # doesn't execute them; running both roles in one process risks duplicate
+  # schedules if that process is ever scaled to multiple replicas.
+  celery-beat:
+    image: ${ECR_IMAGE}
+    container_name: travel_os_celery_beat
+    command: celery -A backend.workers.app.celery_app beat --loglevel=info
+    env_file:
+      - .env
+    environment:
+      - REDIS_URL=redis://redis:6379/0
+    depends_on:
+      redis:
+        condition: service_started
+    restart: unless-stopped
+
 volumes:
   redisdata:

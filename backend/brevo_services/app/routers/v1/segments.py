@@ -71,8 +71,23 @@ def get_predefined_segment_contacts(
 # ════════════════════════════════════════
 def _to_segment_response(db: Session, obj: object) -> schemas.SegmentResponse:
     item = schemas.SegmentResponse.model_validate(obj)
-    item.contact_count = len(segments_engine.resolve_custom_segment_contacts(db, obj))
+    try:
+        item.contact_count = segments_engine.count_custom_segment_contacts(db, obj)
+    except ValueError as e:
+        # A segment can hold criteria written before the current field/operator
+        # allowlist existed (e.g. seed data using a since-removed operator like
+        # "within_days") — that must never break the whole segments list.
+        print(f"[Segments] Segment {obj.id} ('{obj.name}') has invalid/legacy criteria, showing count=0: {e}")
+        item.contact_count = 0
     return item
+
+
+@router.get("/fields", response_model=List[str])
+def list_segment_fields(current_user: CurrentUser = Depends(get_current_user)):
+    """The field names a segment condition may reference — lets the admin UI
+    build its condition-builder dropdown from the backend's real allowlist
+    instead of hardcoding a (necessarily narrower, driftable) copy of it."""
+    return segments_engine.allowed_segment_fields()
 
 
 @router.get("", response_model=List[schemas.SegmentResponse])
@@ -118,4 +133,10 @@ def get_segment_contacts(
     obj = crud.SegmentCRUD.get_by_id(db, segment_id)
     if not obj:
         raise HTTPException(status_code=404, detail="Segment not found")
-    return segments_engine.resolve_custom_segment_contacts(db, obj)
+    try:
+        return segments_engine.resolve_custom_segment_contacts(db, obj)
+    except ValueError as e:
+        raise HTTPException(
+            status_code=400,
+            detail=f"This segment's saved criteria is no longer valid ({e}) — edit or recreate the segment.",
+        )

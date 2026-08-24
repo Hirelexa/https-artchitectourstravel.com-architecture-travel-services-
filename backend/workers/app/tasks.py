@@ -177,3 +177,86 @@ def deliver_webhook_event(self, source_service: str, outbox_id: str):
             raise self.retry(countdown=backoff_seconds, exc=e)
     finally:
         db.close()
+
+
+# ─── Native marketing platform: automations + campaigns (plan Step 12) ──────
+# These wrap functions that live in backend/brevo_services/app — imported
+# lazily inside each task (not at module top) so this worker module doesn't
+# hard-depend on brevo_services being importable at Celery startup, matching
+# the lazy cross-service import style used throughout this codebase.
+
+@celery.task(name="tasks.execute_automation_run_task", bind=True, max_retries=5)
+def execute_automation_run_task(self, run_id: str):
+    """Runs (or resumes) one AutomationRun. Scheduled two ways: immediately
+    via automation_bus.emit() when a trigger fires, and with an `eta` by
+    automation_engine._schedule_resume() when a WAIT step needs to resume
+    later — both call this same task."""
+    from backend.brevo_services.app.automation_engine import execute_automation_run
+    try:
+        execute_automation_run(run_id)
+    except Exception as e:
+        # execute_automation_run already catches and records its own
+        # failures on the AutomationRun row — a retry here is only for
+        # infrastructure-level failures (e.g. a DB connection hiccup)
+        # that happen outside that function's own try/except.
+        raise self.retry(countdown=min(30 * (2 ** self.request.retries), 900), exc=e)
+
+
+@celery.task(name="tasks.sweep_waiting_automation_runs")
+def sweep_waiting_automation_runs():
+    """Beat-scheduled backstop (every minute): re-enqueues any WAITING run
+    whose next_run_at has passed but whose apply_async(eta=...) never fired
+    (e.g. the broker restarted and lost it). Cheap and idempotent —
+    execute_automation_run_task no-ops on a run that already advanced past
+    where this snapshot found it, since it always reloads fresh state."""
+    from datetime import datetime, timezone
+    from backend.brevo_services.app.db_config import SessionLocal as BrevoSessionLocal
+    from backend.brevo_services.app import models as brevo_models
+
+    db = BrevoSessionLocal()
+    try:
+        due = db.query(brevo_models.AutomationRun).filter(
+            brevo_models.AutomationRun.state == brevo_models.AutomationRunState.WAITING,
+            brevo_models.AutomationRun.next_run_at <= datetime.now(timezone.utc),
+        ).all()
+        for run in due:
+            execute_automation_run_task.delay(run.id)
+        if due:
+            print(f"[Worker] Beat sweep re-enqueued {len(due)} due automation run(s)")
+    finally:
+        db.close()
+
+
+@celery.task(name="tasks.send_campaign_task")
+def send_campaign_task(campaign_id: str):
+    """Chunked-batch campaign sending (plan Step 12) replaces the old
+    FastAPI-BackgroundTask-only dispatch — /campaigns/{id}/send and the
+    scheduled-campaign sweep below both enqueue this instead."""
+    from backend.brevo_services.app.services import send_campaign_emails
+    send_campaign_emails(campaign_id)
+
+
+@celery.task(name="tasks.dispatch_scheduled_campaigns")
+def dispatch_scheduled_campaigns():
+    """Beat-scheduled (every minute): finds campaigns whose scheduled_at has
+    passed and are still SCHEDULED, and actually sends them — before this,
+    a scheduled campaign's send only ever happened if an admin manually
+    called /send, regardless of scheduled_at."""
+    from datetime import datetime, timezone
+    from backend.brevo_services.app.db_config import SessionLocal as BrevoSessionLocal
+    from backend.brevo_services.app import models as brevo_models
+
+    db = BrevoSessionLocal()
+    try:
+        due = db.query(brevo_models.Campaign).filter(
+            brevo_models.Campaign.status == brevo_models.CampaignStatus.SCHEDULED,
+            brevo_models.Campaign.scheduled_at <= datetime.now(timezone.utc),
+        ).all()
+        for campaign in due:
+            campaign.status = brevo_models.CampaignStatus.SENDING
+            db.commit()
+            send_campaign_task.delay(campaign.id)
+        if due:
+            print(f"[Worker] Beat sweep dispatched {len(due)} scheduled campaign(s)")
+    finally:
+        db.close()

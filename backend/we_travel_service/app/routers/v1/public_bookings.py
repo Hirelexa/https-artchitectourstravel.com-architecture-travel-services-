@@ -265,36 +265,39 @@ def create_public_booking(
 
     tour.booked_slots += data.travelers
 
-    # ── CRM Contact Integration ──
-    # Upsert the customer in we_travel.contacts as a CUSTOMER
+    # ── Contact identity ──
+    # Resolve/create the contact via the same shared function trip-service's
+    # inquiry/newsletter endpoints use (backend/brevo_services/app/identity.py),
+    # instead of this endpoint's own separate copy of the upsert logic. This
+    # also creates the linked brevo.contacts marketing record, which booking
+    # creation never used to touch at all.
+    #
+    # NOTE: this only resolves/creates the contact as a LEAD (identity.py
+    # never sets CUSTOMER). The CUSTOMER transition used to happen right here,
+    # before payment was ever confirmed — that timing bug is fixed as of this
+    # step: PaymentService.confirm_payment_intent / handle_stripe_webhook in
+    # services.py now do it, only once payment actually succeeds.
     try:
-        # Split name into first and last
+        from backend.brevo_services.app.identity import resolve_or_create_contact
+
         name_parts = data.name.strip().split(None, 1)
         first_name = name_parts[0] if name_parts else "Guest"
         last_name = name_parts[1] if len(name_parts) > 1 else ""
-        
-        # Check if contact exists
-        contact = db.query(models.Contact).filter(models.Contact.email == data.email).first()
-        if contact:
-            # Update status to CUSTOMER (since booking is completed!)
-            contact.status = models.ContactStatus.CUSTOMER
-            contact.first_name = first_name
-            contact.last_name = last_name
-            contact.phone = data.phone
-        else:
-            import uuid
-            new_contact = models.Contact(
-                id=str(uuid.uuid4()),
-                first_name=first_name,
-                last_name=last_name,
-                email=data.email,
-                phone=data.phone,
-                status=models.ContactStatus.CUSTOMER,
-                source="Website Booking"
-            )
-            db.add(new_contact)
+
+        resolved = resolve_or_create_contact(
+            db,
+            data.email,
+            first_name=first_name,
+            last_name=last_name,
+            phone=data.phone,
+            source="Website Booking",
+        )
+
+        from backend.brevo_services.app import automation_bus, models as brevo_models
+        automation_bus.emit(db, brevo_models.AutomationTriggerType.BOOKING_CREATED, resolved.contact.id)
     except Exception as contact_err:
-        print("CRM Contact Integration Error (Booking):", contact_err)
+        db.rollback()
+        print("Contact identity resolution failed (Booking):", contact_err)
 
     db.commit()
 

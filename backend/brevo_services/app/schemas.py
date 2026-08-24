@@ -4,25 +4,29 @@ from datetime import datetime
 
 from .models import (
     ContactStatus, ContactAttributeType, SegmentCategory, CampaignStatus,
-    AutomationStatus, AutomationTriggerType, AutomationLogStatus, TransactionalStatus,
+    AutomationStatus, AutomationTriggerType, AutomationLogStatus, AutomationStepType,
+    AutomationRunState, TransactionalStatus,
 )
 
 
-# The only four segment-condition fields the product allows:
-#   BD Newsletter (consent), Idioma (language), Tipo de cliente (client type), Status.
-ALLOWED_SEGMENT_FIELDS = {"status", "attribute:bd_newsletter", "attribute:idioma", "attribute:tipo_de_cliente"}
-
-
 def _validate_segment_criteria(criteria: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Validates every condition in the criteria tree — including nested
+    `groups` — against segments_engine's field/operator allowlist. Delegates
+    to segments_engine (rather than duplicating the field list here) so the
+    write-time validator and the query builder can never drift apart."""
     if not criteria:
         return criteria
-    for condition in criteria.get("conditions") or []:
-        field = condition.get("field")
-        if field not in ALLOWED_SEGMENT_FIELDS:
-            raise ValueError(
-                f"Segment condition field '{field}' is not allowed — only "
-                f"{sorted(ALLOWED_SEGMENT_FIELDS)} may be used"
-            )
+    from .segments_engine import validate_field_operator
+
+    def _walk(node: Any) -> None:
+        if not isinstance(node, dict):
+            raise ValueError("Segment criteria and each group must be an object")
+        for condition in node.get("conditions") or []:
+            validate_field_operator(condition.get("field"), condition.get("operator"))
+        for group in node.get("groups") or []:
+            _walk(group)
+
+    _walk(criteria)
     return criteria
 
 
@@ -84,8 +88,21 @@ class ContactListResponse(BaseModel):
     description: Optional[str] = None
     folder_id: Optional[str] = None
     inquiry_types: Optional[List[str]] = None
+    archived_at: Optional[datetime] = None
     created_at: datetime
     contact_count: int = 0
+
+    class Config:
+        from_attributes = True
+
+
+class ListMembershipEventResponse(BaseModel):
+    id: str
+    contact_id: str
+    list_id: str
+    action: str
+    actor_id: Optional[str] = None
+    created_at: datetime
 
     class Config:
         from_attributes = True
@@ -144,6 +161,20 @@ class BulkAddMembersRequest(BaseModel):
 class BulkAddMembersResponse(BaseModel):
     added: int
     skipped: int
+
+
+class ContactTimelineEvent(BaseModel):
+    source: str  # "marketing" | "automation" | "campaign" | "crm" | "booking"
+    event_type: str
+    detail: Dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime
+
+
+class ContactImportResult(BaseModel):
+    created: int
+    updated: int
+    skipped: int
+    errors: List[str] = []
 
 
 # ════════════════════════════════════════
@@ -272,10 +303,21 @@ class TemplateResponse(BaseModel):
     content: str
     thumbnail: Optional[str] = None
     is_predefined: bool
+    archived_at: Optional[datetime] = None
     created_at: datetime
 
     class Config:
         from_attributes = True
+
+
+class TemplatePreviewResponse(BaseModel):
+    subject: str
+    content: str
+
+
+class TemplateTestSendRequest(BaseModel):
+    to_email: EmailStr
+    variables: Dict[str, Any] = Field(default_factory=dict)
 
 
 # ════════════════════════════════════════
@@ -300,6 +342,9 @@ class CampaignCreate(BaseModel):
     template_id: Optional[str] = None
     scheduled_at: Optional[datetime] = None
     sender: Optional[str] = None
+    sender_name: Optional[str] = None
+    sender_email: Optional[EmailStr] = None
+    reply_to_email: Optional[EmailStr] = None
     preview_text: Optional[str] = None
 
 
@@ -312,6 +357,9 @@ class CampaignUpdate(BaseModel):
     template_id: Optional[str] = None
     scheduled_at: Optional[datetime] = None
     sender: Optional[str] = None
+    sender_name: Optional[str] = None
+    sender_email: Optional[EmailStr] = None
+    reply_to_email: Optional[EmailStr] = None
     preview_text: Optional[str] = None
 
 
@@ -330,9 +378,33 @@ class CampaignResponse(BaseModel):
     open_count: int = 0
     click_count: int = 0
     sender: Optional[str] = None
+    sender_name: Optional[str] = None
+    sender_email: Optional[str] = None
+    reply_to_email: Optional[str] = None
     preview_text: Optional[str] = None
     created_at: datetime
     attachments: List[CampaignAttachmentResponse] = Field(default_factory=list)
+    recipient_count: int = 0
+
+    class Config:
+        from_attributes = True
+
+
+class CampaignScheduleRequest(BaseModel):
+    scheduled_at: datetime
+
+
+class CampaignRecipientResponse(BaseModel):
+    id: str
+    campaign_id: str
+    contact_id: str
+    state: str
+    queued_at: datetime
+    sent_at: Optional[datetime] = None
+    opened_at: Optional[datetime] = None
+    clicked_at: Optional[datetime] = None
+    unsubscribed_at: Optional[datetime] = None
+    error_message: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -368,26 +440,55 @@ class FormResponse(BaseModel):
 #  AUTOMATIONS
 # ════════════════════════════════════════
 class AutomationMessageCreate(BaseModel):
-    subject: str
-    content: str
+    step_type: AutomationStepType = AutomationStepType.SEND_EMAIL
+    subject: Optional[str] = None
+    content: Optional[str] = None
     step_order: int = 0
     delay_minutes: int = 0
+    config: Dict[str, Any] = Field(default_factory=dict)
+    next_step_id: Optional[str] = None
+    branch_true_step_id: Optional[str] = None
+    branch_false_step_id: Optional[str] = None
+
+    @field_validator("config")
+    @classmethod
+    def _check_condition_config(cls, v, info):
+        # A CONDITION step's config.condition (if present) must reference a
+        # valid segment field/operator — reuse the same validator segments do,
+        # so an automation branch can't be saved with a condition that could
+        # never actually match anything.
+        step_type = info.data.get("step_type")
+        if step_type == AutomationStepType.CONDITION and v and v.get("condition"):
+            from .segments_engine import validate_field_operator
+            cond = v["condition"]
+            validate_field_operator(cond.get("field"), cond.get("operator"))
+        return v
 
 
 class AutomationMessageUpdate(BaseModel):
+    step_type: Optional[AutomationStepType] = None
     subject: Optional[str] = None
     content: Optional[str] = None
     step_order: Optional[int] = None
     delay_minutes: Optional[int] = None
+    config: Optional[Dict[str, Any]] = None
+    next_step_id: Optional[str] = None
+    branch_true_step_id: Optional[str] = None
+    branch_false_step_id: Optional[str] = None
 
 
 class AutomationMessageResponse(BaseModel):
     id: str
     automation_id: str
-    subject: str
-    content: str
+    step_type: AutomationStepType
+    subject: Optional[str] = None
+    content: Optional[str] = None
     step_order: int
     delay_minutes: int
+    config: Dict[str, Any] = Field(default_factory=dict)
+    next_step_id: Optional[str] = None
+    branch_true_step_id: Optional[str] = None
+    branch_false_step_id: Optional[str] = None
     created_at: datetime
 
     class Config:
@@ -426,9 +527,28 @@ class AutomationLogResponse(BaseModel):
     message_id: Optional[str] = None
     contact_id: str
     contact_email: Optional[str] = None
+    run_id: Optional[str] = None
     status: AutomationLogStatus
     detail: Optional[str] = None
     executed_at: datetime
+
+    class Config:
+        from_attributes = True
+
+
+class AutomationRunResponse(BaseModel):
+    id: str
+    automation_id: str
+    contact_id: str
+    current_step_id: Optional[str] = None
+    state: AutomationRunState
+    trigger_event: Optional[str] = None
+    started_at: datetime
+    next_run_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+    failed_at: Optional[datetime] = None
+    error: Optional[str] = None
+    retry_count: int = 0
 
     class Config:
         from_attributes = True
