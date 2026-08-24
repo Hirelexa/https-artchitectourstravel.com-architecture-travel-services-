@@ -141,6 +141,10 @@ class ContactCRUD:
         return db.query(models.Contact).filter(models.Contact.id == contact_id).first()
 
     @staticmethod
+    def get_by_crm_contact_id(db: Session, crm_contact_id: str) -> Optional[models.Contact]:
+        return db.query(models.Contact).filter(models.Contact.crm_contact_id == crm_contact_id).first()
+
+    @staticmethod
     def create(db: Session, contact: schemas.ContactCreate) -> models.Contact:
         db_contact = models.Contact(**contact.model_dump())
         db.add(db_contact)
@@ -1563,6 +1567,10 @@ class BlogPostCRUD:
     @staticmethod
     def get_by_slug(db: Session, slug: str) -> Optional[models.BlogPost]:
         return db.query(models.BlogPost).filter(models.BlogPost.slug == slug).first()
+
+    @staticmethod
+    def get_by_wp_post_id(db: Session, wp_post_id: int) -> Optional[models.BlogPost]:
+        return db.query(models.BlogPost).filter(models.BlogPost.wp_post_id == wp_post_id).first()
 
     @staticmethod
     def create(db: Session, data: dict) -> models.BlogPost:
