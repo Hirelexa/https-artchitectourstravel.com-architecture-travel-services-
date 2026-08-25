@@ -2209,7 +2209,7 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
     city_name = _trip_city(db, trip)
     pricing_info = lookup_pricing(city_name, country_name)
     vat_rate = pricing_info["vat_rate"]
-    operating_days = metadata.get("operating_days") or ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+    operating_days = metadata.get("operating_days") or []
 
     return {
         "slug": slug,
@@ -2719,15 +2719,22 @@ def _estimated_next_date(metadata: dict) -> Optional[str]:
 
 
 def _trip_departures(trip: models.Trip) -> list:
-    """Real Tour rows (Inventory > Tours) with open capacity — this powers both the
-    homepage's "Scheduled Open Travel Packages" calendar and the trip detail page's
-    booking date picker. Deliberately NOT filtered to future-only dates here: the
-    CRM's Calendar page (/crm/calendar) lets an admin assign a trip to any month,
-    and that assignment should show up on the calendar regardless of whether the
-    date has since passed. The booking date picker (TripCard.tsx's
-    DatePickerButton) is responsible for hiding past dates from customers itself,
-    since letting someone book an already-departed date would be a real bug."""
+    """Read both trip_metadata.departures (configured via Manage Tour > Schedule)
+    and real Tour DB rows with open capacity."""
+    metadata = _parse_trip_metadata(trip)
     departures = []
+
+    # 1. Read departures from trip_metadata (Manage Tour > Schedule editor)
+    meta_deps = metadata.get("departures") or []
+    for md in meta_deps:
+        if isinstance(md, dict) and md.get("date"):
+            departures.append({
+                "tourId": trip.id,
+                "date": md.get("date"),
+                "availableSlots": (md.get("capacity") or 10) - (md.get("booked") or 0),
+            })
+
+    # 2. Read real Tour DB rows
     for t in trip.tours:
         if t.status not in _BOOKABLE_TOUR_STATUSES:
             continue
@@ -2739,12 +2746,14 @@ def _trip_departures(trip: models.Trip) -> list:
         remaining = (t.available_slots or 0) - (t.booked_slots or 0)
         if remaining <= 0:
             continue
-        departures.append({
-            "tourId": t.id,
-            "date": departure_date.date().isoformat(),
-            "returnDate": t.return_date.date().isoformat() if t.return_date else None,
-            "availableSlots": remaining,
-        })
+        dep_date_str = departure_date.date().isoformat()
+        if not any(d["date"] == dep_date_str for d in departures):
+            departures.append({
+                "tourId": t.id,
+                "date": dep_date_str,
+                "returnDate": t.return_date.date().isoformat() if t.return_date else None,
+                "availableSlots": remaining,
+            })
     departures.sort(key=lambda d: d["date"])
     return departures
 
