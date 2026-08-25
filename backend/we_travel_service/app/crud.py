@@ -2205,13 +2205,16 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
     else:
         is_bookable = True
 
-    country_name = _trip_country(db, trip) or ""
-    vat_rate = getattr(dest_record, "vat_rate", 21.0 if country_name.lower() == "spain" or "spain" in (trip.destination or "").lower() else 0.0)
+    from .pricing_matrix import lookup_pricing
+    city_name = _trip_city(db, trip)
+    pricing_info = lookup_pricing(city_name, country_name)
+    vat_rate = pricing_info["vat_rate"]
+    operating_days = metadata.get("operating_days") or ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
     return {
         "slug": slug,
         "title": trip.title,
-        "city": _trip_city(db, trip),
+        "city": city_name,
         "country": country_name,
         "continent": _trip_continent(db, trip),
         "lat": dest_record.latitude if dest_record else None,
@@ -2239,6 +2242,8 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
         "customizable": trip.customizable,
         "is_bookable": is_bookable,
         "vat_rate": vat_rate,
+        "pricing_matrix": pricing_info["tiers"],
+        "operating_days": operating_days,
     }
 
 
