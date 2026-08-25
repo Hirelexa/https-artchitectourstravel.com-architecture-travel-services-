@@ -134,6 +134,33 @@ def add_package(
     return TripCRUD.add_package(db, trip_id, data)
 
 
+@router.put("/{trip_id}/packages/{package_id}", response_model=schemas.TripPackageResponse)
+def update_package(
+    trip_id: str,
+    package_id: str,
+    data: schemas.TripPackageUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    package = TripCRUD.get_package(db, trip_id, package_id)
+    if not package:
+        raise HTTPException(status_code=404, detail="Package not found")
+    return TripCRUD.update_package(db, package, data)
+
+
+@router.delete("/{trip_id}/packages/{package_id}", status_code=204)
+def delete_package(
+    trip_id: str,
+    package_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    package = TripCRUD.get_package(db, trip_id, package_id)
+    if not package:
+        raise HTTPException(status_code=404, detail="Package not found")
+    TripCRUD.delete_package(db, package)
+
+
 @router.post("/{trip_id}/tasks", response_model=schemas.ParticipantTaskResponse, status_code=201)
 def add_task(
     trip_id: str,

@@ -35,6 +35,12 @@ async def lifespan(app: FastAPI):
             conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS customizable BOOLEAN DEFAULT FALSE"))
             conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS duration VARCHAR"))
 
+            # Trip packages: currency/deposit/installment fields written by the
+            # Create Trip wizard's PackageForm but previously dropped on save
+            conn.execute(text("ALTER TABLE we_travel.trip_packages ADD COLUMN IF NOT EXISTS currency VARCHAR DEFAULT 'USD'"))
+            conn.execute(text("ALTER TABLE we_travel.trip_packages ADD COLUMN IF NOT EXISTS deposit_amount DOUBLE PRECISION"))
+            conn.execute(text("ALTER TABLE we_travel.trip_packages ADD COLUMN IF NOT EXISTS installment_count INTEGER"))
+
             # Manage Trip: bookings/participants enrichment
             conn.execute(text("ALTER TABLE we_travel.bookings ADD COLUMN IF NOT EXISTS package_id VARCHAR"))
             conn.execute(text("ALTER TABLE we_travel.booking_participants ADD COLUMN IF NOT EXISTS email VARCHAR"))
