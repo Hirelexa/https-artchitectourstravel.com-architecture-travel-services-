@@ -51,17 +51,13 @@ async def lifespan(app: FastAPI):
             conn.execute(text("ALTER TABLE tours.testimonials ADD COLUMN IF NOT EXISTS language VARCHAR(10) NOT NULL DEFAULT 'ENG'"))
             conn.execute(text("ALTER TABLE tours.cms_section_translations ADD COLUMN IF NOT EXISTS image_url VARCHAR(1000) NULL"))
             conn.execute(text("ALTER TABLE tours.cms_section_item_translations ADD COLUMN IF NOT EXISTS image_url VARCHAR(1000) NULL"))
-            conn.execute(text("ALTER TABLE tours.cms_section_item_translations ADD COLUMN IF NOT EXISTS link_url VARCHAR(1000) NULL"))
-            # CRM inquiry lifecycle (plan Step 5 / Phase 2)
-            conn.execute(text("ALTER TABLE tours.inquiries ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ"))
-            conn.execute(text("ALTER TABLE tours.inquiries ADD COLUMN IF NOT EXISTS assigned_user_id VARCHAR(64)"))
-            conn.execute(text("ALTER TABLE tours.inquiries ALTER COLUMN status SET DEFAULT 'New'"))
-            conn.execute(text("ALTER TABLE tours.inquiries DROP CONSTRAINT IF EXISTS inquiry_status_check"))
-            conn.execute(text(
-                "ALTER TABLE tours.inquiries ADD CONSTRAINT inquiry_status_check "
-                "CHECK (status IN ('received', 'in_review', 'responded', 'closed', "
-                "'New', 'In Progress', 'Qualified', 'Converted', 'Closed', 'Lost'))"
-            ))
+            # Tour lock/unlock and pricing fields
+            conn.execute(text("ALTER TABLE tours.destinations ADD COLUMN IF NOT EXISTS is_bookable BOOLEAN NOT NULL DEFAULT TRUE"))
+            conn.execute(text("ALTER TABLE tours.destinations ADD COLUMN IF NOT EXISTS vat_rate FLOAT NOT NULL DEFAULT 0.0"))
+            conn.execute(text("ALTER TABLE tours.destinations ADD COLUMN IF NOT EXISTS base_price_4h FLOAT NOT NULL DEFAULT 350.0"))
+            conn.execute(text("ALTER TABLE tours.destinations ADD COLUMN IF NOT EXISTS base_price_8h FLOAT NOT NULL DEFAULT 700.0"))
+            # Set 21% VAT for Spain destinations
+            conn.execute(text("UPDATE tours.destinations SET vat_rate = 21.0 WHERE country_id IN (SELECT id FROM tours.countries WHERE LOWER(name) = 'spain')"))
     except Exception as e:
         print(f"[Warning] DDL migration for translation tables failed: {e}")
     Base.metadata.create_all(bind=engine)

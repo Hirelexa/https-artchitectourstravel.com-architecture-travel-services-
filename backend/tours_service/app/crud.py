@@ -82,6 +82,10 @@ def destination_to_out(destination: models.Destination) -> dict:
         "image": destination.image_url,
         "description": destination.description,
         "sourceUrl": destination.source_url,
+        "is_bookable": getattr(destination, "is_bookable", True),
+        "vat_rate": getattr(destination, "vat_rate", 21.0 if (destination.country and destination.country.name.lower() == "spain") else 0.0),
+        "base_price_4h": getattr(destination, "base_price_4h", 350.0),
+        "base_price_8h": getattr(destination, "base_price_8h", 700.0),
     }
 
 
