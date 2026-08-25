@@ -1559,6 +1559,8 @@ class PublicTourListItem(BaseModel):
     min_pax: Optional[int] = None
     max_pax: Optional[int] = None
     customizable: Optional[bool] = None
+    is_bookable: Optional[bool] = True
+    vat_rate: Optional[float] = 0.0
 
 class PublicTourProgramDay(BaseModel):
     date: str
