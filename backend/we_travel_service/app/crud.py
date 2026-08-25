@@ -2397,6 +2397,13 @@ def _wizard_package_prices(metadata: dict) -> List[float]:
     return prices
 
 
+def _trip_description(trip: models.Trip, metadata: dict) -> list:
+    desc = trip.description or metadata.get("description") or ""
+    if isinstance(desc, list):
+        return [str(d).strip() for d in desc if d]
+    return _split_lines(str(desc)) or ([str(desc)] if desc else [])
+
+
 def _trip_price(trip: models.Trip, metadata: dict) -> Optional[str]:
     prices = [p.price for p in trip.packages if p.price is not None] or _wizard_package_prices(metadata)
     return f"€ {min(prices):,.0f}" if prices else None
