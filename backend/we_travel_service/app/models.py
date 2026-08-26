@@ -280,14 +280,17 @@ class Resource(Base):
 
 class TripPackage(Base):
     __tablename__ = "trip_packages"
-    id          = Column(String, primary_key=True, default=generate_uuid)
-    trip_id     = Column(String, ForeignKey("trips.id"))
-    name        = Column(String)
-    price       = Column(Float)
-    type        = Column(Enum(PackageType), default=PackageType.SHARED)
-    min_pax     = Column(Integer, nullable=True)
-    max_pax     = Column(Integer, nullable=True)
-    description = Column(Text, nullable=True)
+    id                 = Column(String, primary_key=True, default=generate_uuid)
+    trip_id            = Column(String, ForeignKey("trips.id"))
+    name               = Column(String)
+    price              = Column(Float)
+    type               = Column(Enum(PackageType), default=PackageType.SHARED)
+    min_pax            = Column(Integer, nullable=True)
+    max_pax            = Column(Integer, nullable=True)
+    description        = Column(Text, nullable=True)
+    currency           = Column(String, default="USD")
+    deposit_amount     = Column(Float, nullable=True)
+    installment_count  = Column(Integer, nullable=True)
 
     trip = relationship("Trip", back_populates="packages")
 
@@ -509,13 +512,24 @@ class Discount(Base):
     __tablename__ = "discounts"
     id         = Column(String, primary_key=True, default=generate_uuid)
     code       = Column(String, unique=True)
-    type       = Column(String)
+    type       = Column(String)  # "percent" | "amount"
     value      = Column(Float)
     max_uses   = Column(Integer, nullable=True)
     used_count = Column(Integer, default=0)
     expires_at = Column(DateTime(timezone=True), nullable=True)
+    # trip_id NULL = global discount (works on any trip); set = trip-specific,
+    # only valid when checking out that one trip. See DiscountCRUD.get_applicable.
+    trip_id           = Column(String, ForeignKey("trips.id"), nullable=True)
+    # "always" | "dates" | "trip_start" -- how validity is evaluated. "dates" uses
+    # valid_from/expires_at as a literal window; "trip_start" uses
+    # valid_before_days_from_trip_start relative to the tour's departure date.
+    validity_type      = Column(String, default="always")
+    valid_from         = Column(DateTime(timezone=True), nullable=True)
+    valid_before_days_from_trip_start = Column(Integer, nullable=True)
+    created_at         = Column(DateTime(timezone=True), server_default=func.now())
 
     bookings = relationship("Booking", back_populates="discount")
+    trip     = relationship("Trip")
 
 
 # ════════════════════════════════════════

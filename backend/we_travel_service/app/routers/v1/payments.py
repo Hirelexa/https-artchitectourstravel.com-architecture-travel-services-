@@ -1,12 +1,13 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
-from typing import List
+from typing import List, Optional
 from datetime import datetime
 import io
 
 from ...db_config import get_db
 from ... import schemas
+from ... import models
 from ...crud import DiscountCRUD, PaymentCRUD
 from ...services import PaymentService, RefundService, PDFService, PayPalWebhookService
 from ...middleware.auth import get_current_user, require_admin
@@ -341,13 +342,56 @@ def download_invoice_pdf(
 
 
 # ─── Discounts ───────────────────────────────────────────
+# Global discounts: trip_id omitted/None. Trip-specific: trip_id set -- only
+# usable when checking out that exact trip (see DiscountCRUD.get_applicable).
 @router.post("/discounts", response_model=schemas.DiscountResponse, status_code=201)
 def create_discount(
     data: schemas.DiscountCreate,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
+    if DiscountCRUD.get_by_code(db, data.code):
+        raise HTTPException(status_code=400, detail="A discount with this code already exists")
     return DiscountCRUD.create(db, data.model_dump())
+
+
+@router.get("/discounts", response_model=List[schemas.DiscountResponse])
+def list_discounts(
+    trip_id: Optional[str] = None,
+    global_only: bool = False,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    if trip_id:
+        return DiscountCRUD.list_for_trip(db, trip_id)
+    if global_only:
+        return DiscountCRUD.list_global(db)
+    return db.query(models.Discount).order_by(models.Discount.created_at.desc()).all()
+
+
+@router.put("/discounts/{discount_id}", response_model=schemas.DiscountResponse)
+def update_discount(
+    discount_id: str,
+    data: schemas.DiscountUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    discount = DiscountCRUD.get_by_id(db, discount_id)
+    if not discount:
+        raise HTTPException(status_code=404, detail="Discount not found")
+    return DiscountCRUD.update(db, discount, data.model_dump(exclude_unset=True))
+
+
+@router.delete("/discounts/{discount_id}", status_code=204)
+def delete_discount(
+    discount_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    discount = DiscountCRUD.get_by_id(db, discount_id)
+    if not discount:
+        raise HTTPException(status_code=404, detail="Discount not found")
+    DiscountCRUD.delete(db, discount)
 
 
 @router.post("/discounts/validate", response_model=schemas.DiscountResponse)
@@ -356,15 +400,10 @@ def validate_discount(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    discount = DiscountCRUD.get_by_code(db, data.code)
+    discount = DiscountCRUD.get_applicable(db, data.code, data.trip_id)
     if not discount:
         raise HTTPException(status_code=404, detail="Discount code not found")
-    if discount.expires_at:
-        exp = discount.expires_at
-        if exp.tzinfo is not None:
-            exp = exp.replace(tzinfo=None)
-        if exp < datetime.utcnow():
-            raise HTTPException(status_code=400, detail="Discount code expired")
-    if discount.max_uses and discount.used_count >= discount.max_uses:
-        raise HTTPException(status_code=400, detail="Discount usage limit reached")
+    error = DiscountCRUD.check_validity(discount)
+    if error:
+        raise HTTPException(status_code=400, detail=error)
     return discount

@@ -1,6 +1,6 @@
 import json
 import re
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from typing import List, Optional
@@ -867,6 +867,11 @@ class TripCRUD:
                 db.query(models.Booking).filter(models.Booking.tour_id.in_(tour_ids)).delete(synchronize_session=False)
             db.query(models.GuideAssignment).filter(models.GuideAssignment.tour_id.in_(tour_ids)).delete(synchronize_session=False)
 
+        # Must run after the booking cleanup above — a completed booking that used
+        # this trip's discount code still references it via Booking.discount_id,
+        # and deleting the Discount first would hit the same dangling-FK error.
+        db.query(models.Discount).filter(models.Discount.trip_id == trip.id).delete()
+
         db.query(models.Tour).filter(models.Tour.trip_id == trip.id).delete()
         db.delete(trip)
         db.commit()
@@ -878,6 +883,27 @@ class TripCRUD:
         db.commit()
         db.refresh(db_package)
         return db_package
+
+    @staticmethod
+    def get_package(db: Session, trip_id: str, package_id: str) -> Optional[models.TripPackage]:
+        return (
+            db.query(models.TripPackage)
+            .filter(models.TripPackage.id == package_id, models.TripPackage.trip_id == trip_id)
+            .first()
+        )
+
+    @staticmethod
+    def update_package(db: Session, package: models.TripPackage, data: schemas.TripPackageUpdate) -> models.TripPackage:
+        for k, v in data.model_dump(exclude_none=True).items():
+            setattr(package, k, v)
+        db.commit()
+        db.refresh(package)
+        return package
+
+    @staticmethod
+    def delete_package(db: Session, package: models.TripPackage):
+        db.delete(package)
+        db.commit()
 
     @staticmethod
     def add_task(db: Session, trip_id: str, task: schemas.ParticipantTaskCreate) -> models.ParticipantTask:
@@ -1444,6 +1470,63 @@ class DiscountCRUD:
         discount.used_count += 1
         db.commit()
         db.refresh(discount)
+        return discount
+
+    @staticmethod
+    def list_global(db: Session) -> List[models.Discount]:
+        return db.query(models.Discount).filter(models.Discount.trip_id.is_(None)).order_by(models.Discount.created_at.desc()).all()
+
+    @staticmethod
+    def list_for_trip(db: Session, trip_id: str) -> List[models.Discount]:
+        return db.query(models.Discount).filter(models.Discount.trip_id == trip_id).order_by(models.Discount.created_at.desc()).all()
+
+    @staticmethod
+    def update(db: Session, discount: models.Discount, data: dict) -> models.Discount:
+        for k, v in data.items():
+            if v is not None or k in ("max_uses", "expires_at", "valid_from", "valid_before_days_from_trip_start"):
+                setattr(discount, k, v)
+        db.commit()
+        db.refresh(discount)
+        return discount
+
+    @staticmethod
+    def delete(db: Session, discount: models.Discount) -> None:
+        db.delete(discount)
+        db.commit()
+
+    @staticmethod
+    def check_validity(discount: models.Discount, tour_departure_date=None) -> Optional[str]:
+        """Returns an error string if the code can't be used right now, else None."""
+        if discount.max_uses and discount.used_count >= discount.max_uses:
+            return "Discount usage limit reached"
+        vtype = discount.validity_type or "always"
+        now = datetime.now(timezone.utc)
+        if vtype == "dates":
+            if discount.valid_from:
+                vf = discount.valid_from if discount.valid_from.tzinfo else discount.valid_from.replace(tzinfo=timezone.utc)
+                if now < vf:
+                    return "Discount code is not active yet"
+            if discount.expires_at:
+                ve = discount.expires_at if discount.expires_at.tzinfo else discount.expires_at.replace(tzinfo=timezone.utc)
+                if now > ve:
+                    return "Discount code expired"
+        elif vtype == "trip_start":
+            if discount.valid_before_days_from_trip_start is not None and tour_departure_date:
+                dep = tour_departure_date if tour_departure_date.tzinfo else tour_departure_date.replace(tzinfo=timezone.utc)
+                cutoff = dep - timedelta(days=discount.valid_before_days_from_trip_start)
+                if now > cutoff:
+                    return f"Discount code must be used at least {discount.valid_before_days_from_trip_start} day(s) before departure"
+        return None
+
+    @staticmethod
+    def get_applicable(db: Session, code: str, trip_id: Optional[str]) -> Optional[models.Discount]:
+        """A code is usable on a trip if it's global (trip_id NULL) or scoped to
+        this exact trip. A trip-specific code from a different trip never matches."""
+        discount = DiscountCRUD.get_by_code(db, code)
+        if not discount:
+            return None
+        if discount.trip_id and discount.trip_id != trip_id:
+            return None
         return discount
 
 
@@ -2125,9 +2208,11 @@ def _trip_description(trip: models.Trip, metadata: dict) -> list:
     if about:
         paragraphs.append(about)
     for para in metadata.get("customParagraphs") or []:
-        content = (para or {}).get("content")
+        para = para or {}
+        title = (para.get("title") or "").strip()
+        content = para.get("content")
         if content:
-            paragraphs.append(content)
+            paragraphs.append(f"{title}\n\n{content}" if title else content)
     return paragraphs
 
 
@@ -2195,6 +2280,8 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
     dates, month, departure_date, return_date = _trip_calendar_info(trip)
     slug = _ensure_trip_slug(db, trip)
     dest_record = _trip_destination_record(db, trip)
+    status = _normalize_public_status(trip, return_date)
+    price = _trip_price(trip, metadata)
     meta_is_bookable = metadata.get("is_bookable")
     if meta_is_bookable is not None:
         is_bookable = bool(meta_is_bookable)
@@ -2225,12 +2312,9 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
         "relatedSlugs": related_slugs,
         "departures": _trip_departures(trip),
         "estimatedNextDate": _estimated_next_date(metadata),
-        "status": _normalize_public_status(trip, return_date),
-        # WordPress-sourced booking CTA label: "Book Now" when the trip has a real
-        # checkout-widget integration, "Book This Tour" (generic/contact-based
-        # fallback) otherwise -- see metadata.ctaLabel, set at import time.
-        "bookingCtaLabel": metadata.get("ctaLabel") or None,
-        "price": _trip_price(trip, metadata),
+        "status": status,
+        "bookingCtaLabel": _booking_cta_label(metadata, status, price),
+        "price": price,
         "dates": dates,
         "month": month,
         "departureDate": departure_date,
@@ -2336,6 +2420,23 @@ def _normalize_public_status(trip: models.Trip, return_date: Optional[str] = Non
     if raw in ("upcoming", "active", "open"):
         return "Open"
     return "Open"
+
+
+def _booking_cta_label(metadata: dict, status: str, price: Optional[str]) -> Optional[str]:
+    """WordPress-imported trips carry an explicit metadata.ctaLabel from their
+    original checkout-widget presence — always honor that first. Trips created in
+    the Create Trip wizard never set it, so without a fallback they always showed
+    the generic "GET MY BUDGET" copy regardless of price or date. Derive it instead:
+    a priced, still-open trip is bookable now; a trip whose dates have passed can
+    only be booked for a future departure, not "now"."""
+    explicit = metadata.get("ctaLabel")
+    if explicit:
+        return explicit
+    if status == "Completed":
+        return "Book This Tour"
+    if price:
+        return "Book Now"
+    return None
 
 
 _PUBLIC_STATUS_MAP = {
@@ -2454,23 +2555,41 @@ def _wizard_packages_detailed_or_fallback(trip: models.Trip, metadata: dict) -> 
     if detailed:
         return detailed
     # Legacy trips that used the old real-TripPackage-row flow instead of
-    # trip_metadata — no deposit/installment columns exist on that table.
+    # trip_metadata — currency/deposit/installment now live on the row too.
     return [
         {
             "id": p.id,
             "name": p.name,
             "price": p.price,
-            "currency": "EUR",
+            "currency": p.currency or "USD",
             "type": p.type.value if hasattr(p.type, "value") else p.type,
             "min_pax": p.min_pax,
             "max_pax": p.max_pax,
             "description": p.description,
-            "depositAmount": None,
-            "installmentCount": None,
+            "depositAmount": p.deposit_amount,
+            "installmentCount": p.installment_count,
         }
         for p in trip.packages
         if p.price is not None
     ]
+
+
+def _trip_tasks_detailed_or_fallback(trip: models.Trip, metadata: dict) -> List[dict]:
+    """Participant Tasks now write to the real ParticipantTask table (Create Trip
+    wizard's Step 3, TripTasksSection) — prefer that over trip_metadata.tasks, which
+    is only ever populated by the separate Step 5 checkout-task builder and was
+    silently orphaning real tasks from the public API."""
+    if trip.tasks:
+        return [
+            {
+                "id": t.id,
+                "title": t.title,
+                "description": t.description,
+                "is_mandatory": t.is_mandatory,
+            }
+            for t in trip.tasks
+        ]
+    return metadata.get("tasks") or []
 
 
 def _wizard_addons_detailed(metadata: dict) -> List[dict]:
@@ -2766,6 +2885,7 @@ def trip_to_public_detail(trip: models.Trip, related_slugs: list, db: Optional[S
     item["price"] = _trip_price(trip, metadata)
     item["duration"] = trip.duration if trip.duration else (f"{trip.duration_days} day" + ("s" if trip.duration_days != 1 else "") if trip.duration_days else None)
     item["status"] = _normalize_public_status(trip, item.get("returnDate"))
+    item["bookingCtaLabel"] = _booking_cta_label(metadata, item["status"], item["price"])
     item["program"] = _trip_program(trip)
     item["highlights"] = _metadata_string_list(metadata.get("highlights"))
     item["hotels"] = _metadata_hotel_list(metadata.get("hotels")) or _trip_hotels(trip)
@@ -2778,7 +2898,7 @@ def trip_to_public_detail(trip: models.Trip, related_slugs: list, db: Optional[S
     item["packages"] = _wizard_packages_detailed_or_fallback(trip, metadata)
     item["addonsDetailed"] = _wizard_addons_detailed(metadata)
     item["checkoutQuestions"] = metadata.get("checkoutQuestions") or []
-    item["tasks"] = metadata.get("tasks") or []
+    item["tasks"] = _trip_tasks_detailed_or_fallback(trip, metadata)
     return item
 
 

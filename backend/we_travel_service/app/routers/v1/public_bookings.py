@@ -75,6 +75,7 @@ class PublicBookingCreate(BaseModel):
     paymentAmountType: str = "full"
     # id of one of PublicTourDetail.packages, selected on the "Select Package" step.
     packageId: str | None = None
+    discountCode: str | None = None
 
 
 class PublicBookingResponse(BaseModel):
@@ -175,6 +176,22 @@ def create_public_booking(
 
     total_price = round(base_price + addons_total, 2)
 
+    # Discount code -- global (trip_id NULL) or scoped to this exact trip. Invalid/
+    # expired/exhausted codes fail the whole booking rather than silently charging
+    # full price, so a customer never pays more than the price they were quoted.
+    discount = None
+    if data.discountCode:
+        discount = crud_module.DiscountCRUD.get_applicable(db, data.discountCode, trip.id)
+        if not discount:
+            raise HTTPException(status_code=400, detail="Invalid discount code")
+        error = crud_module.DiscountCRUD.check_validity(discount, tour.departure_date)
+        if error:
+            raise HTTPException(status_code=400, detail=error)
+        if discount.type == "percent":
+            total_price = round(total_price * (1 - discount.value / 100), 2)
+        else:
+            total_price = round(max(0.0, total_price - discount.value), 2)
+
     # Calculate deposit vs full payment — from the selected package's configured
     # deposit when available, otherwise the fallback flat rate.
     deposit_per_traveler = (
@@ -204,7 +221,10 @@ def create_public_booking(
         "deposit_paid": 0.0,
         "balance_due": total_price,
         "notes": booking_notes,
+        "discount_id": discount.id if discount else None,
     })
+    if discount:
+        crud_module.DiscountCRUD.increment_usage(db, discount)
 
     # Add participants — booking-level add-ons are attached to every participant so
     # admin's Manage Trip participants table (which reads BookingParticipant.extra_data)
@@ -313,6 +333,40 @@ def create_public_booking(
 @router.post("/confirm-payment")
 def confirm_public_booking_payment(data: PublicPaymentConfirm, db: Session = Depends(get_db)):
     return PaymentService.confirm_payment_intent(db, data.paymentIntentId)
+
+
+class PublicDiscountValidate(BaseModel):
+    code: str
+    tripSlug: str
+
+
+class PublicDiscountResult(BaseModel):
+    valid: bool
+    type: str | None = None
+    value: float | None = None
+    message: str | None = None
+
+
+@router.post("/validate-discount", response_model=PublicDiscountResult)
+def validate_public_discount(data: PublicDiscountValidate, db: Session = Depends(get_db)):
+    """No-auth discount check for the booking page's 'Apply' button -- guest
+    checkouts never have a session token, so this can't require login like the
+    admin-facing /payments/discounts/validate does."""
+    trip = db.query(models.Trip).filter(models.Trip.slug == data.tripSlug).first()
+    if not trip:
+        return PublicDiscountResult(valid=False, message="Trip not found")
+    discount = crud_module.DiscountCRUD.get_applicable(db, data.code, trip.id)
+    if not discount:
+        return PublicDiscountResult(valid=False, message="Invalid discount code")
+    tour_departure = None
+    if trip.tours:
+        future = [t for t in trip.tours if t.departure_date]
+        if future:
+            tour_departure = min(t.departure_date for t in future)
+    error = crud_module.DiscountCRUD.check_validity(discount, tour_departure)
+    if error:
+        return PublicDiscountResult(valid=False, message=error)
+    return PublicDiscountResult(valid=True, type=discount.type, value=discount.value)
 
 
 @router.get("/{booking_id}/invoice.pdf")
