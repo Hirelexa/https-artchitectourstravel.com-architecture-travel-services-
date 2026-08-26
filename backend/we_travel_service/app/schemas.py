@@ -1554,6 +1554,7 @@ class PublicAddonOut(BaseModel):
     description: Optional[str] = None
     depositAmount: Optional[float] = None
     installmentCount: Optional[int] = None
+    limit: Optional[int] = None
 
 
 class PublicTourListItem(BaseModel):
