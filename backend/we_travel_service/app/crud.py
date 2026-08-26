@@ -2294,6 +2294,7 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
 
     from .pricing_matrix import lookup_pricing
     city_name = _trip_city(db, trip)
+    country_name = _trip_country(db, trip)
     pricing_info = lookup_pricing(city_name, country_name)
     vat_rate = pricing_info["vat_rate"]
     operating_days = metadata.get("operating_days") or []
