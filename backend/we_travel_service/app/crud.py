@@ -141,6 +141,10 @@ class ContactCRUD:
         return db.query(models.Contact).filter(models.Contact.id == contact_id).first()
 
     @staticmethod
+    def get_by_crm_contact_id(db: Session, crm_contact_id: str) -> Optional[models.Contact]:
+        return db.query(models.Contact).filter(models.Contact.crm_contact_id == crm_contact_id).first()
+
+    @staticmethod
     def create(db: Session, contact: schemas.ContactCreate) -> models.Contact:
         db_contact = models.Contact(**contact.model_dump())
         db.add(db_contact)
@@ -1648,6 +1652,10 @@ class BlogPostCRUD:
         return db.query(models.BlogPost).filter(models.BlogPost.slug == slug).first()
 
     @staticmethod
+    def get_by_wp_post_id(db: Session, wp_post_id: int) -> Optional[models.BlogPost]:
+        return db.query(models.BlogPost).filter(models.BlogPost.wp_post_id == wp_post_id).first()
+
+    @staticmethod
     def create(db: Session, data: dict) -> models.BlogPost:
         post = models.BlogPost(**data)
         db.add(post)
@@ -2274,11 +2282,24 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
     dest_record = _trip_destination_record(db, trip)
     status = _normalize_public_status(trip, return_date)
     price = _trip_price(trip, metadata)
+    meta_is_bookable = metadata.get("is_bookable")
+    if meta_is_bookable is not None:
+        is_bookable = bool(meta_is_bookable)
+    elif hasattr(trip, "is_bookable") and trip.is_bookable is not None:
+        is_bookable = bool(trip.is_bookable)
+    elif dest_record and hasattr(dest_record, "is_bookable") and dest_record.is_bookable is not None:
+        is_bookable = bool(dest_record.is_bookable)
+    else:
+        is_bookable = True
+
+    country_name = _trip_country(db, trip) or ""
+    vat_rate = getattr(dest_record, "vat_rate", 21.0 if country_name.lower() == "spain" or "spain" in (trip.destination or "").lower() else 0.0)
+
     return {
         "slug": slug,
         "title": trip.title,
         "city": _trip_city(db, trip),
-        "country": _trip_country(db, trip),
+        "country": country_name,
         "continent": _trip_continent(db, trip),
         "lat": dest_record.latitude if dest_record else None,
         "lng": dest_record.longitude if dest_record else None,
@@ -2300,6 +2321,8 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
         "min_pax": trip.min_pax,
         "max_pax": trip.max_pax,
         "customizable": trip.customizable,
+        "is_bookable": is_bookable,
+        "vat_rate": vat_rate,
     }
 
 

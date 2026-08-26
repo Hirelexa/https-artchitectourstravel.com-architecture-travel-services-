@@ -46,6 +46,10 @@ class Destination(Base):
     image_url: Mapped[str] = mapped_column(String(1000), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)
     source_url: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    is_bookable: Mapped[bool] = mapped_column(default=True, nullable=False)
+    vat_rate: Mapped[float] = mapped_column(default=0.0, nullable=False)
+    base_price_4h: Mapped[float] = mapped_column(default=350.0, nullable=False)
+    base_price_8h: Mapped[float] = mapped_column(default=700.0, nullable=False)
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime.datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

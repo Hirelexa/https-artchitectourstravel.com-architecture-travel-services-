@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from ...db_config import get_db
 from ... import schemas
 from ...services import AnalyticsService
-from ...middleware.auth import require_admin
+from ...middleware.auth import get_current_user, require_admin
 from ...models import User
 
 router = APIRouter()
@@ -13,7 +13,7 @@ router = APIRouter()
 @router.get("/dashboard", response_model=schemas.DashboardStats)
 def dashboard_stats(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(get_current_user),
 ):
     return AnalyticsService.get_dashboard_stats(db)
 

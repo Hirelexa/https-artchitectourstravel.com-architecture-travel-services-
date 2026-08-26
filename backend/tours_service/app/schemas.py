@@ -33,6 +33,10 @@ class DestinationOut(BaseModel):
     image: str
     description: str
     sourceUrl: str | None = None
+    is_bookable: bool = True
+    vat_rate: float = 0.0
+    base_price_4h: float = 350.0
+    base_price_8h: float = 700.0
 
 
 class DestinationListResponse(BaseModel):
