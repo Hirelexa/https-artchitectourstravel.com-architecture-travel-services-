@@ -283,9 +283,23 @@ class TripPackageBase(BaseModel):
     min_pax: Optional[int] = None
     max_pax: Optional[int] = None
     description: Optional[str] = None
+    currency: Optional[str] = "USD"
+    deposit_amount: Optional[float] = None
+    installment_count: Optional[int] = None
 
 class TripPackageCreate(TripPackageBase):
     pass
+
+class TripPackageUpdate(BaseModel):
+    name: Optional[str] = None
+    price: Optional[float] = None
+    type: Optional[PackageType] = None
+    min_pax: Optional[int] = None
+    max_pax: Optional[int] = None
+    description: Optional[str] = None
+    currency: Optional[str] = None
+    deposit_amount: Optional[float] = None
+    installment_count: Optional[int] = None
 
 class TripPackageResponse(TripPackageBase):
     id: str
@@ -635,13 +649,27 @@ class InvoiceResponse(BaseModel):
 
 class DiscountCreate(BaseModel):
     code: str
-    type: str
+    type: str  # "percent" | "amount"
     value: float
+    max_uses: Optional[int] = None  # None/omitted = unlimited
+    expires_at: Optional[datetime] = None
+    trip_id: Optional[str] = None  # None = global; set = trip-specific
+    validity_type: str = "always"  # "always" | "dates" | "trip_start"
+    valid_from: Optional[datetime] = None
+    valid_before_days_from_trip_start: Optional[int] = None
+
+class DiscountUpdate(BaseModel):
+    type: Optional[str] = None
+    value: Optional[float] = None
     max_uses: Optional[int] = None
     expires_at: Optional[datetime] = None
+    validity_type: Optional[str] = None
+    valid_from: Optional[datetime] = None
+    valid_before_days_from_trip_start: Optional[int] = None
 
 class DiscountValidate(BaseModel):
     code: str
+    trip_id: Optional[str] = None
 
 class DiscountResponse(BaseModel):
     id: str
@@ -651,6 +679,10 @@ class DiscountResponse(BaseModel):
     max_uses: Optional[int] = None
     used_count: int
     expires_at: Optional[datetime] = None
+    trip_id: Optional[str] = None
+    validity_type: Optional[str] = "always"
+    valid_from: Optional[datetime] = None
+    valid_before_days_from_trip_start: Optional[int] = None
 
     class Config:
         from_attributes = True
