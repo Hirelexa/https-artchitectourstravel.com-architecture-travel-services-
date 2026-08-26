@@ -466,6 +466,20 @@ async def lifespan(app: FastAPI):
                 conn.execute(text("ALTER TABLE we_travel.booking_participants ADD COLUMN IF NOT EXISTS phone VARCHAR"))
                 conn.execute(text("ALTER TABLE we_travel.booking_participants ADD COLUMN IF NOT EXISTS extra_data TEXT"))
 
+                # Trip packages: currency/deposit/installment fields written by the
+                # Create Trip wizard's PackageForm but previously dropped on save
+                conn.execute(text("ALTER TABLE we_travel.trip_packages ADD COLUMN IF NOT EXISTS currency VARCHAR DEFAULT 'USD'"))
+                conn.execute(text("ALTER TABLE we_travel.trip_packages ADD COLUMN IF NOT EXISTS deposit_amount DOUBLE PRECISION"))
+                conn.execute(text("ALTER TABLE we_travel.trip_packages ADD COLUMN IF NOT EXISTS installment_count INTEGER"))
+
+                # Global/trip-specific discount codes
+                conn.execute(text("ALTER TABLE we_travel.discounts ADD COLUMN IF NOT EXISTS trip_id VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.discounts ADD COLUMN IF NOT EXISTS validity_type VARCHAR DEFAULT 'always'"))
+                conn.execute(text("ALTER TABLE we_travel.discounts ADD COLUMN IF NOT EXISTS valid_from TIMESTAMPTZ"))
+                conn.execute(text("ALTER TABLE we_travel.discounts ADD COLUMN IF NOT EXISTS valid_before_days_from_trip_start INTEGER"))
+                conn.execute(text("ALTER TABLE we_travel.discounts ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT now()"))
+                conn.execute(text("ALTER TABLE we_travel.bookings ADD COLUMN IF NOT EXISTS discount_id VARCHAR"))
+
                 # Base backfill updates
                 conn.execute(text("UPDATE we_travel.trips SET customizable = TRUE WHERE customizable IS NULL OR customizable = FALSE"))
                 conn.execute(text("UPDATE we_travel.trips SET min_pax = 1 WHERE min_pax IS NULL"))
