@@ -2578,6 +2578,7 @@ def _wizard_addons_detailed(metadata: dict) -> List[dict]:
             "description": addon.get("description"),
             "depositAmount": _to_float(addon.get("depositAmount")),
             "installmentCount": _to_int(addon.get("installmentCount")),
+            "limit": _to_int(addon.get("limit")),
         })
     return out
 
