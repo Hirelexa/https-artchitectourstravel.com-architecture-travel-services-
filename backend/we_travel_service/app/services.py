@@ -313,10 +313,14 @@ def _promote_contact_to_customer(db: Session, email: Optional[str]) -> None:
     """
     if not email:
         return
-    contact = db.query(models.Contact).filter(models.Contact.email == email).first()
-    if contact and contact.status != models.ContactStatus.CUSTOMER:
-        contact.status = models.ContactStatus.CUSTOMER
-        db.commit()
+    try:
+        contact = db.query(models.Contact).filter(models.Contact.email == email).first()
+        if contact and contact.status != models.ContactStatus.CUSTOMER:
+            contact.status = models.ContactStatus.CUSTOMER
+            db.commit()
+    except Exception as contact_err:
+        db.rollback()
+        logger.warning("Contact promotion to CUSTOMER failed for %s: %s", email, contact_err)
 
     try:
         from sqlalchemy import text as _text
@@ -506,9 +510,13 @@ class PaymentService:
                         EmailService.send_invoice(db, booking.id)
                     except Exception as email_err:
                         logger.warning("Error sending receipt email: %s", email_err)
-                enqueue_and_broadcast(db, "payment.completed", {
-                    "id": payment.id, "booking_id": payment.booking_id, "amount": payment.amount,
-                })
+                try:
+                    enqueue_and_broadcast(db, "payment.completed", {
+                        "id": payment.id, "booking_id": payment.booking_id, "amount": payment.amount,
+                    })
+                except Exception as broadcast_err:
+                    db.rollback()
+                    logger.warning("Realtime broadcast failed for payment %s: %s", payment.id, broadcast_err)
         elif intent_status in ("requires_payment_method", "canceled"):
             PaymentCRUD.update_status(db, payment, "failed")
 
