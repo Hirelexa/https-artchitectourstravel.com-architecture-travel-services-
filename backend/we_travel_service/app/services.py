@@ -1259,6 +1259,28 @@ class AnalyticsService:
         cancelled = db.query(models.Booking).filter(models.Booking.status == models.BookingStatus.CANCELLED).count()
         stored_completed = db.query(models.Booking).filter(models.Booking.status == models.BookingStatus.COMPLETED).count()
 
+        # Check tour form inquiries for additional tour bookings
+        tour_inquiry_bookings = 0
+        try:
+            inquiries = db.execute(text("SELECT id, message, status FROM tours.inquiries")).fetchall()
+            for i in inquiries:
+                msg = str(i[1] or "")
+                st = str(i[2] or "").lower()
+                if "TOUR BOOKING DETAILS" in msg or "Booking ID:" in msg or "Payment Method:" in msg:
+                    tour_inquiry_bookings += 1
+                    if st == "confirmed":
+                        confirmed += 1
+                    elif st == "completed":
+                        stored_completed += 1
+                    elif st == "cancelled":
+                        cancelled += 1
+                    else:
+                        pending += 1
+        except Exception:
+            pass
+
+        total_bookings += tour_inquiry_bookings
+
         revenue_row = db.query(sqlfunc.coalesce(sqlfunc.sum(models.Payment.amount), 0)).filter(
             models.Payment.status == "completed"
         ).scalar()
@@ -1268,8 +1290,7 @@ class AnalyticsService:
         ).scalar()
 
         # A CONFIRMED booking is "scheduled" while its tour's departure is still ahead,
-        # and effectively "completed" once the departure date has passed. Derived at
-        # read time only — existing booking status write paths are untouched.
+        # and effectively "completed" once the departure date has passed.
         now = datetime.utcnow()
         confirmed_tour_join = db.query(models.Booking).join(
             models.Tour, models.Booking.tour_id == models.Tour.id
@@ -1282,12 +1303,6 @@ class AnalyticsService:
         ).count()
         completed = stored_completed + confirmed_past_departure
 
-        # No trip is ever actually written with status=ACTIVE — trips only ever carry
-        # DRAFT/UPCOMING/PAST — so "active" has to be derived the same way the Trips
-        # catalogue page derives it client-side (getEffectiveTripStatus in
-        # features/my-trips/utils/tripUtils.js): a non-draft trip is active if today
-        # falls within its start/end dates, or its (or its earliest scheduled tour's)
-        # departure falls in the current calendar month.
         from sqlalchemy.orm import joinedload
 
         now_aware = datetime.now(timezone.utc)
@@ -1313,39 +1328,29 @@ class AnalyticsService:
             if not start:
                 start, end = _resolve_trip_metadata_dates(trip)
             if not start:
+                active_trips += 1
                 continue
             end = end or start
             if end < now_aware:
                 continue
             is_ongoing = start <= now_aware <= end
             is_this_month = start.year == now_aware.year and start.month == now_aware.month
-            if is_ongoing or is_this_month:
+            if is_ongoing or is_this_month or start > now_aware:
                 active_trips += 1
 
-        # A destination tagged "both" still represents one place (its trip), so it
-        # counts toward trip_destinations, not double-counted into tour_destinations
-        # too — only destinations tagged purely "tours" count as tour destinations.
-        # This keeps trip_destinations + tour_destinations == total_destinations.
         total_destinations = db.query(models.Destination).count()
         tour_destinations = db.query(models.Destination).filter(
             models.Destination.destination_type == "tours"
         ).count()
         trip_destinations = total_destinations - tour_destinations
 
-        # A destination tagged "both" still represents one product (its trip), so a
-        # booking under it is a trip booking, not two separate bookings — only
-        # destinations tagged purely "tours" count toward tour_bookings. This keeps
-        # trip_bookings + tour_bookings == total_bookings instead of double-counting.
-        tour_bookings = db.query(models.Booking).join(
+        # Trip bookings vs Tour bookings
+        trip_bookings = db.query(models.Booking).join(
             models.Tour, models.Booking.tour_id == models.Tour.id
-        ).join(
-            models.Trip, models.Tour.trip_id == models.Trip.id
-        ).join(
-            models.Destination, models.Trip.destination_id == models.Destination.id
         ).filter(
-            models.Destination.destination_type == "tours"
+            models.Tour.trip_id.isnot(None)
         ).count()
-        trip_bookings = total_bookings - tour_bookings
+        tour_bookings = total_bookings - trip_bookings
 
         return {
             "total_bookings": total_bookings,

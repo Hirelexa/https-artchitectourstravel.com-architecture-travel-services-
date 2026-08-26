@@ -259,12 +259,15 @@ _origins = list({
     "http://localhost:8081",
     "http://localhost:8082",
     "https://architectural-canvas-three.vercel.app",
+    *[o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()],
 })
+
+cors_allow_all = os.getenv("CORS_ALLOW_ALL", "true").lower() in ("true", "1", "yes")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=_origins,
-    allow_credentials=True,
+    allow_origins=["*"] if cors_allow_all else _origins,
+    allow_credentials=True if not cors_allow_all else False,
     allow_methods=["*"],
     allow_headers=["*"],
 )

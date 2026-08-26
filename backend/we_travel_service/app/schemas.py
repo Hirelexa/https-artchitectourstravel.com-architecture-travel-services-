@@ -76,26 +76,39 @@ class ResetPasswordRequest(BaseModel):
 #  CRM
 # ════════════════════════════════════════
 class ContactBase(BaseModel):
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    email: Optional[EmailStr] = None
+    phone: Optional[str] = None
+    landline_phone: Optional[str] = None
+    status: Optional[ContactStatus] = ContactStatus.LEAD
+    source: Optional[str] = None
+    company: Optional[str] = None
+    job_title: Optional[str] = None
+    address: Optional[str] = None
+    description: Optional[str] = None
+
+class ContactCreate(ContactBase):
     first_name: str
     last_name: str
     email: EmailStr
-    phone: Optional[str] = None
-    status: Optional[ContactStatus] = ContactStatus.LEAD
-    source: Optional[str] = None
-
-class ContactCreate(ContactBase):
-    pass
 
 class ContactUpdate(BaseModel):
     first_name: Optional[str] = None
     last_name: Optional[str] = None
     email: Optional[EmailStr] = None
     phone: Optional[str] = None
+    landline_phone: Optional[str] = None
     status: Optional[ContactStatus] = None
     source: Optional[str] = None
+    company: Optional[str] = None
+    job_title: Optional[str] = None
+    address: Optional[str] = None
+    description: Optional[str] = None
 
 class ContactResponse(ContactBase):
     id: str
+    crm_contact_id: Optional[str] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
     trips_count: int = 0
@@ -878,21 +891,28 @@ class BlogPostCreate(BaseModel):
     body: str
     excerpt: Optional[str] = None
     cover_image: Optional[str] = None
+    categories: Optional[str] = None
     is_published: Optional[bool] = False
     tags: Optional[str] = None
+    author_name: Optional[str] = None
 
 class BlogPostUpdate(BaseModel):
     title: Optional[str] = None
     body: Optional[str] = None
     excerpt: Optional[str] = None
     cover_image: Optional[str] = None
+    categories: Optional[str] = None
     is_published: Optional[bool] = None
     tags: Optional[str] = None
+    author_name: Optional[str] = None
 
 class BlogPostResponse(BlogPostCreate):
     id: str
-    author_id: str
+    wp_post_id: Optional[int] = None
+    author_id: Optional[str] = None
     published_at: Optional[datetime] = None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True
@@ -1571,6 +1591,8 @@ class PublicTourListItem(BaseModel):
     min_pax: Optional[int] = None
     max_pax: Optional[int] = None
     customizable: Optional[bool] = None
+    is_bookable: Optional[bool] = True
+    vat_rate: Optional[float] = 0.0
 
 class PublicTourProgramDay(BaseModel):
     date: str
