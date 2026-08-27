@@ -2292,13 +2292,17 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
     else:
         is_bookable = True
 
-    country_name = _trip_country(db, trip) or ""
-    vat_rate = getattr(dest_record, "vat_rate", 21.0 if country_name.lower() == "spain" or "spain" in (trip.destination or "").lower() else 0.0)
+    from .pricing_matrix import lookup_pricing
+    city_name = _trip_city(db, trip)
+    country_name = _trip_country(db, trip)
+    pricing_info = lookup_pricing(city_name, country_name)
+    vat_rate = pricing_info["vat_rate"]
+    operating_days = metadata.get("operating_days") or []
 
     return {
         "slug": slug,
         "title": trip.title,
-        "city": _trip_city(db, trip),
+        "city": city_name,
         "country": country_name,
         "continent": _trip_continent(db, trip),
         "lat": dest_record.latitude if dest_record else None,
@@ -2323,6 +2327,8 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
         "customizable": trip.customizable,
         "is_bookable": is_bookable,
         "vat_rate": vat_rate,
+        "pricing_matrix": pricing_info["tiers"],
+        "operating_days": operating_days,
     }
 
 
@@ -2491,6 +2497,13 @@ def _wizard_package_prices(metadata: dict) -> List[float]:
         except (TypeError, ValueError):
             continue
     return prices
+
+
+def _trip_description(trip: models.Trip, metadata: dict) -> list:
+    desc = trip.description or metadata.get("description") or ""
+    if isinstance(desc, list):
+        return [str(d).strip() for d in desc if d]
+    return _split_lines(str(desc)) or ([str(desc)] if desc else [])
 
 
 def _trip_price(trip: models.Trip, metadata: dict) -> Optional[str]:
@@ -2828,6 +2841,18 @@ def _estimated_next_date(metadata: dict) -> Optional[str]:
 
 def _trip_departures(trip: models.Trip) -> list:
     departures = []
+
+    # 1. Read departures from trip_metadata (Manage Tour > Schedule editor)
+    meta_deps = metadata.get("departures") or []
+    for md in meta_deps:
+        if isinstance(md, dict) and md.get("date"):
+            departures.append({
+                "tourId": trip.id,
+                "date": md.get("date"),
+                "availableSlots": (md.get("capacity") or 10) - (md.get("booked") or 0),
+            })
+
+    # 2. Read real Tour DB rows
     for t in trip.tours:
         if t.status not in _BOOKABLE_TOUR_STATUSES:
             continue
