@@ -285,6 +285,52 @@ def create_public_booking(
 
     tour.booked_slots += data.travelers
 
+    # Update booked slots for the selected date in trip_metadata.departures
+    if trip and trip.trip_metadata:
+        try:
+            import json
+            meta = json.loads(trip.trip_metadata) if isinstance(trip.trip_metadata, str) else dict(trip.trip_metadata)
+            departures = meta.get("departures", [])
+            dep_updated = False
+            target_date = data.departureDate
+            if not target_date and tour.departure_date:
+                target_date = tour.departure_date.date().isoformat()
+            
+            if target_date:
+                for dep in departures:
+                    dep_date = dep.get("date")
+                    if not dep_date:
+                        continue
+                    if dep_date == target_date:
+                        dep["booked"] = (dep.get("booked") or 0) + data.travelers
+                        dep_updated = True
+                        break
+                    parts = dep_date.split("/")
+                    if len(parts) == 3:
+                        m = parts[0].zfill(2)
+                        d = parts[1].zfill(2)
+                        y = parts[2]
+                        if f"{y}-{m}-{d}" == target_date:
+                            dep["booked"] = (dep.get("booked") or 0) + data.travelers
+                            dep_updated = True
+                            break
+            
+            if dep_updated:
+                meta["departures"] = departures
+                trip.trip_metadata = json.dumps(meta)
+        except Exception as meta_err:
+            print("Failed to update trip_metadata departures booked slots:", meta_err)
+
+    db.commit()
+    db.refresh(tour)
+    db.refresh(trip)
+
+    try:
+        from ...realtime.bus import publish_local
+        publish_local("trip.updated", {"id": trip.id})
+    except Exception:
+        pass
+
     # ── Contact identity ──
     # Resolve/create the contact via the same shared function trip-service's
     # inquiry/newsletter endpoints use (backend/brevo_services/app/identity.py),
