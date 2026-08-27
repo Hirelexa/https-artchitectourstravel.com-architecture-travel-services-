@@ -2842,17 +2842,8 @@ def _estimated_next_date(metadata: dict) -> Optional[str]:
 def _trip_departures(trip: models.Trip) -> list:
     departures = []
 
-    # 1. Read departures from trip_metadata (Manage Tour > Schedule editor)
-    meta_deps = metadata.get("departures") or []
-    for md in meta_deps:
-        if isinstance(md, dict) and md.get("date"):
-            departures.append({
-                "tourId": trip.id,
-                "date": md.get("date"),
-                "availableSlots": (md.get("capacity") or 10) - (md.get("booked") or 0),
-            })
-
-    # 2. Read real Tour DB rows
+    # Read real Tour DB rows. (trip_metadata.departures, from the Manage Tour >
+    # Schedule editor, is merged in further below via `metadata`.)
     for t in trip.tours:
         if t.status not in _BOOKABLE_TOUR_STATUSES:
             continue
