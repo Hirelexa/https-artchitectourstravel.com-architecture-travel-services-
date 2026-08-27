@@ -2827,14 +2827,6 @@ def _estimated_next_date(metadata: dict) -> Optional[str]:
 
 
 def _trip_departures(trip: models.Trip) -> list:
-    """Real Tour rows (Inventory > Tours) with open capacity — this powers both the
-    homepage's "Scheduled Open Travel Packages" calendar and the trip detail page's
-    booking date picker. Deliberately NOT filtered to future-only dates here: the
-    CRM's Calendar page (/crm/calendar) lets an admin assign a trip to any month,
-    and that assignment should show up on the calendar regardless of whether the
-    date has since passed. The booking date picker (TripCard.tsx's
-    DatePickerButton) is responsible for hiding past dates from customers itself,
-    since letting someone book an already-departed date would be a real bug."""
     departures = []
     for t in trip.tours:
         if t.status not in _BOOKABLE_TOUR_STATUSES:
@@ -2844,15 +2836,33 @@ def _trip_departures(trip: models.Trip) -> list:
         departure_date = t.departure_date
         if departure_date.tzinfo is None:
             departure_date = departure_date.replace(tzinfo=timezone.utc)
-        remaining = (t.available_slots or 0) - (t.booked_slots or 0)
-        if remaining <= 0:
-            continue
+        remaining = max(0, (t.available_slots or 0) - (t.booked_slots or 0))
         departures.append({
             "tourId": t.id,
             "date": departure_date.date().isoformat(),
             "returnDate": t.return_date.date().isoformat() if t.return_date else None,
+            "capacity": t.available_slots or 20,
+            "booked": t.booked_slots or 0,
             "availableSlots": remaining,
         })
+
+    metadata = _parse_trip_metadata(trip)
+    meta_departures = metadata.get("departures") or []
+    existing_dates = {d["date"] for d in departures}
+    for md in meta_departures:
+        if isinstance(md, dict) and md.get("date"):
+            date_str = md.get("date")
+            if date_str not in existing_dates:
+                cap = md.get("capacity") or 20
+                bk = md.get("booked") or 0
+                rem = max(0, cap - bk)
+                departures.append({
+                    "date": date_str,
+                    "capacity": cap,
+                    "booked": bk,
+                    "availableSlots": rem,
+                })
+
     departures.sort(key=lambda d: d["date"])
     return departures
 
@@ -2879,6 +2889,7 @@ def trip_to_public_detail(trip: models.Trip, related_slugs: list, db: Optional[S
     item["addonsDetailed"] = _wizard_addons_detailed(metadata)
     item["checkoutQuestions"] = metadata.get("checkoutQuestions") or []
     item["tasks"] = _trip_tasks_detailed_or_fallback(trip, metadata)
+    item["departures"] = _trip_departures(trip)
     return item
 
 
