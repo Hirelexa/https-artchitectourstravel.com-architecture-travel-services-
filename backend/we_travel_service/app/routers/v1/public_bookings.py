@@ -150,6 +150,13 @@ def create_public_booking(
     current_user: dict | None = Depends(optional_customer_login),
 ):
     trip = db.query(models.Trip).filter(models.Trip.slug == data.tripSlug).first()
+    if not trip:
+        trip = db.query(models.Trip).filter(models.Trip.id == data.tripSlug).first()
+    if not trip:
+        for t in db.query(models.Trip).all():
+            if str(t.id) == str(data.tripSlug) or (t.slug and t.slug in str(data.tripSlug)):
+                trip = t
+                break
     if not trip or trip.status == models.TripStatus.DRAFT:
         raise HTTPException(status_code=404, detail="Trip not found")
 
@@ -297,23 +304,47 @@ def create_public_booking(
                 target_date = tour.departure_date.date().isoformat()
             
             if target_date:
+                target_str = str(target_date).strip()
+                candidates = {target_str}
+                if "-" in target_str:
+                    parts = target_str.split("-")
+                    if len(parts) == 3:
+                        y, m, d = parts[0], parts[1].zfill(2), parts[2].zfill(2)
+                        candidates.add(f"{y}-{m}-{d}")
+                        candidates.add(f"{int(m)}/{int(d)}/{y}")
+                        candidates.add(f"{m}/{d}/{y}")
+                elif "/" in target_str:
+                    parts = target_str.split("/")
+                    if len(parts) == 3:
+                        m, d, y = parts[0].zfill(2), parts[1].zfill(2), parts[2]
+                        candidates.add(f"{y}-{m}-{d}")
+                        candidates.add(f"{int(m)}/{int(d)}/{y}")
+                        candidates.add(f"{m}/{d}/{y}")
+
                 for dep in departures:
-                    dep_date = dep.get("date")
+                    dep_date = str(dep.get("date") or "").strip()
                     if not dep_date:
                         continue
-                    if dep_date == target_date:
+                    dep_candidates = {dep_date}
+                    if "-" in dep_date:
+                        parts = dep_date.split("-")
+                        if len(parts) == 3:
+                            y, m, d = parts[0], parts[1].zfill(2), parts[2].zfill(2)
+                            dep_candidates.add(f"{y}-{m}-{d}")
+                            dep_candidates.add(f"{int(m)}/{int(d)}/{y}")
+                            dep_candidates.add(f"{m}/{d}/{y}")
+                    elif "/" in dep_date:
+                        parts = dep_date.split("/")
+                        if len(parts) == 3:
+                            m, d, y = parts[0].zfill(2), parts[1].zfill(2), parts[2]
+                            dep_candidates.add(f"{y}-{m}-{d}")
+                            dep_candidates.add(f"{int(m)}/{int(d)}/{y}")
+                            dep_candidates.add(f"{m}/{d}/{y}")
+
+                    if candidates.intersection(dep_candidates):
                         dep["booked"] = (dep.get("booked") or 0) + data.travelers
                         dep_updated = True
                         break
-                    parts = dep_date.split("/")
-                    if len(parts) == 3:
-                        m = parts[0].zfill(2)
-                        d = parts[1].zfill(2)
-                        y = parts[2]
-                        if f"{y}-{m}-{d}" == target_date:
-                            dep["booked"] = (dep.get("booked") or 0) + data.travelers
-                            dep_updated = True
-                            break
             
             if dep_updated:
                 meta["departures"] = departures
