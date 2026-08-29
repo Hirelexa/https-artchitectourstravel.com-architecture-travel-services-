@@ -93,9 +93,13 @@ def trigger_workflow(
         from backend.workers.app.tasks import execute_automation_run_task
         execute_automation_run_task.delay(run.id)
     except Exception as celery_err:
-        print(f"[Automations] Celery dispatch failed for run {run.id}, falling back: {celery_err}")
-        from ...automation_engine import execute_automation_run
+        pass
+
+    from ...automation_engine import execute_automation_run
+    if background_tasks is not None:
         background_tasks.add_task(execute_automation_run, run.id)
+    else:
+        execute_automation_run(run.id)
     return {"queued": True, "run_id": run.id}
 
 
@@ -136,6 +140,96 @@ def list_runs(
     if state:
         q = q.filter(models.AutomationRun.state == state)
     return q.order_by(models.AutomationRun.started_at.desc()).offset(skip).limit(limit).all()
+
+
+@router.get("/all-runs", response_model=List[schemas.AutomationRunResponse])
+def list_all_runs(
+    state: Optional[str] = None,
+    automation_id: Optional[str] = None,
+    skip: int = 0,
+    limit: int = 100,
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    q = db.query(models.AutomationRun)
+    if automation_id:
+        q = q.filter(models.AutomationRun.automation_id == automation_id)
+    if state:
+        q = q.filter(models.AutomationRun.state == state.lower())
+    return q.order_by(models.AutomationRun.started_at.desc()).offset(skip).limit(limit).all()
+
+
+@router.post("/runs/{run_id}/retry", response_model=schemas.AutomationRunResponse)
+def retry_run(
+    run_id: str,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(require_admin),
+):
+    run = db.query(models.AutomationRun).filter(models.AutomationRun.id == run_id).first()
+    if not run:
+        raise HTTPException(status_code=404, detail="Run not found")
+    run.state = models.AutomationRunState.PENDING
+    run.error = None
+    run.failed_at = None
+    run.retry_count = (run.retry_count or 0) + 1
+    db.commit()
+    db.refresh(run)
+
+    try:
+        from backend.workers.app.tasks import execute_automation_run_task
+        execute_automation_run_task.delay(run.id)
+    except Exception as celery_err:
+        from ...automation_engine import execute_automation_run
+        background_tasks.add_task(execute_automation_run, run.id)
+
+    return run
+
+
+@router.post("/runs/{run_id}/cancel", response_model=schemas.AutomationRunResponse)
+def cancel_run(
+    run_id: str,
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(require_admin),
+):
+    run = db.query(models.AutomationRun).filter(models.AutomationRun.id == run_id).first()
+    if not run:
+        raise HTTPException(status_code=404, detail="Run not found")
+    run.state = models.AutomationRunState.CANCELLED
+    db.commit()
+    db.refresh(run)
+    return run
+
+
+@router.get("/{automation_id}/step-stats")
+def get_step_stats(
+    automation_id: str,
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    if not crud.AutomationCRUD.get_by_id(db, automation_id):
+        raise HTTPException(status_code=404, detail="Automation not found")
+    from sqlalchemy import func as sa_func
+    results = db.query(
+        models.AutomationLog.message_id,
+        models.AutomationLog.status,
+        sa_func.count(models.AutomationLog.id)
+    ).filter(
+        models.AutomationLog.automation_id == automation_id,
+        models.AutomationLog.message_id.isnot(None)
+    ).group_by(
+        models.AutomationLog.message_id,
+        models.AutomationLog.status
+    ).all()
+
+    stats = {}
+    for message_id, status, count in results:
+        if message_id not in stats:
+            stats[message_id] = {"sent": 0, "failed": 0, "skipped": 0}
+        stat_key = status.value if hasattr(status, "value") else str(status)
+        if stat_key in stats[message_id]:
+            stats[message_id][stat_key] = count
+    return stats
 
 
 # ════════════════════════════════════════

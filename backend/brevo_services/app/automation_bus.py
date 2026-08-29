@@ -47,9 +47,8 @@ def emit(
         try:
             from backend.workers.app.tasks import execute_automation_run_task
             execute_automation_run_task.delay(run.id)
-            continue
         except Exception as celery_err:
-            print(f"[AutomationBus] Celery dispatch failed for run {run.id}, falling back: {celery_err}")
+            pass
 
         from .automation_engine import execute_automation_run
         if background_tasks is not None:

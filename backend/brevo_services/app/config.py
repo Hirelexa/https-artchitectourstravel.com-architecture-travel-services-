@@ -1,5 +1,12 @@
-from pydantic_settings import BaseSettings
+import os
 from typing import Optional
+from pydantic_settings import BaseSettings
+from dotenv import load_dotenv, find_dotenv
+
+load_dotenv(find_dotenv(usecwd=True))
+env_parent = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../.env"))
+if os.path.exists(env_parent):
+    load_dotenv(env_parent)
 
 
 class Settings(BaseSettings):
@@ -10,7 +17,7 @@ class Settings(BaseSettings):
     BREVO_DB_PORT: str = "5432"
     BREVO_DB_NAME: str = "travel_os"
     BREVO_DB_USER: str = "postgres"
-    BREVO_DB_PASSWORD: str = "akarsh123"
+    BREVO_DB_PASSWORD: str = "Hirelexa2016"
     BREVO_DB_SSL: str = "false"
 
     # Auth — verifies JWTs issued by the admin portal's login flow using the

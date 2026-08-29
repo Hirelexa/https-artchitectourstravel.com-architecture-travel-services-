@@ -228,10 +228,15 @@ def add_member(
 def remove_member(
     list_id: str,
     contact_id: str,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_current_user),
 ):
     crud.ContactCRUD.remove_from_list(db, contact_id, list_id, actor_id=current_user.id)
+    automation_bus.emit(
+        db, models.AutomationTriggerType.CONTACT_REMOVED_FROM_LIST, contact_id,
+        background_tasks=background_tasks, list_id=list_id,
+    )
 
 
 # ════════════════════════════════════════
@@ -263,12 +268,15 @@ def list_contacts(
 @router.post("", response_model=schemas.ContactResponse, status_code=201)
 def create_contact(
     data: schemas.ContactCreate,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_current_user),
 ):
     if crud.ContactCRUD.get_by_email(db, data.email):
         raise HTTPException(status_code=400, detail="Contact with this email already exists")
-    return crud.ContactCRUD.create(db, data)
+    c = crud.ContactCRUD.create(db, data)
+    automation_bus.emit(db, models.AutomationTriggerType.CONTACT_CREATED, c.id, background_tasks=background_tasks)
+    return c
 
 
 @router.post("/import", response_model=schemas.ContactImportResult)
@@ -461,12 +469,14 @@ def get_contact(
 def update_contact(
     contact_id: str,
     data: schemas.ContactUpdate,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_current_user),
 ):
     contact = crud.ContactCRUD.update(db, contact_id, data)
     if not contact:
         raise HTTPException(status_code=404, detail="Contact not found")
+    automation_bus.emit(db, models.AutomationTriggerType.CONTACT_UPDATED, contact.id, background_tasks=background_tasks)
     return contact
 
 

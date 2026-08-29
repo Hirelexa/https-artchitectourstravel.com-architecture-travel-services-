@@ -263,6 +263,9 @@ class ContactCRUD:
             first_name=data.first_name,
             last_name=data.last_name,
             phone=data.phone,
+            country=data.country,
+            language=data.language,
+            tags=data.tags or [],
             status=data.status,
             attributes=data.attributes,
             folder_id=data.folder_id,
@@ -664,14 +667,24 @@ class AutomationCRUD:
         return db.query(models.Automation).filter(models.Automation.id == automation_id).first()
 
     @staticmethod
-    def get_active_by_trigger(db: Session, trigger_type, list_id: str) -> List[models.Automation]:
+    def get_active_by_trigger(db: Session, trigger_type, list_id: Optional[str] = None) -> List[models.Automation]:
+        target_str = trigger_type.value if hasattr(trigger_type, "value") else str(trigger_type)
         automations = (
             db.query(models.Automation)
             .filter(models.Automation.status == models.AutomationStatus.ACTIVE)
-            .filter(models.Automation.trigger_type == trigger_type)
             .all()
         )
-        return [a for a in automations if (a.trigger_config or {}).get("list_id") == list_id]
+        res = []
+        for a in automations:
+            a_trigger = a.trigger_type.value if hasattr(a.trigger_type, "value") else str(a.trigger_type)
+            if a_trigger == target_str:
+                cfg_list = (a.trigger_config or {}).get("list_id")
+                if list_id is not None and cfg_list:
+                    if cfg_list == list_id:
+                        res.append(a)
+                else:
+                    res.append(a)
+        return res
 
     @staticmethod
     def create(db: Session, data: schemas.AutomationCreate, created_by: Optional[str]) -> models.Automation:
