@@ -277,12 +277,45 @@ def list_blog_posts(db: Session, tag: str | None = None, limit: int | None = Non
         query = query.filter(models.BlogPost.tag == tag)
     query = query.order_by(models.BlogPost.published_at.desc())
     total = query.count()
-    if limit is not None:
-        query = query.limit(limit)
-    return query.all(), total
+    if total > 0:
+        if limit is not None:
+            query = query.limit(limit)
+        return query.all(), total
+
+    # Fallback to querying we_travel.blog_posts dataset
+    try:
+        from sqlalchemy import text
+        sql = "SELECT id, title, cover_image, categories, published_at, slug, body, excerpt, tags, author_name FROM we_travel.blog_posts WHERE is_published = true ORDER BY published_at DESC NULLS LAST"
+        if limit is not None:
+            sql += f" LIMIT {int(limit)}"
+        result = db.execute(text(sql)).fetchall()
+        count_res = db.execute(text("SELECT COUNT(*) FROM we_travel.blog_posts WHERE is_published = true")).scalar() or 0
+        items = []
+        for r in result:
+            items.append({
+                "id": str(r[0]),
+                "title": r[1] or "",
+                "image": r[2] or "https://images.unsplash.com/photo-1513694203232-719a280e022f?w=800&auto=format&fit=crop",
+                "tag": r[3] or "Guide",
+                "url": "#",
+                "publishedAt": r[4],
+                "slug": r[5] or "",
+                "body": r[6] or "",
+                "excerpt": r[7] or "",
+                "tags": r[8] or "",
+                "author_name": r[9] or "Artchitectours",
+                "cover_image": r[2] or "https://images.unsplash.com/photo-1513694203232-719a280e022f?w=800&auto=format&fit=crop",
+                "categories": r[3] or "Guide"
+            })
+        return items, count_res
+    except Exception as e:
+        print(f"[Warning] Failed to query we_travel.blog_posts fallback: {e}")
+        return [], 0
 
 
-def blog_post_to_out(post: models.BlogPost) -> dict:
+def blog_post_to_out(post) -> dict:
+    if isinstance(post, dict):
+        return post
     return {
         "id": str(post.id),
         "title": post.title,
