@@ -43,6 +43,7 @@ def track_open(token: str, db: Session = Depends(get_db)):
             ))
             db.commit()
             automation_bus.emit(db, models.AutomationTriggerType.CAMPAIGN_OPENED, recipient.contact_id)
+            automation_bus.emit(db, models.AutomationTriggerType.EMAIL_OPENED, recipient.contact_id)
     return Response(content=_TRANSPARENT_GIF, media_type="image/gif", headers={"Cache-Control": "no-store"})
 
 
@@ -70,6 +71,7 @@ def track_click(token: str, db: Session = Depends(get_db)):
             ))
             db.commit()
             automation_bus.emit(db, models.AutomationTriggerType.CAMPAIGN_CLICKED, recipient.contact_id)
+            automation_bus.emit(db, models.AutomationTriggerType.LINK_CLICKED, recipient.contact_id)
         else:
             db.commit()
 

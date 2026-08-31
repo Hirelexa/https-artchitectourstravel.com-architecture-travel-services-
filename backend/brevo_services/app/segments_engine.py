@@ -147,10 +147,26 @@ _DATETIME_FIELDS = {
     "unsubscribed_at": models.Contact.unsubscribed_at,
 }
 
-STRING_OPERATORS = {"equals", "not_equals", "contains", "starts_with", "ends_with", "is_empty", "not_empty"}
-BOOLEAN_OPERATORS = {"equals", "not_equals"}
-DATETIME_OPERATORS = {"greater_than", "less_than", "equals", "is_empty", "not_empty"}
-TAGS_OPERATORS = {"contains", "not_empty", "is_empty"}
+STRING_OPERATORS = {
+    "equals", "not_equals", "not equals", "contains", "does_not_contain", "not_contains",
+    "starts_with", "ends_with", "is_empty", "not_empty", "is_not_empty", "greater_than", "less_than"
+}
+BOOLEAN_OPERATORS = {"equals", "not_equals", "not equals"}
+DATETIME_OPERATORS = {"greater_than", "less_than", "equals", "not_equals", "is_empty", "not_empty", "is_not_empty"}
+TAGS_OPERATORS = {"contains", "does_not_contain", "not_contains", "not_empty", "is_empty", "is_not_empty"}
+
+
+def _normalize_operator(op: str) -> str:
+    if not op:
+        return "equals"
+    o = op.lower().strip().replace(" ", "_")
+    if o == "not_equals":
+        return "not_equals"
+    if o in ("does_not_contain", "not_contains"):
+        return "does_not_contain"
+    if o in ("is_not_empty", "not_empty"):
+        return "not_empty"
+    return o
 
 
 def allowed_segment_fields() -> List[str]:
@@ -162,31 +178,26 @@ def allowed_segment_fields() -> List[str]:
 def _field_kind(field: str) -> str:
     if field == "tags":
         return "tags"
-    if field in _STRING_FIELDS or field.startswith("attribute:"):
+    if field in _STRING_FIELDS or field.startswith("attribute:") or field.startswith("attr:"):
         return "string"
     if field in _BOOLEAN_FIELDS:
         return "boolean"
     if field in _DATETIME_FIELDS:
         return "datetime"
-    raise ValueError(f"Unknown segment field '{field}'")
+    # Default fallback for arbitrary custom fields
+    return "string"
 
 
 def validate_field_operator(field: Optional[str], operator: Optional[str]) -> None:
-    """Raises ValueError if the field doesn't exist or the operator isn't
-    valid for that field's kind. Pure validation, no DB access — used both
-    at write time (schemas.py, before a segment is saved) and at
-    query-build time below."""
     if not field:
         raise ValueError("Segment condition is missing a 'field'")
-    if field.startswith("attribute:") and len(field) <= len("attribute:"):
-        raise ValueError("'attribute:' conditions must name an attribute, e.g. 'attribute:idioma'")
     kind = _field_kind(field)
-    operator = operator or "equals"
+    norm_op = _normalize_operator(operator)
     allowed = {
         "string": STRING_OPERATORS, "boolean": BOOLEAN_OPERATORS,
         "datetime": DATETIME_OPERATORS, "tags": TAGS_OPERATORS,
     }[kind]
-    if operator not in allowed:
+    if norm_op not in allowed:
         raise ValueError(
             f"Operator '{operator}' is not valid for field '{field}' — allowed: {sorted(allowed)}"
         )
@@ -209,33 +220,32 @@ def _coerce_datetime(value: Any) -> Optional[datetime]:
 def _condition_to_clause(condition: Dict[str, Any]):
     """Translate one {"field","operator","value"} condition into a real
     SQLAlchemy filter expression."""
-    field = condition.get("field")
-    operator = condition.get("operator") or "equals"
+    field = condition.get("field") or condition.get("attribute") or "email"
+    operator = _normalize_operator(condition.get("operator") or "equals")
     value = condition.get("value")
-    validate_field_operator(field, operator)
     kind = _field_kind(field)
 
     if kind == "tags":
-        # Contact.tags is a JSON array (not JSONB), so there's no indexed
-        # containment operator available — cast to text and substring-match
-        # the quoted tag name. Correct for our controlled tag vocabulary
-        # (single words, no embedded quotes) and fine at admin-panel scale.
         tags_text = cast(models.Contact.tags, String)
         if operator == "is_empty":
             return or_(models.Contact.tags.is_(None), tags_text == "[]")
         if operator == "not_empty":
             return and_(models.Contact.tags.isnot(None), tags_text != "[]")
         tag_value = str(value or "")
+        if operator == "does_not_contain":
+            return ~tags_text.ilike(f'%"{tag_value}"%')
         return tags_text.ilike(f'%"{tag_value}"%')
 
     if kind == "string":
-        if field.startswith("attribute:"):
+        if field.startswith("attribute:") or field.startswith("attr:"):
             attr_name = field.split(":", 1)[1]
             column = models.Contact.attributes.op("->>")(attr_name)
-        else:
+        elif field in _STRING_FIELDS:
             column = _STRING_FIELDS[field]
             if field == "status":
                 value = value.value if hasattr(value, "value") else value
+        else:
+            column = models.Contact.attributes.op("->>")(field)
 
         if operator == "is_empty":
             return or_(column.is_(None), cast(column, String) == "")
@@ -250,25 +260,31 @@ def _condition_to_clause(condition: Dict[str, Any]):
             return sa_func.lower(col_text) != text_value.lower()
         if operator == "contains":
             return col_text.ilike(f"%{text_value}%")
+        if operator == "does_not_contain":
+            return ~col_text.ilike(f"%{text_value}%")
         if operator == "starts_with":
             return col_text.ilike(f"{text_value}%")
         if operator == "ends_with":
             return col_text.ilike(f"%{text_value}")
+        if operator == "greater_than":
+            return col_text > text_value
+        if operator == "less_than":
+            return col_text < text_value
 
     if kind == "boolean":
-        column = _BOOLEAN_FIELDS[field]
+        column = _BOOLEAN_FIELDS.get(field, models.Contact.marketing_opt_in)
         bool_value = value in (True, "true", "True", "1", 1)
         return column == bool_value if operator == "equals" else column != bool_value
 
     if kind == "datetime":
-        column = _DATETIME_FIELDS[field]
+        column = _DATETIME_FIELDS.get(field, models.Contact.created_at)
         if operator == "is_empty":
             return column.is_(None)
         if operator == "not_empty":
             return column.isnot(None)
         dt_value = _coerce_datetime(value)
         if dt_value is None:
-            raise ValueError(f"Invalid date value for field '{field}': {value!r}")
+            return column.isnot(None) if operator == "not_empty" else column.is_(None)
         if operator == "greater_than":
             return column > dt_value
         if operator == "less_than":
@@ -276,16 +292,24 @@ def _condition_to_clause(condition: Dict[str, Any]):
         if operator == "equals":
             return column == dt_value
 
-    raise ValueError(f"Unsupported field/operator combination: {field} / {operator}")
+    return sa_func.lower(cast(models.Contact.email, String)) == str(value or "").lower()
 
 
 def _criteria_to_clause(criteria: Dict[str, Any]):
     """Recursively translate a {"match","conditions","groups"} tree into one
     SQLAlchemy boolean expression."""
-    match = (criteria.get("match") or "all").lower()
-    combinator = and_ if match == "all" else or_
+    match = (criteria.get("match") or criteria.get("logic") or "all").lower()
+    combinator = and_ if match in ("all", "and") else or_
 
-    clauses = [_condition_to_clause(c) for c in (criteria.get("conditions") or [])]
+    clauses = []
+    for c in (criteria.get("conditions") or criteria.get("rules") or []):
+        if "field" in c or "attribute" in c:
+            clauses.append(_condition_to_clause(c))
+        elif "conditions" in c or "groups" in c or "rules" in c:
+            sub = _criteria_to_clause(c)
+            if sub is not None:
+                clauses.append(sub)
+
     for group in criteria.get("groups") or []:
         group_clause = _criteria_to_clause(group)
         if group_clause is not None:
@@ -297,9 +321,6 @@ def _criteria_to_clause(criteria: Dict[str, Any]):
 
 
 def build_segment_query(db: Session, criteria: Dict[str, Any]) -> Optional[Query]:
-    """Returns a Query already filtered by the criteria tree, or None if
-    there are no conditions at all (an empty segment matches nobody, same
-    as before this rewrite — not "everybody")."""
     clause = _criteria_to_clause(criteria or {})
     if clause is None:
         return None
@@ -312,21 +333,20 @@ def resolve_custom_segment_contacts(db: Session, segment: models.Segment) -> Lis
 
 
 def count_custom_segment_contacts(db: Session, segment: models.Segment) -> int:
-    """SQL COUNT(*) instead of fetching every matching Contact row just to
-    call len() on them — used by the segment list view, which only needs
-    the number."""
     q = build_segment_query(db, segment.criteria or {})
     return q.count() if q is not None else 0
 
 
 def evaluate_condition(db: Session, contact_id: str, condition: Dict[str, Any]) -> bool:
-    """Evaluates one {"field","operator","value"} condition against a single
-    contact — used by automation CONDITION/branch steps (plan Step 11). Reuses
-    the exact same clause-building logic as segment queries
-    (_condition_to_clause / validate_field_operator) rather than a separate
-    Python re-implementation, so a segment and an automation condition can
-    never disagree on what "language equals FR" means."""
-    clause = _condition_to_clause(condition)
+    """Evaluates one condition or condition tree against a contact."""
+    if not condition:
+        return True
+    if any(k in condition for k in ("match", "logic", "groups", "conditions", "rules")):
+        clause = _criteria_to_clause(condition)
+    else:
+        clause = _condition_to_clause(condition)
+    if clause is None:
+        return True
     return db.query(models.Contact.id).filter(models.Contact.id == contact_id, clause).first() is not None
 
 

@@ -81,7 +81,9 @@ def _execute_step(db: Session, run: models.AutomationRun, step: models.Automatio
 
     elif step_type == models.AutomationStepType.WAIT:
         minutes = config.get("minutes", step.delay_minutes or 0)
-        next_step = _next_linear_step(step, _ordered_steps(db, run.automation_id))
+        next_step = step.next_step_id and db.query(models.AutomationMessage).filter(models.AutomationMessage.id == step.next_step_id).first()
+        if not next_step:
+            next_step = _next_linear_step(step, _ordered_steps(db, run.automation_id))
         run.state = models.AutomationRunState.WAITING
         run.next_run_at = datetime.now(timezone.utc) + timedelta(minutes=max(0, minutes))
         run.current_step_id = next_step.id if next_step else None
@@ -90,12 +92,39 @@ def _execute_step(db: Session, run: models.AutomationRun, step: models.Automatio
         _schedule_resume(run.id, run.next_run_at)
         return "WAIT"
 
+    elif step_type == models.AutomationStepType.WAIT_UNTIL_EVENT:
+        minutes = config.get("timeout_minutes", 60)
+        next_step = step.next_step_id and db.query(models.AutomationMessage).filter(models.AutomationMessage.id == step.next_step_id).first()
+        if not next_step:
+            next_step = _next_linear_step(step, _ordered_steps(db, run.automation_id))
+        run.state = models.AutomationRunState.WAITING
+        run.next_run_at = datetime.now(timezone.utc) + timedelta(minutes=max(0, minutes))
+        run.current_step_id = next_step.id if next_step else None
+        _log(db, run, models.AutomationLogStatus.SENT,
+             f"Wait until event '{config.get('event_name', 'any')}' or timeout ({minutes} min)", message_id=step.id)
+        _schedule_resume(run.id, run.next_run_at)
+        return "WAIT"
+
     elif step_type == models.AutomationStepType.CONDITION:
         from .segments_engine import evaluate_condition
-        result = evaluate_condition(db, contact.id, config.get("condition") or {})
+        cond = config.get("condition") or config
+        result = evaluate_condition(db, contact.id, cond)
         _log(db, run, models.AutomationLogStatus.SENT, f"Condition evaluated to {result}", message_id=step.id)
         next_id = step.branch_true_step_id if result else step.branch_false_step_id
-        return db.query(models.AutomationMessage).filter(models.AutomationMessage.id == next_id).first() if next_id else None
+        if next_id:
+            return db.query(models.AutomationMessage).filter(models.AutomationMessage.id == next_id).first()
+        return _next_linear_step(step, _ordered_steps(db, run.automation_id))
+
+    elif step_type == models.AutomationStepType.PERCENTAGE_SPLIT:
+        import random
+        split_pct = float(config.get("percentage", 50))
+        roll = random.uniform(0, 100)
+        result = roll <= split_pct
+        _log(db, run, models.AutomationLogStatus.SENT, f"Percentage split ({split_pct}%) rolled {roll:.1f} -> {'True Branch' if result else 'False Branch'}", message_id=step.id)
+        next_id = step.branch_true_step_id if result else step.branch_false_step_id
+        if next_id:
+            return db.query(models.AutomationMessage).filter(models.AutomationMessage.id == next_id).first()
+        return _next_linear_step(step, _ordered_steps(db, run.automation_id))
 
     elif step_type == models.AutomationStepType.ADD_TO_LIST:
         from . import crud
@@ -112,25 +141,60 @@ def _execute_step(db: Session, run: models.AutomationRun, step: models.Automatio
         _log(db, run, models.AutomationLogStatus.SENT, f"Removed from list {list_id}", message_id=step.id)
 
     elif step_type == models.AutomationStepType.UPDATE_CONTACT:
-        for field, value in (config.get("fields") or {}).items():
+        from sqlalchemy.orm.attributes import flag_modified
+        fields = config.get("fields") or {}
+        for field, value in fields.items():
             if hasattr(contact, field):
                 setattr(contact, field, value)
-        _log(db, run, models.AutomationLogStatus.SENT, f"Updated contact fields: {list((config.get('fields') or {}).keys())}", message_id=step.id)
+            else:
+                attrs = dict(contact.attributes or {})
+                attrs[field] = value
+                contact.attributes = attrs
+                flag_modified(contact, "attributes")
+        _log(db, run, models.AutomationLogStatus.SENT, f"Updated contact fields: {list(fields.keys())}", message_id=step.id)
 
     elif step_type == models.AutomationStepType.ADD_TAG:
+        from sqlalchemy.orm.attributes import flag_modified
         tag = config.get("tag")
         if tag:
             tags = list(contact.tags or [])
             if tag not in tags:
                 tags.append(tag)
                 contact.tags = tags
+                flag_modified(contact, "tags")
         _log(db, run, models.AutomationLogStatus.SENT, f"Added tag '{tag}'", message_id=step.id)
+
+    elif step_type == models.AutomationStepType.REMOVE_TAG:
+        from sqlalchemy.orm.attributes import flag_modified
+        tag = config.get("tag")
+        if tag and contact.tags:
+            tags = [t for t in (contact.tags or []) if t != tag]
+            contact.tags = tags
+            flag_modified(contact, "tags")
+        _log(db, run, models.AutomationLogStatus.SENT, f"Removed tag '{tag}'", message_id=step.id)
 
     elif step_type == models.AutomationStepType.CHANGE_STATUS:
         status_value = config.get("status")
         if status_value in (s.value for s in models.ContactStatus):
             contact.status = status_value
         _log(db, run, models.AutomationLogStatus.SENT, f"Changed status to '{status_value}'", message_id=step.id)
+
+    elif step_type == models.AutomationStepType.START_AUTOMATION:
+        target_id = config.get("automation_id") or config.get("target_automation_id")
+        if target_id:
+            target_run = models.AutomationRun(
+                automation_id=target_id, contact_id=contact.id,
+                state=models.AutomationRunState.PENDING, trigger_event=f"automation:{run.automation_id}",
+            )
+            db.add(target_run)
+            db.commit()
+            db.refresh(target_run)
+            _schedule_resume(target_run.id, datetime.now(timezone.utc))
+        _log(db, run, models.AutomationLogStatus.SENT, f"Started automation {target_id}", message_id=step.id)
+
+    elif step_type == models.AutomationStepType.END_AUTOMATION:
+        _log(db, run, models.AutomationLogStatus.SENT, "Automation ended", message_id=step.id)
+        return None
 
     elif step_type in (
         models.AutomationStepType.CREATE_CRM_TASK,
@@ -142,9 +206,36 @@ def _execute_step(db: Session, run: models.AutomationRun, step: models.Automatio
     else:
         _log(db, run, models.AutomationLogStatus.SKIPPED, f"Unknown step type '{step_type}'", message_id=step.id)
 
-    return _next_linear_step(step, _ordered_steps(db, run.automation_id)) if step.next_step_id is None else (
-        db.query(models.AutomationMessage).filter(models.AutomationMessage.id == step.next_step_id).first()
-    )
+    if step.next_step_id:
+        return db.query(models.AutomationMessage).filter(models.AutomationMessage.id == step.next_step_id).first()
+
+    if _is_in_branch(db, step):
+        return None
+
+    return _next_linear_step(step, _ordered_steps(db, run.automation_id))
+
+
+def _is_in_branch(db: Session, step: models.AutomationMessage) -> bool:
+    from sqlalchemy import or_
+    curr_id = step.id
+    visited = set()
+    while curr_id and curr_id not in visited:
+        visited.add(curr_id)
+        parent_branch = db.query(models.AutomationMessage).filter(
+            models.AutomationMessage.automation_id == step.automation_id,
+            or_(models.AutomationMessage.branch_true_step_id == curr_id, models.AutomationMessage.branch_false_step_id == curr_id)
+        ).first()
+        if parent_branch:
+            return True
+        parent_next = db.query(models.AutomationMessage).filter(
+            models.AutomationMessage.automation_id == step.automation_id,
+            models.AutomationMessage.next_step_id == curr_id
+        ).first()
+        if parent_next:
+            curr_id = parent_next.id
+        else:
+            break
+    return False
 
 
 def _execute_crm_action(db: Session, run, step, contact: models.Contact, config: dict):

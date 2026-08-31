@@ -39,6 +39,11 @@ def ensure_schema():
         
         # Execute each alteration individually and ignore errors if the tables do not exist yet
         for stmt in [
+            "ALTER TYPE brevo.brevo_automation_step_type ADD VALUE IF NOT EXISTS 'percentage_split';",
+            "ALTER TYPE brevo.brevo_automation_step_type ADD VALUE IF NOT EXISTS 'wait_until_event';",
+            "ALTER TYPE brevo.brevo_automation_step_type ADD VALUE IF NOT EXISTS 'remove_tag';",
+            "ALTER TYPE brevo.brevo_automation_step_type ADD VALUE IF NOT EXISTS 'start_automation';",
+            "ALTER TYPE brevo.brevo_automation_step_type ADD VALUE IF NOT EXISTS 'end_automation';",
             "ALTER TABLE brevo.contact_lists ADD COLUMN IF NOT EXISTS inquiry_types JSON DEFAULT '[]'::json;",
             "ALTER TABLE brevo.templates ADD COLUMN IF NOT EXISTS description VARCHAR;",
             "ALTER TABLE brevo.campaigns ALTER COLUMN list_id DROP NOT NULL;",

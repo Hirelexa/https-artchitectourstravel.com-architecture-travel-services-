@@ -69,24 +69,31 @@ class CampaignStatus(str, enum.Enum):
 
 
 class AutomationStatus(str, enum.Enum):
+    DRAFT = "draft"
     ACTIVE = "active"
+    PAUSED = "paused"
     INACTIVE = "inactive"
 
 
 class AutomationTriggerType(str, enum.Enum):
-    CONTACT_ADDED_TO_LIST = "contact_added_to_list"
     CONTACT_CREATED = "contact_created"
     CONTACT_UPDATED = "contact_updated"
-    NEWSLETTER_SUBSCRIBED = "newsletter_subscribed"
+    CONTACT_ADDED_TO_LIST = "contact_added_to_list"
+    CONTACT_REMOVED_FROM_LIST = "contact_removed_from_list"
+    FORM_SUBMITTED = "form_submitted"
     INQUIRY_CREATED = "inquiry_created"
+    NEWSLETTER_SUBSCRIBED = "newsletter_subscribed"
     PASSPORT_REGISTERED = "passport_registered"
     BOOKING_CREATED = "booking_created"
     BOOKING_COMPLETED = "booking_completed"
+    EMAIL_OPENED = "email_opened"
+    LINK_CLICKED = "link_clicked"
+    MANUAL = "manual"
+
+    # Legacy / alias support
     CAMPAIGN_OPENED = "campaign_opened"
     CAMPAIGN_CLICKED = "campaign_clicked"
     CONTACT_STATUS_CHANGED = "contact_status_changed"
-    FORM_SUBMITTED = "form_submitted"
-    MANUAL = "manual"
 
 
 class AutomationLogStatus(str, enum.Enum):
@@ -96,28 +103,32 @@ class AutomationLogStatus(str, enum.Enum):
 
 
 class AutomationStepType(str, enum.Enum):
-    """What an automation_messages row (an automation "step") actually does.
-    Defaults to SEND_EMAIL so every existing row — which only ever sent an
-    email — keeps behaving exactly as before once this column is added."""
+    """What an automation_messages row (an automation "step") actually does."""
     SEND_EMAIL = "send_email"
     WAIT = "wait"
+    WAIT_UNTIL_EVENT = "wait_until_event"
     CONDITION = "condition"
+    PERCENTAGE_SPLIT = "percentage_split"
     ADD_TO_LIST = "add_to_list"
     REMOVE_FROM_LIST = "remove_from_list"
     UPDATE_CONTACT = "update_contact"
     ADD_TAG = "add_tag"
+    REMOVE_TAG = "remove_tag"
     CREATE_CRM_TASK = "create_crm_task"
     CREATE_DEAL = "create_deal"
     UPDATE_DEAL = "update_deal"
     CHANGE_STATUS = "change_status"
+    START_AUTOMATION = "start_automation"
+    END_AUTOMATION = "end_automation"
 
 
 class AutomationRunState(str, enum.Enum):
-    """Durable per-contact execution state for a single automation run —
-    survives process/worker restarts since it's stored, not in-memory."""
+    """Durable per-contact execution state for a single automation run."""
+    DRAFT = "draft"
     PENDING = "pending"
     RUNNING = "running"
     WAITING = "waiting"
+    PAUSED = "paused"
     COMPLETED = "completed"
     FAILED = "failed"
     CANCELLED = "cancelled"
