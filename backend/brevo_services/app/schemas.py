@@ -116,6 +116,9 @@ class ContactCreate(BaseModel):
     first_name: Optional[str] = None
     last_name: Optional[str] = None
     phone: Optional[str] = None
+    country: Optional[str] = None
+    language: Optional[str] = None
+    tags: List[str] = Field(default_factory=list)
     status: ContactStatus = ContactStatus.SUBSCRIBED
     attributes: Dict[str, Any] = Field(default_factory=dict)
     folder_id: Optional[str] = None
@@ -126,6 +129,9 @@ class ContactUpdate(BaseModel):
     first_name: Optional[str] = None
     last_name: Optional[str] = None
     phone: Optional[str] = None
+    country: Optional[str] = None
+    language: Optional[str] = None
+    tags: Optional[List[str]] = None
     status: Optional[ContactStatus] = None
     attributes: Optional[Dict[str, Any]] = None
     folder_id: Optional[str] = None
@@ -137,6 +143,9 @@ class ContactResponse(BaseModel):
     first_name: Optional[str] = None
     last_name: Optional[str] = None
     phone: Optional[str] = None
+    country: Optional[str] = None
+    language: Optional[str] = None
+    tags: List[str] = Field(default_factory=list)
     status: ContactStatus
     attributes: Dict[str, Any] = Field(default_factory=dict)
     folder_id: Optional[str] = None
