@@ -32,6 +32,23 @@ def list_all_logs(db: Session = Depends(get_db), current_user: CurrentUser = Dep
     return crud.AutomationCRUD.get_logs(db)
 
 
+@router.get("/all-runs", response_model=List[schemas.AutomationRunResponse])
+def list_all_runs(
+    state: Optional[str] = None,
+    automation_id: Optional[str] = None,
+    skip: int = 0,
+    limit: int = 100,
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    q = db.query(models.AutomationRun)
+    if automation_id:
+        q = q.filter(models.AutomationRun.automation_id == automation_id)
+    if state:
+        q = q.filter(models.AutomationRun.state == state.lower())
+    return q.order_by(models.AutomationRun.started_at.desc()).offset(skip).limit(limit).all()
+
+
 @router.get("/{automation_id}", response_model=schemas.AutomationResponse)
 def get_workflow(
     automation_id: str, db: Session = Depends(get_db), current_user: CurrentUser = Depends(get_current_user)
@@ -139,23 +156,6 @@ def list_runs(
     q = db.query(models.AutomationRun).filter(models.AutomationRun.automation_id == automation_id)
     if state:
         q = q.filter(models.AutomationRun.state == state)
-    return q.order_by(models.AutomationRun.started_at.desc()).offset(skip).limit(limit).all()
-
-
-@router.get("/all-runs", response_model=List[schemas.AutomationRunResponse])
-def list_all_runs(
-    state: Optional[str] = None,
-    automation_id: Optional[str] = None,
-    skip: int = 0,
-    limit: int = 100,
-    db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(get_current_user),
-):
-    q = db.query(models.AutomationRun)
-    if automation_id:
-        q = q.filter(models.AutomationRun.automation_id == automation_id)
-    if state:
-        q = q.filter(models.AutomationRun.state == state.lower())
     return q.order_by(models.AutomationRun.started_at.desc()).offset(skip).limit(limit).all()
 
 
