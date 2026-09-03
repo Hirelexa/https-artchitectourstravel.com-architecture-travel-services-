@@ -222,6 +222,7 @@ class Destination(Base):
 class Trip(Base):
     __tablename__ = "trips"
     id             = Column(String, primary_key=True, default=generate_uuid)
+    trip_ref       = Column(String, nullable=True, unique=True, index=True)
     title          = Column(String)
     destination    = Column(String)
     destination_id = Column(String, ForeignKey("destinations.id"), nullable=True)
@@ -240,6 +241,7 @@ class Trip(Base):
     trip_metadata  = Column(Text, nullable=True)
     customizable   = Column(Boolean, default=False, nullable=True)
     duration       = Column(String, nullable=True)
+    waitlist_enabled = Column(Boolean, default=False, nullable=True)
     created_at     = Column(DateTime(timezone=True), server_default=func.now())
     updated_at     = Column(DateTime(timezone=True), onupdate=func.now())
 

@@ -1,7 +1,7 @@
 import json
 import re
 from datetime import date, datetime, timedelta, timezone
-from sqlalchemy import func
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from . import models, schemas
@@ -817,6 +817,8 @@ class TripCRUD:
                 val = val.value
             if isinstance(val, str):
                 data["status"] = val.upper()
+        seq_val = db.execute(text("SELECT nextval('we_travel.trip_ref_seq')")).scalar()
+        data["trip_ref"] = f"TRIP {seq_val:06d}"
         db_trip = models.Trip(**data)
         db.add(db_trip)
         db.commit()
@@ -2898,8 +2900,12 @@ def trip_to_public_detail(trip: models.Trip, related_slugs: list, db: Optional[S
     item["transport"] = _metadata_transport_list(metadata.get("transport"))
     item["bookingConditions"] = _trip_booking_conditions(trip, metadata)
     item["cancellation"] = _metadata_string_list(metadata.get("cancellation"))
-    item["included"] = _split_lines(trip.includes) or _metadata_string_list(metadata.get("includedItems"))
-    item["notIncluded"] = _split_lines(trip.excludes) or _metadata_string_list(metadata.get("notIncludedItems"))
+    # Prefer the rich trip_metadata items (which carry each item's description, e.g.
+    # "Airport transfer: Complimentary pickup") over the flat includes/excludes text
+    # columns, which only ever hold titles — the flat columns are just the legacy
+    # fallback for trips saved before the wizard tracked structured items.
+    item["included"] = _metadata_string_list(metadata.get("includedItems")) or _split_lines(trip.includes)
+    item["notIncluded"] = _metadata_string_list(metadata.get("notIncludedItems")) or _split_lines(trip.excludes)
     item["addons"] = _metadata_string_list(metadata.get("addons"))
     item["packages"] = _wizard_packages_detailed_or_fallback(trip, metadata)
     item["addonsDetailed"] = _wizard_addons_detailed(metadata)
