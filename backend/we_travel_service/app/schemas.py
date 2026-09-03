@@ -344,6 +344,7 @@ class TripBase(BaseModel):
     trip_metadata: Optional[str] = None
     customizable: Optional[bool] = False
     duration: Optional[str] = None
+    waitlist_enabled: Optional[bool] = False
 
 class TripCreate(TripBase):
     pass
@@ -367,9 +368,11 @@ class TripUpdate(BaseModel):
     trip_metadata: Optional[str] = None
     customizable: Optional[bool] = None
     duration: Optional[str] = None
+    waitlist_enabled: Optional[bool] = None
 
 class TripResponse(TripBase):
     id: str
+    trip_ref: Optional[str] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
     packages: List[TripPackageResponse] = []

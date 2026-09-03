@@ -460,6 +460,17 @@ async def lifespan(app: FastAPI):
                 conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS customizable BOOLEAN DEFAULT FALSE"))
                 conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS duration VARCHAR"))
 
+                # Trip ID (display) + waitlist-when-sold-out toggle, set from the
+                # Create Trip wizard's Trip Basics step
+                conn.execute(text("CREATE SEQUENCE IF NOT EXISTS we_travel.trip_ref_seq"))
+                conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS trip_ref VARCHAR"))
+                conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS ix_we_travel_trips_trip_ref ON we_travel.trips (trip_ref)"))
+                conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS waitlist_enabled BOOLEAN DEFAULT FALSE"))
+                conn.execute(text(
+                    "UPDATE we_travel.trips SET trip_ref = 'TRIP ' || LPAD(nextval('we_travel.trip_ref_seq')::text, 6, '0') "
+                    "WHERE trip_ref IS NULL"
+                ))
+
                 # Manage Trip: bookings/participants enrichment
                 conn.execute(text("ALTER TABLE we_travel.bookings ADD COLUMN IF NOT EXISTS package_id VARCHAR"))
                 conn.execute(text("ALTER TABLE we_travel.booking_participants ADD COLUMN IF NOT EXISTS email VARCHAR"))
