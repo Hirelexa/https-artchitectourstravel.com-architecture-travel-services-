@@ -328,6 +328,37 @@ def update_inquiry(
     if not inquiry:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Inquiry not found")
     inquiry = crud.update_inquiry(db, inquiry, data)
+
+    # Keep the linked marketing/CRM Contact in sync with admin edits to the
+    # inquiry. Mirrors the resolve_or_create_contact() call in create_inquiry():
+    # an edit to name/email/phone/language here must not leave a stale Contact,
+    # and an inquiry that was never linked (brevo_contact_id IS NULL) is
+    # backfilled now. Best-effort — a CRM failure never blocks the inquiry edit.
+    try:
+        from backend.brevo_services.app.identity import resolve_or_create_contact
+
+        resolved = resolve_or_create_contact(
+            db,
+            inquiry.email,
+            first_name=inquiry.first_name,
+            last_name=inquiry.last_name,
+            phone=inquiry.phone,
+            language=inquiry.language,
+            source="Trips Portal Inquiry",
+            attributes={"city": inquiry.destination or ""},
+            # Only ever *grant* consent (when the newsletter box is now checked);
+            # identity.resolve_or_create_contact never revokes it here.
+            marketing_opt_in=True if inquiry.subscribe_newsletter else None,
+            consent_source="Inquiry Edit (Admin)",
+        )
+        inquiry.brevo_contact_id = resolved.contact.id
+        db.add(inquiry)
+        db.commit()
+        db.refresh(inquiry)
+    except Exception as sync_err:
+        db.rollback()
+        print("Contact sync after inquiry update failed in trip-service:", sync_err)
+
     return crud.serialize_inquiry(inquiry)
 
 
