@@ -1,7 +1,7 @@
 from pydantic import BaseModel, EmailStr
 from typing import List, Optional
 from datetime import datetime
-from .models import ContactStatus, TripStatus, PackageType, UserRole, BookingStatus, TeamMemberRole, ItineraryDocStatus
+from ..models import ContactStatus, TripStatus, PackageType, UserRole, BookingStatus, TeamMemberRole, ItineraryDocStatus
 
 
 # ════════════════════════════════════════

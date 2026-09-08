@@ -876,6 +876,12 @@ def run_seeding():
             db.add(trip_obj)
         db.commit()
 
+        # NOTE: "Make Your Own Trip" (MOT) configs are intentionally NOT seeded.
+        # They are resolved live by we_travel_service: from an operator-saved
+        # mot_trip_configs row (A-T-T admin > MOT tab), or derived on the fly from
+        # the trip's own data (duration, packages, itinerary, trip_metadata).
+        # See routers/mot.py :: resolve_mot_config.
+
         # -------------------------------------------------------------------
         # 4. Seed Tours Service
         # -------------------------------------------------------------------

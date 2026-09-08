@@ -1,0 +1,370 @@
+"""Router for the standalone "Make Your Own Trip" (MOT) product.
+
+MOT is a separate entity — its own catalogue (`mot_trip_configs`), its own
+bookings (`mot_bookings`) and payments (`mot_payment_schedules`). It never
+touches the regular `trips` / `bookings` tables.
+
+  /we-travel/api/v1/mot/public/*   — unauthenticated storefront + booking
+  /we-travel/api/v1/mot/admin/*    — require_admin
+"""
+import json
+import logging
+import os
+from datetime import date, datetime
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from sqlalchemy.orm import Session
+
+from ..db_config import get_db
+from ..middleware.auth import require_admin
+from .. import models
+from ..schemas import mot_schemas as S
+from .. import mot_service as svc
+from ..integrations.booking_com_client import search_booking_hotels
+from ..integrations.servivuelo_client import search_servivuelo_flights
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/api/v1/mot", tags=["Make Your Own Trip (MOT)"])
+
+
+def optional_customer_login(authorization: str | None = Header(None)) -> str | None:
+    """Decode an optional customer bearer token (signed with JWT_SECRET, same as
+    the regular public booking flow). Returns the user id or None (guest)."""
+    if not authorization or not authorization.lower().startswith("bearer "):
+        return None
+    token = authorization.split(" ", 1)[1].strip()
+    secret = os.getenv("JWT_SECRET", "super-secret-travel-os-jwt-signing-key-2026")
+    algorithm = os.getenv("JWT_ALGORITHM", "HS256")
+    try:
+        import jwt as pyjwt
+        payload = pyjwt.decode(token, secret, algorithms=[algorithm], leeway=300)
+        if payload.get("type") == "access" and payload.get("sub"):
+            return payload["sub"]
+    except Exception:
+        pass
+    return None
+
+
+def _cfg_by_slug(db: Session, slug: str, *, published_only: bool = False) -> models.MOTTripConfig:
+    q = db.query(models.MOTTripConfig).filter(models.MOTTripConfig.slug == slug)
+    cfg = q.first()
+    if not cfg:
+        cfg = db.query(models.MOTTripConfig).filter(models.MOTTripConfig.id == slug).first()
+    if not cfg:
+        raise HTTPException(status_code=404, detail="MOT trip not found")
+    if published_only and (
+        cfg.status != models.MOTTripStatus.PUBLISHED or not cfg.is_mot_enabled
+    ):
+        raise HTTPException(status_code=404, detail="MOT trip not found")
+    return cfg
+
+
+def _cfg_by_id(db: Session, trip_id: str) -> models.MOTTripConfig:
+    cfg = db.query(models.MOTTripConfig).filter(models.MOTTripConfig.id == trip_id).first()
+    if not cfg:
+        cfg = db.query(models.MOTTripConfig).filter(models.MOTTripConfig.slug == trip_id).first()
+    if not cfg:
+        raise HTTPException(status_code=404, detail="MOT trip not found")
+    return cfg
+
+
+def _apply_write(db: Session, cfg: models.MOTTripConfig, body: S.MOTTripWriteBase) -> None:
+    data = body.model_dump(exclude_unset=True)
+    simple = {
+        "title", "destination", "country", "summary", "hero_image", "currency",
+        "min_days", "starting_price", "booking_lead_days", "min_pax", "max_pax",
+        "deposit_per_person", "pre_night_price_per_person", "is_mot_enabled",
+    }
+    for key in simple & data.keys():
+        setattr(cfg, key, data[key])
+    if "status" in data:
+        cfg.status = models.MOTTripStatus(data["status"])
+    if "activity_level" in data:
+        cfg.activity_level = models.ActivityLevel(data["activity_level"])
+    if "gallery" in data:
+        cfg.gallery_json = json.dumps(data["gallery"])
+    if "season_months" in data:
+        cfg.season_months_json = json.dumps(data["season_months"])
+    if "start_weekdays" in data:
+        cfg.start_weekdays_json = json.dumps(data["start_weekdays"])
+    if "city_nights" in data:
+        cfg.city_nights_json = json.dumps([c for c in data["city_nights"]])
+    if "booking_conditions" in data:
+        cfg.booking_conditions_json = json.dumps({"lines": data["booking_conditions"]})
+    if "cancellation_terms" in data:
+        cfg.cancellation_terms_json = json.dumps({"policy_lines": data["cancellation_terms"]})
+    if "payment_schedule_template" in data:
+        cfg.payment_schedule_template_json = json.dumps(data["payment_schedule_template"])
+
+
+# ════════════════════════════════════════════════════════════════════════
+#  PUBLIC — storefront + booking (unauthenticated)
+# ════════════════════════════════════════════════════════════════════════
+@router.get("/public/trips", response_model=list[S.MOTTripListItem])
+def public_list_trips(db: Session = Depends(get_db)):
+    # Published MOT trips + eligible regular trips (price + dates) as
+    # "make your own" starting points.
+    return [S.MOTTripListItem(**item) for item in svc.list_public_trips(db)]
+
+
+@router.get("/public/trips/{slug}", response_model=S.MOTTripPublicOut)
+def public_get_trip(slug: str, db: Session = Depends(get_db)):
+    cfg = svc.get_or_materialise_config(db, slug)
+    if not cfg or cfg.status != models.MOTTripStatus.PUBLISHED or not cfg.is_mot_enabled:
+        raise HTTPException(status_code=404, detail="MOT trip not found")
+    return S.MOTTripPublicOut(**svc.serialize_trip(cfg))
+
+
+@router.get("/public/trips/{slug}/available-dates", response_model=S.MOTAvailableDatesOut)
+def public_available_dates(
+    slug: str,
+    year: int = Query(default=None, ge=2025, le=2035),
+    db: Session = Depends(get_db),
+):
+    cfg = svc.get_or_materialise_config(db, slug)
+    if not cfg:
+        raise HTTPException(status_code=404, detail="MOT trip not found")
+    return svc.available_dates(cfg, year or date.today().year + 1)
+
+
+@router.post("/public/hotels/search")
+async def public_search_hotels(req: S.MOTHotelSearchRequest):
+    hotels = await search_booking_hotels(
+        city=req.city, checkin=req.checkin, checkout=req.checkout,
+        guests=req.guests, rooms=req.rooms,
+    )
+    return {"city": req.city, "hotels": hotels}
+
+
+@router.post("/public/flights/search", response_model=S.MOTFlightSearchResponse)
+async def public_search_flights(req: S.MOTFlightSearchRequest):
+    """Single-flight or multi-destination flight search (Aramix / Servivuelo).
+    Returns {flights, alternatives, message, search_id} — see MOTFlightSearchResponse."""
+    return await search_servivuelo_flights(**req.to_service_kwargs())
+
+
+@router.get("/public/flights/airports", response_model=list[S.MOTAirport])
+def public_flight_airports(q: str | None = Query(None, description="IATA or name fragment"),
+                           limit: int = Query(20, ge=1, le=50)):
+    """Airport / city / rail-station lookup for the From & To pickers."""
+    from ..integrations.servivuelo_client import list_airports
+    return list_airports(q, limit)
+
+
+@router.post("/public/quote", response_model=S.MOTQuoteResponse)
+def public_quote(req: S.MOTQuoteRequest, db: Session = Depends(get_db)):
+    cfg = svc.get_or_materialise_config(db, req.slug)
+    if not cfg or cfg.status != models.MOTTripStatus.PUBLISHED or not cfg.is_mot_enabled:
+        raise HTTPException(status_code=404, detail="MOT trip not found")
+    try:
+        return svc.create_quote(db, cfg, req)
+    except svc.PricingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@router.post("/public/checkout", response_model=S.MOTCheckoutResponse)
+def public_checkout(
+    req: S.MOTCheckoutRequest,
+    db: Session = Depends(get_db),
+    user_id: str | None = Depends(optional_customer_login),
+):
+    try:
+        return svc.checkout(db, req, user_id)
+    except svc.PricingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@router.post("/public/checkout/confirm", response_model=S.MOTConfirmPaymentResponse)
+def public_confirm_payment(req: S.MOTConfirmPaymentRequest, db: Session = Depends(get_db)):
+    try:
+        return svc.confirm_payment(db, req.booking_id, req.payment_intent_id)
+    except svc.PricingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+# ════════════════════════════════════════════════════════════════════════
+#  ADMIN — MOT trip catalogue (require_admin)
+# ════════════════════════════════════════════════════════════════════════
+@router.get("/admin/trips", response_model=list[S.MOTTripListItem],
+            dependencies=[Depends(require_admin)])
+def admin_list_trips(db: Session = Depends(get_db)):
+    rows = db.query(models.MOTTripConfig).order_by(
+        models.MOTTripConfig.updated_at.desc().nullslast(),
+        models.MOTTripConfig.created_at.desc().nullslast(),
+    ).all()
+    return [S.MOTTripListItem(**svc.list_item(c)) for c in rows]
+
+
+@router.post("/admin/trips", response_model=S.MOTTripAdminOut,
+             dependencies=[Depends(require_admin)])
+def admin_create_trip(body: S.MOTTripCreate, db: Session = Depends(get_db)):
+    slug = svc.unique_slug(db, body.slug or body.title)
+    cfg = models.MOTTripConfig(slug=slug, title=body.title)
+    _apply_write(db, cfg, body)
+    db.add(cfg)
+    db.commit()
+    db.refresh(cfg)
+    return S.MOTTripAdminOut(**svc.serialize_trip(cfg))
+
+
+@router.get("/admin/trips/{trip_id}", response_model=S.MOTTripAdminOut,
+            dependencies=[Depends(require_admin)])
+def admin_get_trip(trip_id: str, db: Session = Depends(get_db)):
+    return S.MOTTripAdminOut(**svc.serialize_trip(_cfg_by_id(db, trip_id)))
+
+
+@router.put("/admin/trips/{trip_id}", response_model=S.MOTTripAdminOut,
+            dependencies=[Depends(require_admin)])
+def admin_update_trip(trip_id: str, body: S.MOTTripUpdate, db: Session = Depends(get_db)):
+    cfg = _cfg_by_id(db, trip_id)
+    if body.slug and body.slug != cfg.slug:
+        cfg.slug = svc.unique_slug(db, body.slug, exclude_id=cfg.id)
+    _apply_write(db, cfg, body)
+    db.commit()
+    db.refresh(cfg)
+    return S.MOTTripAdminOut(**svc.serialize_trip(cfg))
+
+
+@router.delete("/admin/trips/{trip_id}", dependencies=[Depends(require_admin)])
+def admin_delete_trip(trip_id: str, db: Session = Depends(get_db)):
+    cfg = _cfg_by_id(db, trip_id)
+    booked = db.query(models.MOTBooking).filter(models.MOTBooking.config_id == cfg.id).count()
+    if booked:
+        cfg.status = models.MOTTripStatus.ARCHIVED
+        cfg.is_mot_enabled = False
+        db.commit()
+        return {"archived": True, "reason": "trip has bookings", "id": cfg.id}
+    db.delete(cfg)
+    db.commit()
+    return {"deleted": True, "id": trip_id}
+
+
+@router.post("/admin/trips/{trip_id}/publish", response_model=S.MOTTripAdminOut,
+             dependencies=[Depends(require_admin)])
+def admin_publish_trip(trip_id: str, publish: bool = True, db: Session = Depends(get_db)):
+    cfg = _cfg_by_id(db, trip_id)
+    cfg.status = models.MOTTripStatus.PUBLISHED if publish else models.MOTTripStatus.DRAFT
+    if publish:
+        cfg.is_mot_enabled = True
+    db.commit()
+    db.refresh(cfg)
+    return S.MOTTripAdminOut(**svc.serialize_trip(cfg))
+
+
+@router.put("/admin/trips/{trip_id}/addons", response_model=list[S.MOTAddonOut],
+            dependencies=[Depends(require_admin)])
+def admin_put_addons(trip_id: str, rows: list[S.MOTAddonIn], db: Session = Depends(get_db)):
+    cfg = _cfg_by_id(db, trip_id)
+    keep_ids = {r.id for r in rows if r.id}
+    for a in list(cfg.addons):
+        if a.id not in keep_ids:
+            db.delete(a)
+    existing = {a.id: a for a in cfg.addons}
+    for i, r in enumerate(rows):
+        target = existing.get(r.id) if r.id else None
+        if not target:
+            target = models.MOTTripAddon(config_id=cfg.id)
+            db.add(target)
+        for k in ("title", "description", "image_url", "price", "currency",
+                  "is_default", "max_quantity", "is_active"):
+            setattr(target, k, getattr(r, k))
+        target.pricing_type = models.AddonPricingType(r.pricing_type)
+        target.category = models.AddonCategory(r.category)
+        target.sort_order = r.sort_order or i
+    db.commit()
+    db.refresh(cfg)
+    return [S.MOTAddonOut(**svc._addon(a)) for a in sorted(cfg.addons, key=lambda x: x.sort_order or 0)]
+
+
+@router.put("/admin/trips/{trip_id}/itinerary", response_model=list[S.MOTItineraryDayOut],
+            dependencies=[Depends(require_admin)])
+def admin_put_itinerary(trip_id: str, rows: list[S.MOTItineraryDayIn], db: Session = Depends(get_db)):
+    cfg = _cfg_by_id(db, trip_id)
+    keep_ids = {r.id for r in rows if r.id}
+    for d in list(cfg.itinerary):
+        if d.id not in keep_ids:
+            db.delete(d)
+    existing = {d.id: d for d in cfg.itinerary}
+    for r in rows:
+        target = existing.get(r.id) if r.id else None
+        if not target:
+            target = models.MOTItineraryDay(config_id=cfg.id)
+            db.add(target)
+        target.day_number = r.day_number
+        target.title = r.title
+        target.body = r.body
+        target.image_url = r.image_url
+    db.commit()
+    db.refresh(cfg)
+    return [S.MOTItineraryDayOut(**svc._day(d)) for d in sorted(cfg.itinerary, key=lambda x: x.day_number or 0)]
+
+
+@router.put("/admin/trips/{trip_id}/highlights", response_model=list[S.MOTHighlightOut],
+            dependencies=[Depends(require_admin)])
+def admin_put_highlights(trip_id: str, rows: list[S.MOTHighlightIn], db: Session = Depends(get_db)):
+    cfg = _cfg_by_id(db, trip_id)
+    keep_ids = {r.id for r in rows if r.id}
+    for h in list(cfg.highlights):
+        if h.id not in keep_ids:
+            db.delete(h)
+    existing = {h.id: h for h in cfg.highlights}
+    for i, r in enumerate(rows):
+        target = existing.get(r.id) if r.id else None
+        if not target:
+            target = models.MOTHighlight(config_id=cfg.id)
+            db.add(target)
+        target.sort_order = r.sort_order or i
+        target.title = r.title
+        target.description = r.description
+        target.image_url = r.image_url
+    db.commit()
+    db.refresh(cfg)
+    return [S.MOTHighlightOut(**svc._hl(h)) for h in sorted(cfg.highlights, key=lambda x: x.sort_order or 0)]
+
+
+# ════════════════════════════════════════════════════════════════════════
+#  ADMIN — MOT bookings / payments (require_admin)
+# ════════════════════════════════════════════════════════════════════════
+@router.get("/admin/bookings", response_model=S.MOTBookingListResponse,
+            dependencies=[Depends(require_admin)])
+def admin_list_bookings(
+    page: int = Query(1, ge=1), limit: int = Query(20, ge=1, le=100),
+    config_id: str | None = None, db: Session = Depends(get_db),
+):
+    q = db.query(models.MOTBooking)
+    if config_id:
+        q = q.filter(models.MOTBooking.config_id == config_id)
+    total = q.count()
+    rows = (q.order_by(models.MOTBooking.created_at.desc().nullslast())
+              .offset((page - 1) * limit).limit(limit).all())
+    items = []
+    for b in rows:
+        items.append(S.MOTBookingListItem(
+            id=b.id, reference=b.reference,
+            trip_title=b.config.title if b.config else None,
+            customer_name=b.customer_name, customer_email=b.customer_email,
+            start_date=b.start_date, num_pax=b.num_pax, currency=b.currency or "EUR",
+            grand_total=b.grand_total or 0.0, paid_amount=b.paid_amount or 0.0,
+            pending_balance=b.pending_balance or 0.0,
+            status=svc._enum_val(b.status, "DRAFT"),
+            payment_status=b.payment_status or "pending", created_at=b.created_at,
+        ))
+    return S.MOTBookingListResponse(page=page, limit=limit, total=total, items=items)
+
+
+@router.get("/admin/bookings/{booking_id}", response_model=S.MOTBookingAdminOut,
+            dependencies=[Depends(require_admin)])
+def admin_get_booking(booking_id: str, db: Session = Depends(get_db)):
+    b = db.query(models.MOTBooking).filter(models.MOTBooking.id == booking_id).first()
+    if not b:
+        raise HTTPException(status_code=404, detail="Booking not found")
+    return svc.booking_admin_out(db, b)
+
+
+@router.post("/admin/bookings/{booking_id}/schedule/{row_id}/mark-paid",
+             response_model=S.MOTBookingAdminOut, dependencies=[Depends(require_admin)])
+def admin_mark_schedule_paid(booking_id: str, row_id: str, db: Session = Depends(get_db)):
+    try:
+        return svc.mark_schedule_paid(db, booking_id, row_id)
+    except svc.PricingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
