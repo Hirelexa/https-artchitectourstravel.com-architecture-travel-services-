@@ -36,6 +36,19 @@ class PaymentTemplateRow(BaseModel):
     amount: Optional[float] = Field(None, ge=0)           # fixed amount (overrides percent)
 
 
+class MOTPackageRow(BaseModel):
+    """A selectable trip package. Its `price` replaces the trip's `starting_price`
+    as the per-person land base when the customer picks it on the wizard."""
+    id: Optional[str] = None
+    name: str = Field(..., min_length=1, max_length=200)
+    price: float = Field(0.0, ge=0.0)                     # per person, land only
+    description: Optional[str] = None
+    deposit_amount: Optional[float] = Field(None, ge=0.0)  # per person; falls back to trip deposit
+    currency: str = Field("EUR", min_length=3, max_length=3)
+    min_pax: Optional[int] = Field(None, ge=1, le=100)
+    max_pax: Optional[int] = Field(None, ge=1, le=100)
+
+
 # ── add-ons ────────────────────────────────────────────────────────────────────
 class MOTAddonIn(BaseModel):
     id: Optional[str] = None
@@ -119,6 +132,11 @@ class MOTTripWriteBase(BaseModel):
     booking_conditions: List[str] = []
     cancellation_terms: List[str] = []
     payment_schedule_template: List[PaymentTemplateRow] = []
+    packages: List[MOTPackageRow] = []
+    duration_flex_days: int = Field(0, ge=0, le=60)
+    extra_night_land_price_per_person: float = Field(0.0, ge=0.0)
+    flight_service_fee: float = Field(80.0, ge=0.0)
+    flight_card_fee_percent: float = Field(2.5, ge=0.0, le=100)
     is_mot_enabled: bool = True
 
     @field_validator("season_months")
@@ -177,6 +195,11 @@ class MOTTripAdminOut(BaseModel):
     booking_conditions: List[str] = []
     cancellation_terms: List[str] = []
     payment_schedule_template: List[PaymentTemplateRow] = []
+    packages: List[MOTPackageRow] = []
+    duration_flex_days: int = 0
+    extra_night_land_price_per_person: float = 0.0
+    flight_service_fee: float = 80.0
+    flight_card_fee_percent: float = 2.5
     is_mot_enabled: bool = True
     addons: List[MOTAddonOut] = []
     itinerary: List[MOTItineraryDayOut] = []
@@ -224,6 +247,11 @@ class MOTTripPublicOut(BaseModel):
     pre_night_price_per_person: float = 0.0
     booking_conditions: List[str] = []
     cancellation_terms: List[str] = []
+    packages: List[MOTPackageRow] = []
+    duration_flex_days: int = 0
+    extra_night_land_price_per_person: float = 0.0
+    flight_service_fee: float = 80.0
+    flight_card_fee_percent: float = 2.5
     addons: List[MOTAddonOut] = []
     itinerary: List[MOTItineraryDayOut] = []
     highlights: List[MOTHighlightOut] = []
@@ -383,6 +411,13 @@ class MOTQuoteRequest(BaseModel):
     selected_hotels: List[SelectedHotelIn] = []
     selected_flight: Optional[SelectedFlightIn] = None
     flight_needed: bool = False
+    # "own" = customer books their own; "recommended" = picked a live offer through
+    # us (€80 + 2.5% fee applies); "arrange" = asked our team to arrange it.
+    flight_mode: Optional[str] = Field(None, pattern="^(own|recommended|arrange)$")
+    selected_package_id: Optional[str] = None
+    duration_adjust_nights: int = Field(0, ge=-60, le=60)
+    # "deposit" = pay the deposit now, balance on the schedule; "full" = pay 100% now.
+    payment_plan: str = Field("deposit", pattern="^(full|deposit)$")
     discount_code: Optional[str] = None
 
 
@@ -399,8 +434,10 @@ class MOTQuoteBreakdown(BaseModel):
     land: float = 0.0
     hotels: float = 0.0
     flights: float = 0.0
+    flight_fees: float = 0.0        # €80 processing + 2.5% card commission on the flight
     addons: float = 0.0
     pre_night: float = 0.0
+    duration_adjust: float = 0.0    # land delta from extending / reducing the trip
     discount: float = 0.0
     deposit: float = 0.0
     grand_total: float = 0.0
@@ -435,7 +472,11 @@ class MOTCheckoutRequest(BaseModel):
     buyer_phone: Optional[str] = Field(None, max_length=60)
     passengers: List[PassengerDetail]
     flight_notes: Optional[str] = None
+    flight_mode: Optional[str] = Field(None, pattern="^(own|recommended|arrange)$")
     payment_method: str = Field("card", pattern="^(card|bank)$")
+    # Customer consent to have the card charged automatically for the scheduled
+    # installments (card + deposit plan only). Required by Stripe for off-session.
+    agree_auto_charge: bool = False
 
     @field_validator("passengers")
     def _non_empty(cls, v):
@@ -507,16 +548,27 @@ class MOTBookingAdminOut(BaseModel):
     flights_price: float = 0.0
     addons_price: float = 0.0
     pre_night_price: float = 0.0
+    flight_fees_amount: float = 0.0
     deposit_amount: float = 0.0
     discount_amount: float = 0.0
+    duration_adjust_nights: int = 0
+    duration_adjust_amount: float = 0.0
     grand_total: float = 0.0
     due_now: float = 0.0
     paid_amount: float = 0.0
     pending_balance: float = 0.0
     status: str = "DRAFT"
     payment_status: str = "pending"
+    approval_status: str = "pending"
+    approved_at: Optional[datetime] = None
+    admin_note: Optional[str] = None
+    payment_plan: str = "deposit"
+    auto_charge_enabled: bool = False
+    has_saved_card: bool = False
     flight_needed: bool = False
+    flight_mode: Optional[str] = None
     flight_notes: Optional[str] = None
+    selected_package: Optional[Dict[str, Any]] = None
     selected_hotels: List[Dict[str, Any]] = []
     selected_flights: Optional[Dict[str, Any]] = None
     passengers: List[Dict[str, Any]] = []
@@ -539,6 +591,7 @@ class MOTBookingListItem(BaseModel):
     pending_balance: float = 0.0
     status: str = "DRAFT"
     payment_status: str = "pending"
+    approval_status: str = "pending"
     created_at: Optional[datetime] = None
 
 
@@ -547,3 +600,7 @@ class MOTBookingListResponse(BaseModel):
     limit: int
     total: int
     items: List[MOTBookingListItem] = []
+
+
+class MOTBookingApprovalRequest(BaseModel):
+    note: Optional[str] = Field(None, max_length=2000)

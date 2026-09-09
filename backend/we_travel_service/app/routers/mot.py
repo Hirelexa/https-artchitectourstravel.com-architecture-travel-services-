@@ -74,9 +74,16 @@ def _apply_write(db: Session, cfg: models.MOTTripConfig, body: S.MOTTripWriteBas
         "title", "destination", "country", "summary", "hero_image", "currency",
         "min_days", "starting_price", "booking_lead_days", "min_pax", "max_pax",
         "deposit_per_person", "pre_night_price_per_person", "is_mot_enabled",
+        "duration_flex_days", "extra_night_land_price_per_person",
+        "flight_service_fee", "flight_card_fee_percent",
     }
     for key in simple & data.keys():
         setattr(cfg, key, data[key])
+    if "packages" in data:
+        cfg.packages_json = json.dumps([
+            p.model_dump(mode="json") if hasattr(p, "model_dump") else p
+            for p in data["packages"]
+        ])
     if "status" in data:
         cfg.status = models.MOTTripStatus(data["status"])
     if "activity_level" in data:
@@ -347,7 +354,9 @@ def admin_list_bookings(
             grand_total=b.grand_total or 0.0, paid_amount=b.paid_amount or 0.0,
             pending_balance=b.pending_balance or 0.0,
             status=svc._enum_val(b.status, "DRAFT"),
-            payment_status=b.payment_status or "pending", created_at=b.created_at,
+            payment_status=b.payment_status or "pending",
+            approval_status=getattr(b, "approval_status", None) or "pending",
+            created_at=b.created_at,
         ))
     return S.MOTBookingListResponse(page=page, limit=limit, total=total, items=items)
 
@@ -368,3 +377,54 @@ def admin_mark_schedule_paid(booking_id: str, row_id: str, db: Session = Depends
         return svc.mark_schedule_paid(db, booking_id, row_id)
     except svc.PricingError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+
+
+@router.post("/admin/bookings/{booking_id}/approve", response_model=S.MOTBookingAdminOut,
+             dependencies=[Depends(require_admin)])
+def admin_approve_booking(booking_id: str, body: S.MOTBookingApprovalRequest | None = None,
+                          db: Session = Depends(get_db)):
+    try:
+        return svc.set_booking_approval(db, booking_id, True, (body.note if body else None))
+    except svc.PricingError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/admin/bookings/{booking_id}/decline", response_model=S.MOTBookingAdminOut,
+             dependencies=[Depends(require_admin)])
+def admin_decline_booking(booking_id: str, body: S.MOTBookingApprovalRequest | None = None,
+                          db: Session = Depends(get_db)):
+    try:
+        return svc.set_booking_approval(db, booking_id, False, (body.note if body else None))
+    except svc.PricingError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+
+
+@router.post("/admin/bookings/{booking_id}/schedule/{row_id}/charge",
+             response_model=S.MOTBookingAdminOut, dependencies=[Depends(require_admin)])
+def admin_charge_schedule_row(booking_id: str, row_id: str, db: Session = Depends(get_db)):
+    """Charge one installment now against the customer's saved card (off-session)."""
+    booking = db.query(models.MOTBooking).filter(models.MOTBooking.id == booking_id).first()
+    if not booking:
+        raise HTTPException(status_code=404, detail="Booking not found")
+    row = next((s for s in booking.schedule if s.id == row_id), None)
+    if not row:
+        raise HTTPException(status_code=404, detail="Schedule row not found")
+    ok, msg = svc.charge_schedule_row(db, booking, row)
+    if not ok:
+        raise HTTPException(status_code=422, detail=f"Charge failed: {msg}")
+    db.refresh(booking)
+    return svc.booking_admin_out(db, booking)
+
+
+@router.post("/admin/run-auto-charges", dependencies=[Depends(require_admin)])
+def admin_run_auto_charges(grace_days: int = Query(0, ge=0, le=30), db: Session = Depends(get_db)):
+    """Sweep every due installment for auto-charge card bookings and collect it.
+    Intended to be called once a day by an external scheduler."""
+    return svc.run_auto_charges(db, grace_days=grace_days)
+
+
+@router.post("/admin/run-schedule-reminders", dependencies=[Depends(require_admin)])
+def admin_run_schedule_reminders(horizon_days: int = Query(5, ge=0, le=60),
+                                 db: Session = Depends(get_db)):
+    """Email customers about upcoming / overdue installments (non-auto bookings)."""
+    return svc.run_schedule_reminders(db, horizon_days=horizon_days)

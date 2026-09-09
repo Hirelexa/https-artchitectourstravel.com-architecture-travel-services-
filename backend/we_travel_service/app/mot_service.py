@@ -103,6 +103,11 @@ def serialize_trip(cfg: models.MOTTripConfig) -> dict:
         "booking_conditions": _lines(cfg.booking_conditions_json),
         "cancellation_terms": _lines(cfg.cancellation_terms_json),
         "payment_schedule_template": _loads(cfg.payment_schedule_template_json, []),
+        "packages": _packages(cfg),
+        "duration_flex_days": int(getattr(cfg, "duration_flex_days", 0) or 0),
+        "extra_night_land_price_per_person": float(getattr(cfg, "extra_night_land_price_per_person", 0.0) or 0.0),
+        "flight_service_fee": float(getattr(cfg, "flight_service_fee", 80.0) or 0.0),
+        "flight_card_fee_percent": float(getattr(cfg, "flight_card_fee_percent", 2.5) or 0.0),
         "is_mot_enabled": bool(cfg.is_mot_enabled),
         "addons": [_addon(a) for a in sorted(cfg.addons, key=lambda x: x.sort_order or 0) if a.is_active],
         "itinerary": [_day(d) for d in sorted(cfg.itinerary, key=lambda x: x.day_number or 0)],
@@ -130,6 +135,42 @@ def _day(d: models.MOTItineraryDay) -> dict:
 def _hl(h: models.MOTHighlight) -> dict:
     return {"id": h.id, "sort_order": h.sort_order or 0, "title": h.title,
             "description": h.description, "image_url": h.image_url}
+
+
+def _packages(cfg: models.MOTTripConfig) -> List[dict]:
+    """Normalise the stored packages blob into a stable list of dicts, giving
+    every row an id so the wizard can reference it in a quote request."""
+    raw = _loads(getattr(cfg, "packages_json", None), [])
+    if isinstance(raw, dict):
+        raw = raw.get("items") or raw.get("packages") or []
+    out: List[dict] = []
+    for i, p in enumerate(raw if isinstance(raw, list) else []):
+        if not isinstance(p, dict):
+            continue
+        name = str(p.get("name") or p.get("title") or f"Package {i + 1}").strip()
+        if not name:
+            continue
+        out.append({
+            "id": str(p.get("id") or f"pkg{i}"),
+            "name": name,
+            "price": round(float(p.get("price") or 0.0), 2),
+            "description": p.get("description") or None,
+            "deposit_amount": (round(float(p["deposit_amount"]), 2)
+                               if p.get("deposit_amount") not in (None, "") else None),
+            "currency": p.get("currency") or cfg.currency or "EUR",
+            "min_pax": int(p["min_pax"]) if p.get("min_pax") else None,
+            "max_pax": int(p["max_pax"]) if p.get("max_pax") else None,
+        })
+    return out
+
+
+def resolve_package(cfg: models.MOTTripConfig, package_id: Optional[str]) -> Optional[dict]:
+    if not package_id:
+        return None
+    for p in _packages(cfg):
+        if p["id"] == package_id or p["name"] == package_id:
+            return p
+    return None
 
 
 def list_item(cfg: models.MOTTripConfig) -> dict:
@@ -200,6 +241,22 @@ def derive_config_from_trip(db: Session, trip) -> models.MOTTripConfig:
     deposits = [p["depositAmount"] for p in pkgs if p.get("depositAmount")]
     starting_price = round(min(prices), 2) if prices else 0.0
     deposit = round(min(deposits), 2) if deposits else round(starting_price * 0.2, 2)
+    # Carry the trip's real packages across so the MOT wizard can offer a
+    # package-level choice (its price becomes the per-person land base).
+    derived_packages = [
+        {
+            "id": str(p.get("id") or f"pkg{idx}"),
+            "name": p.get("name") or p.get("title") or f"Package {idx + 1}",
+            "price": round(float(p.get("price") or 0.0), 2),
+            "description": p.get("description") or None,
+            "deposit_amount": (round(float(p["depositAmount"]), 2)
+                               if p.get("depositAmount") else None),
+            "currency": p.get("currency") or "EUR",
+            "min_pax": p.get("min_pax") or p.get("minPax"),
+            "max_pax": p.get("max_pax") or p.get("maxPax"),
+        }
+        for idx, p in enumerate(pkgs) if (p.get("name") or p.get("title"))
+    ]
     months, weekdays = _departure_calendar(trip)
     min_days = (trip.duration_days or _regex_days(trip.duration)
                 or (len(trip.itineraries) or None) or 3)
@@ -236,6 +293,11 @@ def derive_config_from_trip(db: Session, trip) -> models.MOTTripConfig:
             {"name": "Hotels & flights", "kind": "at_reservation", "offset_days": 0},
             {"name": "Final balance", "kind": "final", "offset_days": 30},
         ]),
+        packages_json=json.dumps(derived_packages),
+        duration_flex_days=0,
+        extra_night_land_price_per_person=0.0,
+        flight_service_fee=80.0,
+        flight_card_fee_percent=2.5,
         is_mot_enabled=True,
     )
     cfg.itinerary = [
@@ -294,6 +356,11 @@ def get_or_materialise_config(db: Session, slug: str) -> Optional[models.MOTTrip
         booking_conditions_json=derived.booking_conditions_json,
         cancellation_terms_json=derived.cancellation_terms_json,
         payment_schedule_template_json=derived.payment_schedule_template_json,
+        packages_json=derived.packages_json,
+        duration_flex_days=derived.duration_flex_days,
+        extra_night_land_price_per_person=derived.extra_night_land_price_per_person,
+        flight_service_fee=derived.flight_service_fee,
+        flight_card_fee_percent=derived.flight_card_fee_percent,
         is_mot_enabled=True,
     )
     db.add(row)
@@ -377,8 +444,23 @@ def _validate_selection(cfg: models.MOTTripConfig, req: S.MOTQuoteRequest) -> Li
     if req.start_date < date.today() + timedelta(days=lead):
         raise PricingError(f"Start date must be at least {lead} days from today.")
     lo, hi = cfg.min_pax or 1, cfg.max_pax or 99
+    pkg = resolve_package(cfg, getattr(req, "selected_package_id", None))
+    if getattr(req, "selected_package_id", None) and not pkg:
+        warnings.append("The selected package is no longer available; base pricing was used.")
+    if pkg:
+        if pkg.get("min_pax"):
+            lo = max(lo, int(pkg["min_pax"]))
+        if pkg.get("max_pax"):
+            hi = min(hi, int(pkg["max_pax"]))
     if req.num_pax < lo or req.num_pax > hi:
         raise PricingError(f"Group size must be between {lo} and {hi} travellers.")
+    adjust_raw = int(getattr(req, "duration_adjust_nights", 0) or 0)
+    if adjust_raw and clamp_duration_adjust(cfg, adjust_raw) != adjust_raw:
+        flex = int(getattr(cfg, "duration_flex_days", 0) or 0)
+        raise PricingError(
+            "This trip's length is fixed." if flex <= 0
+            else f"You can only extend or reduce this trip by up to {flex} night(s)."
+        )
     if req.room_selection:
         beds = req.room_selection.single + 2 * (req.room_selection.double + req.room_selection.twin)
         if beds and beds < req.num_pax:
@@ -388,9 +470,24 @@ def _validate_selection(cfg: models.MOTTripConfig, req: S.MOTQuoteRequest) -> Li
     return warnings
 
 
-def total_nights(cfg: models.MOTTripConfig, wants_pre_night: bool) -> int:
+def clamp_duration_adjust(cfg: models.MOTTripConfig, adjust: int) -> int:
+    """A customer may extend / reduce the trip by up to `duration_flex_days`
+    nights (0 = the trip length is fixed)."""
+    flex = int(getattr(cfg, "duration_flex_days", 0) or 0)
+    if flex <= 0:
+        return 0
+    return max(-flex, min(flex, int(adjust or 0)))
+
+
+def base_nights(cfg: models.MOTTripConfig) -> int:
     cn = _loads(cfg.city_nights_json, [])
-    n = sum(int(c.get("nights") or 0) for c in cn) if cn else (cfg.min_days or 1)
+    return sum(int(c.get("nights") or 0) for c in cn) if cn else (cfg.min_days or 1)
+
+
+def total_nights(cfg: models.MOTTripConfig, wants_pre_night: bool,
+                 duration_adjust_nights: int = 0) -> int:
+    n = base_nights(cfg) + clamp_duration_adjust(cfg, duration_adjust_nights)
+    n = max(1, n)
     return n + (1 if wants_pre_night else 0)
 
 
@@ -488,12 +585,22 @@ def compute_quote(db: Session, cfg: models.MOTTripConfig,
                   req: S.MOTQuoteRequest) -> Tuple[S.MOTQuoteBreakdown, List[dict], List[str]]:
     warnings = _validate_selection(cfg, req)
     currency = cfg.currency or "EUR"
-    nights = total_nights(cfg, req.wants_pre_night)
+    adjust = clamp_duration_adjust(cfg, int(getattr(req, "duration_adjust_nights", 0) or 0))
+    nights = total_nights(cfg, req.wants_pre_night, adjust)
     rooms = 0
     if req.room_selection:
         rooms = req.room_selection.single + req.room_selection.double + req.room_selection.twin
 
-    land = round((cfg.starting_price or 0.0) * req.num_pax, 2)
+    # Package selection: its per-person price replaces the trip's starting_price
+    # as the land base.
+    pkg = resolve_package(cfg, getattr(req, "selected_package_id", None))
+    land_pp = float(pkg["price"]) if pkg else (cfg.starting_price or 0.0)
+    land = round(land_pp * req.num_pax, 2)
+
+    # Extend / reduce the trip: admin-set land rate per night per person × delta.
+    duration_adjust = round(
+        (getattr(cfg, "extra_night_land_price_per_person", 0.0) or 0.0) * req.num_pax * adjust, 2
+    )
 
     hotels = 0.0
     for h in req.selected_hotels:
@@ -501,6 +608,14 @@ def compute_quote(db: Session, cfg: models.MOTTripConfig,
     hotels = round(hotels, 2)
 
     flights = round(req.selected_flight.total_price, 2) if req.selected_flight else 0.0
+
+    # Flight service fees — only for "select from recommended flights" (a live
+    # offer booked through us): €80 processing + 2.5% card commission on the fare.
+    flight_fees = 0.0
+    if getattr(req, "flight_mode", None) == "recommended" and req.selected_flight and flights > 0:
+        svc_fee = float(getattr(cfg, "flight_service_fee", 80.0) or 0.0)
+        pct = float(getattr(cfg, "flight_card_fee_percent", 2.5) or 0.0)
+        flight_fees = round(svc_fee + flights * pct / 100.0, 2)
 
     pre_night = round((cfg.pre_night_price_per_person or 0.0) * req.num_pax, 2) if req.wants_pre_night else 0.0
 
@@ -515,24 +630,39 @@ def compute_quote(db: Session, cfg: models.MOTTripConfig,
         addons_total += _addon_line_total(a, qty, req.num_pax, nights, rooms)
     addons_total = round(addons_total, 2)
 
-    discount = _apply_discount(db, cfg, req.discount_code, land + addons_total, warnings)
+    discount = _apply_discount(db, cfg, req.discount_code,
+                               max(0.0, land + duration_adjust) + addons_total, warnings)
 
-    grand_total = round(land + hotels + flights + pre_night + addons_total - discount, 2)
-    deposit = round((cfg.deposit_per_person or 0.0) * req.num_pax, 2)
+    grand_total = round(max(
+        0.0,
+        land + duration_adjust + hotels + flights + flight_fees + pre_night + addons_total - discount,
+    ), 2)
+    deposit_pp = (pkg["deposit_amount"] if pkg and pkg.get("deposit_amount") is not None
+                  else (cfg.deposit_per_person or 0.0))
+    deposit = round(float(deposit_pp) * req.num_pax, 2)
     deposit = min(deposit, grand_total)
-
-    schedule = build_schedule(
-        cfg, req.start_date, currency, deposit,
-        at_reservation_extra=hotels + flights + pre_night,
-        grand_total=grand_total,
-    )
     today = date.today()
+
+    if getattr(req, "payment_plan", "deposit") == "full":
+        # Pay 100% now — one settled line, nothing left on the schedule.
+        deposit = grand_total
+        schedule = [{
+            "name": "Full payment", "kind": "deposit", "due_date": today,
+            "amount": grand_total, "currency": currency,
+        }]
+    else:
+        schedule = build_schedule(
+            cfg, req.start_date, currency, deposit,
+            at_reservation_extra=hotels + flights + flight_fees + pre_night,
+            grand_total=grand_total,
+        )
     due_now = round(sum(r["amount"] for r in schedule if r["due_date"] and r["due_date"] <= today), 2)
     pending = round(grand_total - due_now, 2)
 
     breakdown = S.MOTQuoteBreakdown(
-        currency=currency, land=land, hotels=hotels, flights=flights, addons=addons_total,
-        pre_night=pre_night, discount=discount, deposit=deposit, grand_total=grand_total,
+        currency=currency, land=land, hotels=hotels, flights=flights, flight_fees=flight_fees,
+        addons=addons_total, pre_night=pre_night, duration_adjust=duration_adjust,
+        discount=discount, deposit=deposit, grand_total=grand_total,
         due_now=due_now, pending_balance=pending,
     )
     return breakdown, schedule, warnings
@@ -582,9 +712,12 @@ def checkout(db: Session, req: S.MOTCheckoutRequest,
     if not cfg:
         raise PricingError("This trip is no longer available.")
 
+    adjust = clamp_duration_adjust(cfg, int(getattr(q_req, "duration_adjust_nights", 0) or 0))
     start_dt = datetime.combine(q_req.start_date, datetime.min.time())
-    end_dt = start_dt + timedelta(days=total_nights(cfg, q_req.wants_pre_night))
+    end_dt = start_dt + timedelta(days=total_nights(cfg, q_req.wants_pre_night, adjust))
     currency = b["currency"]
+    sel_pkg = resolve_package(cfg, getattr(q_req, "selected_package_id", None))
+    flight_mode = req.flight_mode or getattr(q_req, "flight_mode", None)
 
     booking = models.MOTBooking(
         reference=_gen_reference(),
@@ -610,21 +743,27 @@ def checkout(db: Session, req: S.MOTCheckoutRequest,
         selected_flights_json=json.dumps(q_req.selected_flight.model_dump()) if q_req.selected_flight else None,
         price_breakdown_json=json.dumps(b),
         land_price=b["land"], hotels_price=b["hotels"], flights_price=b["flights"],
+        flight_fees_amount=b.get("flight_fees", 0.0),
         addons_price=b["addons"], pre_night_price=b["pre_night"], deposit_amount=b["deposit"],
+        duration_adjust_nights=adjust, duration_adjust_amount=b.get("duration_adjust", 0.0),
+        selected_package_json=json.dumps(sel_pkg) if sel_pkg else None,
         discount_code=q_req.discount_code, discount_amount=b["discount"],
         grand_total=b["grand_total"], due_now=b["due_now"], pending_balance=b["pending_balance"],
         currency=currency,
-        flight_needed=bool(q_req.flight_needed),
+        flight_needed=bool(q_req.flight_needed) or flight_mode in ("recommended", "arrange"),
+        flight_mode=flight_mode,
         flight_notes=req.flight_notes,
+        payment_plan=getattr(q_req, "payment_plan", "deposit"),
         status=models.MOTBookingStatus.RESERVED,
         payment_status="pending",
+        approval_status="pending",
     )
     db.add(booking)
     db.flush()
 
     # add-on line items
     by_id = {a.id: a for a in cfg.addons}
-    nights = total_nights(cfg, q_req.wants_pre_night)
+    nights = total_nights(cfg, q_req.wants_pre_night, adjust)
     rooms = 0
     if q_req.room_selection:
         rooms = q_req.room_selection.single + q_req.room_selection.double + q_req.room_selection.twin
@@ -650,10 +789,22 @@ def checkout(db: Session, req: S.MOTCheckoutRequest,
             status=status,
         ))
 
+    # Auto-charge the remaining installments? Only for a card + deposit plan with
+    # an actual balance left, and only if the customer explicitly consented.
+    wants_auto_charge = bool(
+        req.payment_method == "card"
+        and getattr(req, "agree_auto_charge", False)
+        and booking.payment_plan == "deposit"
+        and (booking.pending_balance or 0.0) > 0.01
+    )
+
     client_secret = None
     payment_intent_id = None
     if req.payment_method == "card" and booking.due_now > 0:
         try:
+            customer_id = None
+            if req.buyer_email:
+                customer_id = StripeClient.get_or_create_customer(req.buyer_email, req.buyer_name)
             intent = StripeClient.create_payment_intent(
                 amount_cents=int(round(booking.due_now * 100)),
                 currency=currency,
@@ -661,10 +812,17 @@ def checkout(db: Session, req: S.MOTCheckoutRequest,
                           "kind": "mot_due_now"},
                 idempotency_key=f"mot-{booking.id}",
                 receipt_email=req.buyer_email,
+                customer=customer_id,
+                # Saving the card for later off-session installment charges.
+                setup_future_usage="off_session" if wants_auto_charge else None,
             )
             client_secret = intent.get("client_secret")
             payment_intent_id = intent.get("payment_intent_id")
             booking.stripe_payment_intent_id = payment_intent_id
+            booking.stripe_customer_id = customer_id or intent.get("customer")
+            if wants_auto_charge:
+                booking.auto_charge_enabled = True
+                booking.auto_charge_consent_at = datetime.now(timezone.utc)
         except Exception as exc:  # noqa: BLE001
             logger.error("MOT Stripe PaymentIntent failed for %s: %s", booking.id, exc)
             db.rollback()
@@ -735,6 +893,17 @@ def confirm_payment(db: Session, booking_id: str, payment_intent_id: str) -> S.M
         stripe = StripeClient._get_stripe()
         intent = stripe.PaymentIntent.retrieve(payment_intent_id)
         succeeded = getattr(intent, "status", None) == "succeeded"
+        # Persist the saved card so the remaining installments can be charged
+        # off-session later (see run_auto_charges).
+        pm = getattr(intent, "payment_method", None)
+        cust = getattr(intent, "customer", None)
+        if pm and not booking.stripe_payment_method_id:
+            booking.stripe_payment_method_id = pm
+        if cust and not booking.stripe_customer_id:
+            booking.stripe_customer_id = cust
+        if booking.auto_charge_enabled and not booking.stripe_payment_method_id:
+            # No reusable card ended up attached — fall back to reminders.
+            booking.auto_charge_enabled = False
     except Exception as exc:  # noqa: BLE001
         logger.error("MOT confirm_payment retrieve failed (%s): %s", booking_id, exc)
         raise PricingError("Could not verify the payment. Please contact support.")
@@ -786,13 +955,24 @@ def booking_admin_out(db: Session, b: models.MOTBooking) -> S.MOTBookingAdminOut
         customer_name=b.customer_name, customer_email=b.customer_email, customer_phone=b.customer_phone,
         start_date=b.start_date, end_date=b.end_date, num_pax=b.num_pax, currency=b.currency or "EUR",
         land_price=b.land_price or 0.0, hotels_price=b.hotels_price or 0.0,
-        flights_price=b.flights_price or 0.0, addons_price=b.addons_price or 0.0,
+        flights_price=b.flights_price or 0.0, flight_fees_amount=getattr(b, "flight_fees_amount", 0.0) or 0.0,
+        addons_price=b.addons_price or 0.0,
         pre_night_price=b.pre_night_price or 0.0, deposit_amount=b.deposit_amount or 0.0,
+        duration_adjust_nights=getattr(b, "duration_adjust_nights", 0) or 0,
+        duration_adjust_amount=getattr(b, "duration_adjust_amount", 0.0) or 0.0,
         discount_amount=b.discount_amount or 0.0, grand_total=b.grand_total or 0.0,
         due_now=b.due_now or 0.0, paid_amount=b.paid_amount or 0.0,
         pending_balance=b.pending_balance or 0.0,
         status=_enum_val(b.status, "DRAFT"), payment_status=b.payment_status or "pending",
-        flight_needed=bool(b.flight_needed), flight_notes=b.flight_notes,
+        approval_status=getattr(b, "approval_status", None) or "pending",
+        approved_at=getattr(b, "approved_at", None),
+        admin_note=getattr(b, "admin_note", None),
+        payment_plan=getattr(b, "payment_plan", None) or "deposit",
+        auto_charge_enabled=bool(getattr(b, "auto_charge_enabled", False)),
+        has_saved_card=bool(getattr(b, "stripe_payment_method_id", None)),
+        flight_needed=bool(b.flight_needed), flight_mode=getattr(b, "flight_mode", None),
+        flight_notes=b.flight_notes,
+        selected_package=_loads(getattr(b, "selected_package_json", None), None),
         selected_hotels=_loads(b.selected_hotels_json, []),
         selected_flights=_loads(b.selected_flights_json, None),
         passengers=_loads(b.passenger_details_json, []),
@@ -800,6 +980,42 @@ def booking_admin_out(db: Session, b: models.MOTBooking) -> S.MOTBookingAdminOut
         schedule=[_schedule_out(s) for s in b.schedule],
         created_at=b.created_at,
     )
+
+
+def set_booking_approval(db: Session, booking_id: str, approved: bool,
+                         note: Optional[str] = None) -> S.MOTBookingAdminOut:
+    """Operator confirmation. `approved=True` marks the booking live; `False`
+    declines it and cancels the reservation. Best-effort customer email."""
+    booking = db.query(models.MOTBooking).filter(models.MOTBooking.id == booking_id).first()
+    if not booking:
+        raise PricingError("Booking not found.")
+    booking.approval_status = "approved" if approved else "declined"
+    booking.approved_at = datetime.now(timezone.utc)
+    if note is not None:
+        booking.admin_note = note
+    if not approved:
+        booking.status = models.MOTBookingStatus.CANCELLED
+    db.commit()
+    db.refresh(booking)
+    try:
+        from .services import EmailService
+        if booking.customer_email:
+            if approved:
+                subject = f"Your trip {booking.reference or ''} is confirmed".strip()
+                body = (f"Hello {booking.customer_name or ''},\n\n"
+                        f"Good news — Artchitectours has confirmed your Make Your Own Trip "
+                        f"reservation {booking.reference}.\n")
+            else:
+                subject = f"Update on your trip request {booking.reference or ''}".strip()
+                body = (f"Hello {booking.customer_name or ''},\n\n"
+                        f"Unfortunately we can't confirm your Make Your Own Trip request "
+                        f"{booking.reference} as submitted.\n")
+            if note:
+                body += f"\nNote from our team:\n{note}\n"
+            EmailService._send(to=booking.customer_email, subject=subject, body=body)
+    except Exception as exc:  # noqa: BLE001 — email must never block the decision
+        logger.warning("MOT approval email failed (%s): %s", booking_id, exc)
+    return booking_admin_out(db, booking)
 
 
 def mark_schedule_paid(db: Session, booking_id: str, row_id: str) -> S.MOTBookingAdminOut:
@@ -848,17 +1064,165 @@ def run_schedule_reminders(db: Session, horizon_days: int = 5) -> dict:
             s.status = models.MOTScheduleStatus.DUE
         s.reminder_sent_at = datetime.now(timezone.utc)
         reminded += 1
+        auto = bool(b and getattr(b, "auto_charge_enabled", False) and getattr(b, "stripe_payment_method_id", None))
         if EmailService and b and b.customer_email:
             try:
+                tail = (f"This amount will be charged automatically to your card on "
+                        f"{s.due_date.isoformat()}."
+                        if auto else
+                        f"Please make the payment by {s.due_date.isoformat()}.")
                 EmailService._send(
                     to=b.customer_email,
                     subject=f"Payment due for your trip {b.reference or ''}".strip(),
                     body=(f"Hello {b.customer_name or ''},\n\n"
                           f"A payment of {s.currency} {s.amount:.2f} for your trip "
-                          f"is due on {s.due_date.isoformat()}.\n\n"
+                          f"is due on {s.due_date.isoformat()}.\n{tail}\n\n"
                           f"Reference: {b.reference}\n"),
                 )
             except Exception as exc:  # noqa: BLE001
                 logger.warning("MOT reminder email failed (%s): %s", b.id if b else "?", exc)
     db.commit()
     return {"processed": reminded, "overdue": overdue}
+
+
+# ── automatic collection of the final / remaining installments ────────────────
+def _recalc_booking_totals(booking: models.MOTBooking) -> None:
+    paid = sum((s.amount or 0.0) for s in booking.schedule
+               if s.status == models.MOTScheduleStatus.PAID)
+    booking.paid_amount = round(paid, 2)
+    booking.pending_balance = round(max(0.0, (booking.grand_total or 0.0) - booking.paid_amount), 2)
+    if booking.pending_balance <= 0.01:
+        booking.status = models.MOTBookingStatus.FULLY_PAID
+        booking.payment_status = "paid"
+    elif booking.paid_amount > 0:
+        booking.status = models.MOTBookingStatus.PAID_DEPOSIT
+        booking.payment_status = "deposit_paid"
+
+
+def charge_schedule_row(db: Session, booking: models.MOTBooking,
+                        s: models.MOTPaymentSchedule) -> tuple[bool, str]:
+    """Off-session charge of one installment against the saved card.
+    Idempotent per row (idempotency_key = mot-auto-<row id>)."""
+    if s.status == models.MOTScheduleStatus.PAID:
+        return True, "already paid"
+    if not (booking.stripe_customer_id and booking.stripe_payment_method_id):
+        return False, "no saved card on this booking"
+    amount = round(float(s.amount or 0.0), 2)
+    if amount <= 0.0:
+        s.status = models.MOTScheduleStatus.PAID
+        s.paid_at = datetime.now(timezone.utc)
+        _recalc_booking_totals(booking)
+        db.commit()
+        return True, "zero amount"
+    try:
+        intent = StripeClient.create_payment_intent(
+            amount_cents=int(round(amount * 100)),
+            currency=(s.currency or booking.currency or "EUR"),
+            metadata={"mot_booking_id": booking.id, "reference": booking.reference or "",
+                      "schedule_row_id": s.id, "kind": "mot_installment"},
+            idempotency_key=f"mot-auto-{s.id}",
+            receipt_email=booking.customer_email,
+            customer=booking.stripe_customer_id,
+            payment_method=booking.stripe_payment_method_id,
+            off_session=True,
+            confirm=True,
+        )
+    except Exception as exc:  # noqa: BLE001 — Stripe CardError / auth-required / network
+        logger.warning("MOT auto-charge failed for row %s (booking %s): %s", s.id, booking.id, exc)
+        s.status = models.MOTScheduleStatus.OVERDUE
+        s.reminder_sent_at = datetime.now(timezone.utc)
+        db.commit()
+        _notify_auto_charge_failed(booking, s, str(exc))
+        return False, str(exc)
+
+    if intent.get("status") == "succeeded":
+        s.status = models.MOTScheduleStatus.PAID
+        s.paid_at = datetime.now(timezone.utc)
+        s.stripe_payment_intent_id = intent.get("payment_intent_id")
+        _recalc_booking_totals(booking)
+        db.commit()
+        _notify_auto_charge_ok(booking, s)
+        return True, "charged"
+
+    # requires_action / processing / requires_payment_method → leave for retry
+    s.status = models.MOTScheduleStatus.OVERDUE
+    s.reminder_sent_at = datetime.now(timezone.utc)
+    db.commit()
+    _notify_auto_charge_failed(booking, s, f"payment {intent.get('status')}")
+    return False, f"intent status {intent.get('status')}"
+
+
+def _notify_auto_charge_ok(booking: models.MOTBooking, s: models.MOTPaymentSchedule) -> None:
+    try:
+        from .services import EmailService
+        if booking.customer_email:
+            EmailService._send(
+                to=booking.customer_email,
+                subject=f"Payment received for your trip {booking.reference or ''}".strip(),
+                body=(f"Hello {booking.customer_name or ''},\n\n"
+                      f"We've charged {s.currency} {s.amount:.2f} to your card for "
+                      f"'{s.name or 'installment'}'.\n"
+                      f"Remaining balance: {booking.currency} {booking.pending_balance:.2f}.\n\n"
+                      f"Reference: {booking.reference}\n"),
+            )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("MOT auto-charge receipt email failed (%s): %s", booking.id, exc)
+
+
+def _notify_auto_charge_failed(booking: models.MOTBooking, s: models.MOTPaymentSchedule,
+                               reason: str) -> None:
+    try:
+        from .services import EmailService
+        if booking.customer_email:
+            EmailService._send(
+                to=booking.customer_email,
+                subject=f"Action needed: payment for your trip {booking.reference or ''}".strip(),
+                body=(f"Hello {booking.customer_name or ''},\n\n"
+                      f"We couldn't automatically charge {s.currency} {s.amount:.2f} for "
+                      f"'{s.name or 'installment'}' ({reason}).\n"
+                      f"Please contact us to complete the payment or update your card.\n\n"
+                      f"Reference: {booking.reference}\n"),
+            )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("MOT auto-charge failure email failed (%s): %s", booking.id, exc)
+
+
+def run_auto_charges(db: Session, grace_days: int = 0) -> dict:
+    """Charge every due installment for card bookings the customer opted into
+    auto-collection on. Meant to be hit once a day by an external scheduler
+    (cron / Cloud Scheduler / GitHub Actions):
+
+        POST /we-travel/api/v1/mot/admin/run-auto-charges
+    """
+    cutoff = date.today() - timedelta(days=max(0, grace_days))
+    rows = (
+        db.query(models.MOTPaymentSchedule)
+        .join(models.MOTBooking, models.MOTPaymentSchedule.mot_booking_id == models.MOTBooking.id)
+        .filter(
+            models.MOTBooking.auto_charge_enabled == True,  # noqa: E712
+            models.MOTBooking.stripe_payment_method_id != None,  # noqa: E711
+            models.MOTBooking.stripe_customer_id != None,  # noqa: E711
+            models.MOTBooking.status != models.MOTBookingStatus.CANCELLED,
+            models.MOTPaymentSchedule.status.in_([
+                models.MOTScheduleStatus.PENDING,
+                models.MOTScheduleStatus.DUE,
+                models.MOTScheduleStatus.OVERDUE,
+            ]),
+            models.MOTPaymentSchedule.due_date != None,  # noqa: E711
+            models.MOTPaymentSchedule.due_date <= cutoff,
+            models.MOTPaymentSchedule.amount > 0,
+        )
+        .order_by(models.MOTPaymentSchedule.due_date.asc())
+        .all()
+    )
+    charged = failed = 0
+    for s in rows:
+        b = s.mot_booking
+        if not b or b.approval_status == "declined":
+            continue
+        ok, _msg = charge_schedule_row(db, b, s)
+        if ok:
+            charged += 1
+        else:
+            failed += 1
+    return {"candidates": len(rows), "charged": charged, "failed": failed}
