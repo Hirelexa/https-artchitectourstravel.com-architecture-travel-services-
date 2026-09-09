@@ -918,6 +918,10 @@ class CmsSection(Base):
     subtitle     = Column(Text, nullable=True)
     body         = Column(Text, nullable=True)
     image_url    = Column(String, nullable=True)
+    # Language-independent structured media config (JSON string). Currently used by
+    # the trips home "hero" section to hold {mode: image|video|videos, items: [url,…]}
+    # so the admin can switch the hero between one image, one video, or three videos.
+    media_json   = Column(Text, nullable=True)
     sort_order   = Column(Integer, default=0)
     updated_at   = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 

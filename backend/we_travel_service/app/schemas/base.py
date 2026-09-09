@@ -1338,6 +1338,7 @@ class CmsSectionUpsert(BaseModel):
     subtitle: Optional[str] = None
     body: Optional[str] = None
     image_url: Optional[str] = None
+    media_json: Optional[str] = None
     sort_order: Optional[int] = None
 
 
@@ -1370,6 +1371,7 @@ class CmsSectionResponse(BaseModel):
     subtitle: Optional[str] = None
     body: Optional[str] = None
     image_url: Optional[str] = None
+    media_json: Optional[str] = None
     sort_order: int
     updated_at: datetime
     items: List[CmsSectionItemResponse] = []
