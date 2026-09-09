@@ -101,6 +101,15 @@ class Settings(BaseSettings):
     BOOKING_COM_API_KEY: Optional[str] = None
     RAPIDAPI_BOOKING_HOST: str = "booking-com15.p.rapidapi.com"
 
+    # ─── Cloudinary — persistent off-box storage for CMS image/video uploads ───
+    # When all three are set, uploads go to Cloudinary and the DB stores a
+    # cloudinary URL that survives container redeploys. Unset → local-disk
+    # fallback (fine for dev, wiped on every deploy in prod).
+    CLOUDINARY_CLOUD_NAME: Optional[str] = None
+    CLOUDINARY_API_KEY: Optional[str] = None
+    CLOUDINARY_API_SECRET: Optional[str] = None
+    CLOUDINARY_FOLDER: str = "artchitectours/cms"
+
     class Config:
         env_file = ".env"
         extra = "ignore"

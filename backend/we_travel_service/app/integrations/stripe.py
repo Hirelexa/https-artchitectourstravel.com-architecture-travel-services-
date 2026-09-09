@@ -38,7 +38,19 @@ class StripeClient:
         metadata: dict = None,
         idempotency_key: str = None,
         receipt_email: str = None,
+        customer: str = None,
+        payment_method: str = None,
+        setup_future_usage: str = None,
+        off_session: bool = False,
+        confirm: bool = False,
     ) -> dict:
+        """Create a PaymentIntent.
+
+        - `customer` + `setup_future_usage="off_session"` on the deposit intent
+          saves the card so the remaining installments can be charged later.
+        - `off_session=True, confirm=True, payment_method=...` charges a saved
+          card without the customer present (used by the auto-charge job).
+        """
         stripe = StripeClient._get_stripe()
         params = {
             "amount": amount_cents,
@@ -53,7 +65,17 @@ class StripeClient:
         }
         if receipt_email:
             params["receipt_email"] = receipt_email
-        
+        if customer:
+            params["customer"] = customer
+        if payment_method:
+            params["payment_method"] = payment_method
+        if setup_future_usage:
+            params["setup_future_usage"] = setup_future_usage
+        if off_session:
+            params["off_session"] = True
+        if confirm:
+            params["confirm"] = True
+
         request_options = {}
         if idempotency_key:
             request_options["idempotency_key"] = idempotency_key
@@ -61,17 +83,50 @@ class StripeClient:
         try:
             logger.info("Creating Stripe Payment Intent: %s, idempotency_key: %s", params, idempotency_key)
             intent = stripe.PaymentIntent.create(**params, **request_options)
-            logger.info("Stripe Payment Intent created successfully: %s", _val(intent, "id"))
+            logger.info("Stripe Payment Intent created successfully: %s (%s)",
+                        _val(intent, "id"), _val(intent, "status"))
             return {
                 "client_secret": _val(intent, "client_secret"),
                 "payment_intent_id": _val(intent, "id"),
                 "status": _val(intent, "status"),
                 "amount": _val(intent, "amount"),
                 "currency": _val(intent, "currency"),
+                "payment_method": _val(intent, "payment_method"),
+                "customer": _val(intent, "customer"),
             }
         except Exception as e:
             logger.error("Error creating Stripe Payment Intent: %s", str(e), exc_info=True)
             raise e
+
+    @staticmethod
+    def get_or_create_customer(email: str, name: str = None) -> str | None:
+        """Reuse an existing Stripe Customer for this email, or create one."""
+        if not email:
+            return None
+        stripe = StripeClient._get_stripe()
+        try:
+            existing = stripe.Customer.list(email=email, limit=1)
+            data = _val(existing, "data") or []
+            if data:
+                return _val(data[0], "id")
+            created = stripe.Customer.create(email=email, name=name or None)
+            return _val(created, "id")
+        except Exception as e:  # noqa: BLE001
+            logger.error("Stripe get_or_create_customer failed for %s: %s", email, str(e))
+            return None
+
+    @staticmethod
+    def retrieve_payment_intent(payment_intent_id: str) -> dict:
+        stripe = StripeClient._get_stripe()
+        intent = stripe.PaymentIntent.retrieve(payment_intent_id)
+        return {
+            "payment_intent_id": _val(intent, "id"),
+            "status": _val(intent, "status"),
+            "payment_method": _val(intent, "payment_method"),
+            "customer": _val(intent, "customer"),
+            "amount": _val(intent, "amount"),
+            "currency": _val(intent, "currency"),
+        }
 
     @staticmethod
     def create_checkout_session(

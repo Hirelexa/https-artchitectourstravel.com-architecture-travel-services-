@@ -1,11 +1,11 @@
 import io
 import os
-import uuid
 from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, Request
 from PIL import Image, ImageOps
 
 from ...config import settings
 from ... import schemas
+from ... import media_storage
 from ...middleware.auth import get_current_user
 from ...models import User
 
@@ -93,15 +93,6 @@ async def upload_file(
     if ext in OPTIMIZABLE_EXTENSIONS:
         contents = optimize_image(contents, ext)
 
-    # Save to local storage
-    unique_name = f"{uuid.uuid4().hex}{ext}"
-    upload_dir = settings.UPLOAD_DIR
-    os.makedirs(upload_dir, exist_ok=True)
-    file_path = os.path.join(upload_dir, unique_name)
-    
-    with open(file_path, "wb") as f:
-        f.write(contents)
-        
     host = request.headers.get("host", "localhost:8000")
     is_local = host.startswith("localhost") or host.startswith("127.0.0.1")
     # Trust X-Forwarded-Proto when the reverse proxy sets it; otherwise default to https
@@ -109,6 +100,8 @@ async def upload_file(
     # insecure URL into the database the moment a file is uploaded, since this URL is
     # stored as-is rather than recomputed later.
     proto = request.headers.get("x-forwarded-proto", "http" if is_local else "https")
-    url = f"{proto}://{host}/uploads/{unique_name}"
-    return schemas.FileUploadResponse(filename=unique_name, url=url, size=len(contents))
+
+    # Cloudinary when configured (survives container redeploys), local disk otherwise.
+    url = media_storage.store_bytes(contents, ext, host=host, proto=proto)
+    return schemas.FileUploadResponse(filename=os.path.basename(url.split("?")[0]), url=url, size=len(contents))
 

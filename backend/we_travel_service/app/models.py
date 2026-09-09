@@ -918,6 +918,10 @@ class CmsSection(Base):
     subtitle     = Column(Text, nullable=True)
     body         = Column(Text, nullable=True)
     image_url    = Column(String, nullable=True)
+    # Language-independent structured media config (JSON string). Currently used by
+    # the trips home "hero" section to hold {mode: image|video|videos, items: [url,…]}
+    # so the admin can switch the hero between one image, one video, or three videos.
+    media_json   = Column(Text, nullable=True)
     sort_order   = Column(Integer, default=0)
     updated_at   = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -1354,6 +1358,17 @@ class MOTTripConfig(Base):
     cancellation_terms_json = Column(Text, nullable=True)          # {"policy_lines": [...]}
     payment_schedule_template_json = Column(Text, nullable=True)   # [{"name","kind","offset_days","percent"|"amount"}]
 
+    # ── package-level selection: the customer picks one of these on the wizard;
+    #    its price replaces `starting_price` as the per-person land base.
+    packages_json           = Column(Text, nullable=True)          # [{"id","name","price","description","deposit_amount","min_pax","max_pax"}]
+    # ── duration flex: how many nights up/down the customer may extend/reduce,
+    #    and the admin-set per-night land rate applied to that delta.
+    duration_flex_days      = Column(Integer, default=0)
+    extra_night_land_price_per_person = Column(Float, default=0.0)
+    # ── flight service fees for "select from recommended flights":
+    flight_service_fee      = Column(Float, default=80.0)          # flat processing fee per booking (EUR)
+    flight_card_fee_percent = Column(Float, default=2.5)           # % card commission on the selected flight price
+
     is_mot_enabled          = Column(Boolean, default=True)
     created_at              = Column(DateTime(timezone=True), server_default=func.now())
     updated_at              = Column(DateTime(timezone=True), onupdate=func.now())
@@ -1460,8 +1475,11 @@ class MOTBooking(Base):
     land_price             = Column(Float, default=0.0)
     hotels_price           = Column(Float, default=0.0)
     flights_price          = Column(Float, default=0.0)
+    flight_fees_amount     = Column(Float, default=0.0)          # €80 processing + 2.5% card commission on the flight
     addons_price           = Column(Float, default=0.0)
     pre_night_price        = Column(Float, default=0.0)
+    duration_adjust_nights = Column(Integer, default=0)          # +/- nights the customer flexed
+    duration_adjust_amount = Column(Float, default=0.0)          # land price delta from the flex
     deposit_amount         = Column(Float, default=0.0)
     discount_code          = Column(String, nullable=True)
     discount_amount        = Column(Float, default=0.0)
@@ -1471,11 +1489,26 @@ class MOTBooking(Base):
     pending_balance        = Column(Float, nullable=False, default=0.0)
     currency               = Column(String(3), default="EUR")
 
+    selected_package_json  = Column(Text, nullable=True)         # {"id","name","price",...} chosen package
     flight_needed          = Column(Boolean, default=False)
+    flight_mode            = Column(String, nullable=True)       # own / recommended / arrange
     flight_notes           = Column(Text, nullable=True)
 
     status                 = Column(Enum(MOTBookingStatus), default=MOTBookingStatus.DRAFT)
     payment_status         = Column(String, default="pending")   # pending / deposit_paid / paid / failed
+    # ── operator confirmation: every MOT booking lands as "pending" and is only
+    #    live once an admin approves it (customer sees "subject to confirmation").
+    approval_status        = Column(String, default="pending")   # pending / approved / declined
+    approved_at            = Column(DateTime(timezone=True), nullable=True)
+    admin_note             = Column(Text, nullable=True)
+    # ── how the customer chose to pay the balance:
+    payment_plan           = Column(String, default="deposit")   # deposit / full
+    # ── automatic collection of the remaining installments (card only). The card
+    #    is saved off-session at deposit time; a scheduled job charges each row.
+    auto_charge_enabled    = Column(Boolean, default=False)
+    auto_charge_consent_at = Column(DateTime(timezone=True), nullable=True)
+    stripe_customer_id     = Column(String, nullable=True)
+    stripe_payment_method_id = Column(String, nullable=True)
     stripe_payment_intent_id = Column(String, nullable=True)
     stripe_session_id      = Column(String, nullable=True)       # legacy
 
