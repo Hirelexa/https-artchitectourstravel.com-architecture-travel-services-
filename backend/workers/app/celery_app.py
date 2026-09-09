@@ -32,5 +32,10 @@ celery.conf.update(
             "task": "tasks.dispatch_scheduled_campaigns",
             "schedule": 60.0,
         },
+        # Make Your Own Trip: nudge customers as staged payments come due.
+        "mot-payment-schedule-reminders": {
+            "task": "tasks.mot_payment_schedule_reminders",
+            "schedule": 6 * 60 * 60.0,   # every 6 hours
+        },
     },
 )

@@ -260,3 +260,19 @@ def dispatch_scheduled_campaigns():
             print(f"[Worker] Beat sweep dispatched {len(due)} scheduled campaign(s)")
     finally:
         db.close()
+
+
+@celery.task(name="tasks.mot_payment_schedule_reminders")
+def mot_payment_schedule_reminders():
+    """Beat-scheduled (every 6h): for Make Your Own Trip bookings, mark staged
+    payments DUE / OVERDUE as their due date approaches and email the customer."""
+    from backend.we_travel_service.app.db_config import SessionLocal as WTSessionLocal
+    from backend.we_travel_service.app import mot_service
+
+    db = WTSessionLocal()
+    try:
+        result = mot_service.run_schedule_reminders(db)
+        if result.get("processed"):
+            print(f"[Worker] MOT reminders: {result}")
+    finally:
+        db.close()

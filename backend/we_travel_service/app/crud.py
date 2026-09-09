@@ -1,7 +1,7 @@
 import json
 import re
 from datetime import date, datetime, timedelta, timezone
-from sqlalchemy import func, text
+from sqlalchemy import func, text, String
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from . import models, schemas
@@ -2165,9 +2165,16 @@ def _parse_trip_metadata(trip: models.Trip) -> dict:
         return {}
 
 
+# Statuses that must never surface on the public trips site. Anything not in a
+# live/sellable state (draft, archived, cancelled, deactivated) is hidden — the
+# public listing previously only filtered out DRAFT, which let old archived
+# imports leak onto the site.
+_NON_PUBLIC_TRIP_STATUSES = {"draft", "daft", "archived", "cancelled", "deactivated"}
+
+
 def _is_public_trip(trip: models.Trip, metadata: dict) -> bool:
     raw = getattr(trip.status, "value", str(trip.status or "")).strip().lower()
-    if trip.status == models.TripStatus.DRAFT or raw in ("draft", "daft"):
+    if raw in _NON_PUBLIC_TRIP_STATUSES:
         return False
     return metadata.get("visibility", "public") != "private"
 
@@ -2918,7 +2925,11 @@ def trip_to_public_detail(trip: models.Trip, related_slugs: list, db: Optional[S
 class PublicTourCRUD:
     @staticmethod
     def _base_query(db: Session):
-        return db.query(models.Trip).filter(models.Trip.status != models.TripStatus.DRAFT)
+        # Coarse pre-filter; _is_public() applies the full rule (incl. visibility).
+        # Cast to text so unknown-to-the-DB-enum names in the exclude set don't error.
+        return db.query(models.Trip).filter(
+            func.lower(func.cast(models.Trip.status, String)).notin_(_NON_PUBLIC_TRIP_STATUSES)
+        )
 
     @staticmethod
     def _is_public(trip: models.Trip, site: Optional[str] = None) -> bool:
