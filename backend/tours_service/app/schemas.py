@@ -454,6 +454,7 @@ class CmsSectionUpsert(BaseModel):
     subtitle: str | None = None
     body: str | None = None
     image_url: str | None = None
+    media_json: str | None = None
     sort_order: int | None = None
 
 
@@ -486,7 +487,8 @@ class CmsSectionOut(BaseModel):
     subtitle: str | None = None
     body: str | None = None
     image_url: str | None = None
-    sort_order: int
+    media_json: str | None = None
+    sort_order: int | None = 0
     items: list[CmsSectionItemOut] = []
 
     class Config:

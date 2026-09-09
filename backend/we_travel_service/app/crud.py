@@ -469,9 +469,24 @@ class SiteReviewCRUD:
         db.commit()
 
 
+_cms_schema_checked = False
+
+def ensure_cms_schema(db: Session):
+    global _cms_schema_checked
+    if _cms_schema_checked:
+        return
+    try:
+        db.execute(text("ALTER TABLE we_travel.cms_sections ADD COLUMN IF NOT EXISTS media_json TEXT"))
+        db.commit()
+        _cms_schema_checked = True
+    except Exception:
+        db.rollback()
+
+
 class CmsPageCRUD:
     @staticmethod
     def get_all(db: Session, published_only: bool = False) -> List[models.CmsPage]:
+        ensure_cms_schema(db)
         q = db.query(models.CmsPage)
         if published_only:
             q = q.filter(models.CmsPage.is_published == True)  # noqa: E712
@@ -479,10 +494,12 @@ class CmsPageCRUD:
 
     @staticmethod
     def get_by_slug(db: Session, slug: str) -> Optional[models.CmsPage]:
+        ensure_cms_schema(db)
         return db.query(models.CmsPage).filter(models.CmsPage.slug == slug).first()
 
     @staticmethod
     def get_or_create(db: Session, slug: str, title: Optional[str] = None) -> models.CmsPage:
+        ensure_cms_schema(db)
         page = CmsPageCRUD.get_by_slug(db, slug)
         if page:
             return page
@@ -494,6 +511,7 @@ class CmsPageCRUD:
 
     @staticmethod
     def upsert_section(db: Session, page: models.CmsPage, section_key: str, data: dict, lang: str = "ENG") -> models.CmsSection:
+        ensure_cms_schema(db)
         lang_code = lang.strip().upper()
         section = (
             db.query(models.CmsSection)
@@ -508,23 +526,30 @@ class CmsPageCRUD:
 
         # Snapshot the media URLs before we overwrite them so we can delete any
         # file that is no longer referenced (admin swapping a hero image/video).
-        old_media_urls = _section_media_urls(section.image_url, section.media_json)
+        media_json_curr = getattr(section, "media_json", None)
+        old_media_urls = _section_media_urls(section.image_url, media_json_curr)
 
         if "image_url" in data and lang_code == "ENG":
             section.image_url = data["image_url"]
         # media_json is language-independent structured media config — always
         # store it on the section row regardless of the editing language.
         if "media_json" in data:
-            section.media_json = data["media_json"]
+            if hasattr(section, "media_json"):
+                section.media_json = data["media_json"]
         if "sort_order" in data:
             section.sort_order = data["sort_order"]
+        if not getattr(section, "updated_at", None):
+            section.updated_at = datetime.utcnow()
         db.commit()
 
         # Orphan cleanup: only meaningful when this call actually touched media.
         if "image_url" in data or "media_json" in data:
-            new_media_urls = _section_media_urls(section.image_url, section.media_json)
-            for stale in old_media_urls - new_media_urls:
-                media_storage.delete_by_url(stale)
+            try:
+                new_media_urls = _section_media_urls(section.image_url, getattr(section, "media_json", None))
+                for stale in old_media_urls - new_media_urls:
+                    media_storage.delete_by_url(stale)
+            except Exception:
+                pass
         
         # Save/Update translation row
         trans = db.query(models.CmsSectionTranslation).filter_by(section_id=section.id, language=lang_code).first()
@@ -552,21 +577,24 @@ class CmsPageCRUD:
         
         # Auto translate to other languages if ENG is edited
         if lang_code == "ENG":
-            from . import translator
-            for other_lang in ["ESP", "FRA"]:
-                other_trans = db.query(models.CmsSectionTranslation).filter_by(section_id=section.id, language=other_lang).first()
-                if not other_trans:
-                    other_trans = models.CmsSectionTranslation(section_id=section.id, language=other_lang)
-                    db.add(other_trans)
-                if "title" in data:
-                    other_trans.title = translator.translate_text(data["title"], other_lang)
-                if "subtitle" in data:
-                    other_trans.subtitle = translator.translate_text(data["subtitle"], other_lang)
-                if "body" in data:
-                    other_trans.body = translator.translate_text(data["body"], other_lang)
-                if "image_url" in data:
-                    other_trans.image_url = data["image_url"]
-            db.commit()
+            try:
+                from . import translator
+                for other_lang in ["ESP", "FRA"]:
+                    other_trans = db.query(models.CmsSectionTranslation).filter_by(section_id=section.id, language=other_lang).first()
+                    if not other_trans:
+                        other_trans = models.CmsSectionTranslation(section_id=section.id, language=other_lang)
+                        db.add(other_trans)
+                    if "title" in data:
+                        other_trans.title = translator.translate_text(data["title"], other_lang)
+                    if "subtitle" in data:
+                        other_trans.subtitle = translator.translate_text(data["subtitle"], other_lang)
+                    if "body" in data:
+                        other_trans.body = translator.translate_text(data["body"], other_lang)
+                    if "image_url" in data:
+                        other_trans.image_url = data["image_url"]
+                db.commit()
+            except Exception:
+                db.rollback()
             
         return section
 
@@ -3336,7 +3364,7 @@ def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> di
             "subtitle": subtitle,
             "body": body,
             "image_url": image_url,
-            "media_json": sec.media_json,
+            "media_json": getattr(sec, "media_json", None),
             "sort_order": sec.sort_order if sec.sort_order is not None else 0,
             "updated_at": sec.updated_at if sec.updated_at is not None else datetime.utcnow(),
             "items": items_out

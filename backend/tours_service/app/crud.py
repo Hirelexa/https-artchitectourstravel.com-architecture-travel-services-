@@ -810,14 +810,15 @@ def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> di
                 "sort_order": item.sort_order
             })
             
-        sections_out.append({
+            sections_out.append({
             "id": sec.id,
             "section_key": sec.section_key,
             "title": title,
             "subtitle": subtitle,
             "body": body,
             "image_url": image_url,
-            "sort_order": sec.sort_order,
+            "media_json": getattr(sec, "media_json", None),
+            "sort_order": sec.sort_order if sec.sort_order is not None else 0,
             "items": items_out
         })
         
@@ -846,6 +847,9 @@ def upsert_cms_section(db: Session, page: models.CmsPage, section_key: str, data
     # Non-translatable fields updated on parent (only if ENG is edited to preserve it as default/legacy fallback)
     if "image_url" in data and lang_code == "ENG":
         section.image_url = data["image_url"]
+    if "media_json" in data:
+        if hasattr(section, "media_json"):
+            section.media_json = data["media_json"]
     if "sort_order" in data:
         section.sort_order = data["sort_order"]
     db.commit()

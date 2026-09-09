@@ -1372,8 +1372,8 @@ class CmsSectionResponse(BaseModel):
     body: Optional[str] = None
     image_url: Optional[str] = None
     media_json: Optional[str] = None
-    sort_order: int
-    updated_at: datetime
+    sort_order: Optional[int] = 0
+    updated_at: Optional[datetime] = None
     items: List[CmsSectionItemResponse] = []
 
     class Config:
