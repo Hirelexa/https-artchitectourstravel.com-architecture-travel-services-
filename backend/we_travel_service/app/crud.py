@@ -1,10 +1,28 @@
 import json
 import re
 from datetime import date, datetime, timedelta, timezone
-from sqlalchemy import func, text
+from sqlalchemy import func, text, String
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from . import models, schemas
+from . import media_storage
+
+
+def _section_media_urls(image_url, media_json) -> set:
+    """All file URLs a CMS section currently points at (legacy image_url +
+    the hero media_json ``items`` array), used to detect orphaned uploads."""
+    urls = set()
+    if image_url:
+        urls.add(image_url)
+    if media_json:
+        try:
+            parsed = json.loads(media_json)
+            for u in parsed.get("items", []) or []:
+                if isinstance(u, str) and u.strip():
+                    urls.add(u.strip())
+        except (ValueError, TypeError):
+            pass
+    return urls
 
 
 # ════════════════════════════════════════
@@ -487,12 +505,26 @@ class CmsPageCRUD:
             db.add(section)
             db.commit()
             db.refresh(section)
-            
+
+        # Snapshot the media URLs before we overwrite them so we can delete any
+        # file that is no longer referenced (admin swapping a hero image/video).
+        old_media_urls = _section_media_urls(section.image_url, section.media_json)
+
         if "image_url" in data and lang_code == "ENG":
             section.image_url = data["image_url"]
+        # media_json is language-independent structured media config — always
+        # store it on the section row regardless of the editing language.
+        if "media_json" in data:
+            section.media_json = data["media_json"]
         if "sort_order" in data:
             section.sort_order = data["sort_order"]
         db.commit()
+
+        # Orphan cleanup: only meaningful when this call actually touched media.
+        if "image_url" in data or "media_json" in data:
+            new_media_urls = _section_media_urls(section.image_url, section.media_json)
+            for stale in old_media_urls - new_media_urls:
+                media_storage.delete_by_url(stale)
         
         # Save/Update translation row
         trans = db.query(models.CmsSectionTranslation).filter_by(section_id=section.id, language=lang_code).first()
@@ -2165,9 +2197,16 @@ def _parse_trip_metadata(trip: models.Trip) -> dict:
         return {}
 
 
+# Statuses that must never surface on the public trips site. Anything not in a
+# live/sellable state (draft, archived, cancelled, deactivated) is hidden — the
+# public listing previously only filtered out DRAFT, which let old archived
+# imports leak onto the site.
+_NON_PUBLIC_TRIP_STATUSES = {"draft", "daft", "archived", "cancelled", "deactivated"}
+
+
 def _is_public_trip(trip: models.Trip, metadata: dict) -> bool:
     raw = getattr(trip.status, "value", str(trip.status or "")).strip().lower()
-    if trip.status == models.TripStatus.DRAFT or raw in ("draft", "daft"):
+    if raw in _NON_PUBLIC_TRIP_STATUSES:
         return False
     return metadata.get("visibility", "public") != "private"
 
@@ -2356,6 +2395,10 @@ def _normalize_public_status(trip: models.Trip, return_date: Optional[str] = Non
         try:
             if trip.end_date.strftime("%Y-%m-%d") < today_str:
                 return "Completed"
+            # A deliberately-set *future* end_date means an upcoming edition is
+            # planned; prior departures already being in the past must not drag
+            # the trip back to "Completed" below.
+            return "Open"
         except Exception:
             pass
 
@@ -2383,38 +2426,33 @@ def _normalize_public_status(trip: models.Trip, return_date: Optional[str] = Non
         except Exception:
             pass
 
-    # Check trip_metadata JSON dates — many trips store their dates ONLY in metadata
-    # (departure_date, return_date keys, or months[]) exactly as the admin portal reads them.
-    # Only consulted when there's no real scheduled departure (tours_with_dates) already
-    # settling the question above — months[] has no year, so re-applying it against the
-    # current year on top of a real future/past tour date silently overrides a correct
-    # answer with a wrong one (e.g. a real Jan-2027 departure was being marked "Completed"
-    # because months=["january"] resolved to Jan-2026, which is in the past).
+    # Check trip_metadata dates — many WordPress-imported trips store their dates
+    # ONLY in metadata. We consider a trip "Completed" here only when metadata
+    # gives a date carrying an explicit 4-digit year that is in the past:
+    #   - the structured return_date / departure_date keys (admin portal), or
+    #   - a year inside the free-text return_time_text / departure_text fields
+    #     (the WordPress import's "From 28th of December 2024" style strings).
+    # A bare months[] value ("october", no year) is deliberately NOT used to
+    # infer completion any more: it was being resolved against the *current*
+    # year, which flipped genuinely-future trips (e.g. a May-2027 departure
+    # stored as months=["may"]) to "Completed" every time that month passed in
+    # the current year, and kept genuinely-finished ones "Open".
     if trip.trip_metadata and not tours_with_dates:
         try:
             meta = json.loads(trip.trip_metadata) if isinstance(trip.trip_metadata, str) else trip.trip_metadata
             end_date_str = None
-            # Direct return_date / departure_date keys in metadata
             if meta.get("return_date"):
                 end_date_str = str(meta["return_date"])[:10]
             elif meta.get("departure_date"):
                 end_date_str = str(meta["departure_date"])[:10]
-            # months[] fallback: use last month of array as the end of trip window
-            elif isinstance(meta.get("months"), list) and meta["months"]:
-                _MONTH_MAP = {
-                    "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3,
-                    "apr": 4, "april": 4, "may": 5, "jun": 6, "june": 6,
-                    "jul": 7, "july": 7, "aug": 8, "august": 8,
-                    "sep": 9, "sept": 9, "september": 9, "oct": 10, "october": 10,
-                    "nov": 11, "november": 11, "dec": 12, "december": 12,
-                }
-                import calendar as _cal
-                lm = str(meta["months"][-1]).lower()
-                midx = _MONTH_MAP.get(lm)
-                if midx:
-                    cy = datetime.now(timezone.utc).year
-                    last_day = _cal.monthrange(cy, midx)[1]
-                    end_date_str = f"{cy}-{midx:02d}-{last_day:02d}"
+            else:
+                # Pull the latest explicit year mentioned in the free-text date
+                # fields; treat it as past only if that whole year is already over.
+                import re as _re
+                text = f"{meta.get('return_time_text') or ''} {meta.get('departure_text') or ''}"
+                years = [int(y) for y in _re.findall(r"\b(20\d{2})\b", text)]
+                if years and max(years) < datetime.now(timezone.utc).year:
+                    end_date_str = f"{max(years)}-12-31"
             if end_date_str and end_date_str[:10] < today_str:
                 return "Completed"
         except Exception:
@@ -2675,11 +2713,21 @@ def _trip_calendar_info(trip: models.Trip) -> tuple:
     raw dates behind `dates_display` (whichever source won), so the frontend's
     Departure/Arrival fields can be populated independently instead of having
     to string-parse the display range."""
+    _now = datetime.now(timezone.utc)
+
+    def _is_future(dt):
+        if dt is None:
+            return False
+        return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)) >= _now
+
     upcoming = sorted(
         (
             t for t in trip.tours
             if t.status in _BOOKABLE_TOUR_STATUSES
             and t.departure_date
+            # a departure already in the past is not the "next" one — otherwise a
+            # stale scheduled row with open slots keeps showing as the trip's date
+            and _is_future(t.return_date or t.departure_date)
             and (t.available_slots or 0) - (t.booked_slots or 0) > 0
         ),
         key=lambda t: t.departure_date,
@@ -2918,7 +2966,11 @@ def trip_to_public_detail(trip: models.Trip, related_slugs: list, db: Optional[S
 class PublicTourCRUD:
     @staticmethod
     def _base_query(db: Session):
-        return db.query(models.Trip).filter(models.Trip.status != models.TripStatus.DRAFT)
+        # Coarse pre-filter; _is_public() applies the full rule (incl. visibility).
+        # Cast to text so unknown-to-the-DB-enum names in the exclude set don't error.
+        return db.query(models.Trip).filter(
+            func.lower(func.cast(models.Trip.status, String)).notin_(_NON_PUBLIC_TRIP_STATUSES)
+        )
 
     @staticmethod
     def _is_public(trip: models.Trip, site: Optional[str] = None) -> bool:
@@ -3284,6 +3336,7 @@ def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> di
             "subtitle": subtitle,
             "body": body,
             "image_url": image_url,
+            "media_json": sec.media_json,
             "sort_order": sec.sort_order if sec.sort_order is not None else 0,
             "updated_at": sec.updated_at if sec.updated_at is not None else datetime.utcnow(),
             "items": items_out

@@ -12,6 +12,8 @@ from .routers.v1 import (
 from .realtime import models as realtime_models  # noqa: F401 - registers webhook_outbox/webhook_inbox on Base
 from .realtime.receiver import router as webhooks_router
 from .realtime.stream import router as realtime_stream_router
+from .routers import mot
+from .routers import flights
 from .config import settings
 from contextlib import asynccontextmanager
 
@@ -55,6 +57,10 @@ async def lifespan(app: FastAPI):
             conn.execute(text("ALTER TABLE we_travel.booking_participants ADD COLUMN IF NOT EXISTS phone VARCHAR"))
             conn.execute(text("ALTER TABLE we_travel.booking_participants ADD COLUMN IF NOT EXISTS extra_data TEXT"))
 
+            # CMS sections: language-independent structured media config
+            # (trips home hero = one image / one video / three videos)
+            conn.execute(text("ALTER TABLE we_travel.cms_sections ADD COLUMN IF NOT EXISTS media_json TEXT"))
+
             # Base backfill updates
             conn.execute(text("UPDATE we_travel.trips SET customizable = TRUE WHERE customizable IS NULL OR customizable = FALSE"))
             conn.execute(text("UPDATE we_travel.trips SET min_pax = 1 WHERE min_pax IS NULL"))
@@ -62,6 +68,14 @@ async def lifespan(app: FastAPI):
             conn.execute(text("UPDATE we_travel.trips SET duration = '4h' WHERE duration IS NULL AND (duration_days IS NULL OR duration_days <= 1)"))
     except Exception as e:
         print(f"Error running migration: {e}")
+
+    # Make Your Own Trip (MOT): standalone-entity columns — each statement in its
+    # own transaction (see mot_migrations). New child tables come from create_all.
+    try:
+        from .mot_migrations import run_mot_migrations
+        run_mot_migrations(engine)
+    except Exception as e:
+        print(f"[Warning] MOT schema migration failed: {e}")
 
     # Auto-extract from description on startup if columns are empty or set to defaults
     try:
@@ -309,6 +323,8 @@ app.include_router(library_blocks.router,  prefix="/api/v1/library-blocks",  tag
 app.include_router(marketing.router,       prefix="/api/v1/marketing",      tags=["Marketing"])
 app.include_router(site_reviews.router,    prefix="/api/v1/site-reviews",   tags=["Site Reviews"])
 app.include_router(resources.router,       prefix="/api/v1/resources",      tags=["Resources"])
+app.include_router(mot.router,                                              tags=["Make Your Own Trip (MOT)"])
+app.include_router(flights.router,                                          tags=["Flights (Aramix)"])
 app.include_router(webhooks_router,        tags=["Webhooks"])
 app.include_router(realtime_stream_router, tags=["Realtime"])
 

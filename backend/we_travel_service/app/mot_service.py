@@ -1,0 +1,864 @@
+"""Business logic for the standalone "Make Your Own Trip" (MOT) product.
+
+Pricing is server-authoritative and issued as a short-lived *quote token*
+(`mot_price_quotes`). Checkout references the quote id, so hotel / flight /
+add-on prices can never be tampered with from the client.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import secrets
+from datetime import datetime, timedelta, date, timezone
+from typing import List, Optional, Tuple
+
+from sqlalchemy.orm import Session
+
+from . import models
+from .schemas import mot_schemas as S
+from .integrations.stripe import StripeClient
+
+logger = logging.getLogger(__name__)
+
+QUOTE_TTL_MINUTES = 45
+_MONTHS = ["January", "February", "March", "April", "May", "June", "July",
+           "August", "September", "October", "November", "December"]
+_DEFAULT_SEASON = ["April", "May", "June", "July", "August", "September", "October"]
+_DEFAULT_WEEKDAYS = ["Monday", "Wednesday", "Friday"]
+_NON_PUBLIC_TRIP = {"draft", "daft", "archived", "cancelled", "deactivated"}
+
+
+# ── helpers ──────────────────────────────────────────────────────────────────
+def slugify(text: str) -> str:
+    s = re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")
+    return s or f"mot-{secrets.token_hex(3)}"
+
+
+def unique_slug(db: Session, base: str, exclude_id: Optional[str] = None) -> str:
+    base = slugify(base)
+    candidate = base
+    n = 2
+    while True:
+        q = db.query(models.MOTTripConfig).filter(models.MOTTripConfig.slug == candidate)
+        if exclude_id:
+            q = q.filter(models.MOTTripConfig.id != exclude_id)
+        if not q.first():
+            return candidate
+        candidate = f"{base}-{n}"
+        n += 1
+
+
+def _loads(text_val: Optional[str], default):
+    if not text_val:
+        return default
+    try:
+        v = json.loads(text_val)
+        return v if v is not None else default
+    except Exception:
+        return default
+
+
+def _lines(value) -> List[str]:
+    """Normalise a stored conditions blob into a flat list of strings."""
+    if not value:
+        return []
+    if isinstance(value, str):
+        value = _loads(value, [])
+    if isinstance(value, dict):
+        value = value.get("lines") or value.get("policy_lines") or []
+    if isinstance(value, list):
+        return [str(x) for x in value if str(x).strip()]
+    return []
+
+
+def _enum_val(v, default: str) -> str:
+    return getattr(v, "value", v) if v is not None else default
+
+
+# ── serialisation ────────────────────────────────────────────────────────────
+def serialize_trip(cfg: models.MOTTripConfig) -> dict:
+    return {
+        "id": cfg.id,
+        "slug": cfg.slug,
+        "title": cfg.title,
+        "destination": cfg.destination,
+        "country": cfg.country,
+        "summary": cfg.summary,
+        "hero_image": cfg.hero_image,
+        "gallery": _loads(cfg.gallery_json, []),
+        "currency": cfg.currency or "EUR",
+        "status": _enum_val(cfg.status, "DRAFT"),
+        "min_days": cfg.min_days or 1,
+        "starting_price": cfg.starting_price or 0.0,
+        "season_months": _loads(cfg.season_months_json, []),
+        "start_weekdays": _loads(cfg.start_weekdays_json, []),
+        "booking_lead_days": cfg.booking_lead_days or 0,
+        "min_pax": cfg.min_pax or 1,
+        "max_pax": cfg.max_pax or 20,
+        "activity_level": _enum_val(cfg.activity_level, "MEDIUM"),
+        "city_nights": _loads(cfg.city_nights_json, []),
+        "deposit_per_person": cfg.deposit_per_person or 0.0,
+        "pre_night_price_per_person": cfg.pre_night_price_per_person or 0.0,
+        "booking_conditions": _lines(cfg.booking_conditions_json),
+        "cancellation_terms": _lines(cfg.cancellation_terms_json),
+        "payment_schedule_template": _loads(cfg.payment_schedule_template_json, []),
+        "is_mot_enabled": bool(cfg.is_mot_enabled),
+        "addons": [_addon(a) for a in sorted(cfg.addons, key=lambda x: x.sort_order or 0) if a.is_active],
+        "itinerary": [_day(d) for d in sorted(cfg.itinerary, key=lambda x: x.day_number or 0)],
+        "highlights": [_hl(h) for h in sorted(cfg.highlights, key=lambda x: x.sort_order or 0)],
+        "created_at": cfg.created_at,
+        "updated_at": cfg.updated_at,
+    }
+
+
+def _addon(a: models.MOTTripAddon) -> dict:
+    return {
+        "id": a.id, "config_id": a.config_id, "title": a.title, "description": a.description,
+        "image_url": a.image_url, "price": a.price or 0.0, "currency": a.currency or "EUR",
+        "pricing_type": _enum_val(a.pricing_type, "PER_PERSON"),
+        "category": _enum_val(a.category, "OTHER"),
+        "is_default": bool(a.is_default), "max_quantity": a.max_quantity or 10,
+        "sort_order": a.sort_order or 0, "is_active": bool(a.is_active), "created_at": a.created_at,
+    }
+
+
+def _day(d: models.MOTItineraryDay) -> dict:
+    return {"id": d.id, "day_number": d.day_number, "title": d.title, "body": d.body, "image_url": d.image_url}
+
+
+def _hl(h: models.MOTHighlight) -> dict:
+    return {"id": h.id, "sort_order": h.sort_order or 0, "title": h.title,
+            "description": h.description, "image_url": h.image_url}
+
+
+def list_item(cfg: models.MOTTripConfig) -> dict:
+    return {
+        "id": cfg.id, "slug": cfg.slug, "title": cfg.title, "destination": cfg.destination,
+        "status": _enum_val(cfg.status, "DRAFT"), "currency": cfg.currency or "EUR",
+        "starting_price": cfg.starting_price or 0.0, "min_days": cfg.min_days or 1,
+        "hero_image": cfg.hero_image, "gallery": _loads(cfg.gallery_json, []),
+        "is_mot_enabled": bool(cfg.is_mot_enabled), "updated_at": cfg.updated_at,
+    }
+
+
+# ── derive a MOT trip from a regular `trips` row ──────────────────────────────
+# So the MOT catalogue is never empty: any published tour that has a price and a
+# scheduled/placeholder date is offered as a "make your own" starting point. The
+# first time such a trip is opened / quoted it is materialised as a real
+# `mot_trip_configs` row (below) so bookings and the admin have something concrete
+# to work with; an operator can then curate or unpublish it.
+def _regex_days(text) -> Optional[int]:
+    import re
+    if not text:
+        return None
+    m = re.search(r"\d+", str(text))
+    return int(m.group()) if m else None
+
+
+def _grouped_city_nights(trip) -> list:
+    seq = [i.overnight_city for i in sorted(trip.itineraries, key=lambda x: (x.day_number or 0))
+           if getattr(i, "overnight_city", None)]
+    out: list = []
+    for c in seq:
+        if out and out[-1]["city"].lower() == str(c).lower():
+            out[-1]["nights"] += 1
+        else:
+            out.append({"city": str(c), "country": None, "nights": 1})
+    return out
+
+
+def _departure_calendar(trip) -> tuple[list, list]:
+    months, weekdays = [], []
+    for t in (getattr(trip, "tours", None) or []):
+        d = getattr(t, "departure_date", None)
+        if not d:
+            continue
+        mn, wd = d.strftime("%B"), d.strftime("%A")
+        if mn not in months:
+            months.append(mn)
+        if wd not in weekdays:
+            weekdays.append(wd)
+    return months, weekdays
+
+
+def _trip_is_eligible(trip) -> bool:
+    raw = getattr(trip.status, "value", str(trip.status or "")).strip().lower()
+    if raw in _NON_PUBLIC_TRIP:
+        return False
+    has_price = any(p.price for p in (trip.packages or []))
+    has_dates = bool(trip.start_date) or any(getattr(t, "departure_date", None) for t in (trip.tours or []))
+    return has_price and has_dates
+
+
+def derive_config_from_trip(db: Session, trip) -> models.MOTTripConfig:
+    """Build an *unsaved* MOTTripConfig from a regular trip (read-only view)."""
+    from . import crud as trip_crud
+    meta = trip_crud._parse_trip_metadata(trip)
+    pkgs = trip_crud._wizard_packages_detailed_or_fallback(trip, meta) or []
+    prices = [p["price"] for p in pkgs if p.get("price")]
+    deposits = [p["depositAmount"] for p in pkgs if p.get("depositAmount")]
+    starting_price = round(min(prices), 2) if prices else 0.0
+    deposit = round(min(deposits), 2) if deposits else round(starting_price * 0.2, 2)
+    months, weekdays = _departure_calendar(trip)
+    min_days = (trip.duration_days or _regex_days(trip.duration)
+                or (len(trip.itineraries) or None) or 3)
+    city_nights = _grouped_city_nights(trip) or (
+        [{"city": trip.destination, "country": None, "nights": min_days}] if trip.destination else []
+    )
+
+    cfg = models.MOTTripConfig(
+        id=f"derived:{trip.id}",
+        trip_id=trip.id,
+        slug=trip.slug or trip.id,
+        title=trip.title or trip.destination or "Custom trip",
+        destination=trip.destination,
+        country=None,
+        summary=(trip.description or "")[:600] or None,
+        hero_image=trip.cover_image,
+        gallery_json=json.dumps([trip.cover_image] if trip.cover_image else []),
+        currency="EUR",
+        status=models.MOTTripStatus.PUBLISHED,
+        min_days=int(min_days),
+        starting_price=starting_price,
+        season_months_json=json.dumps(months or _DEFAULT_SEASON),
+        start_weekdays_json=json.dumps(weekdays or _DEFAULT_WEEKDAYS),
+        booking_lead_days=14,
+        min_pax=trip.min_pax or 1,
+        max_pax=trip.max_pax or 20,
+        activity_level=models.ActivityLevel.MEDIUM,
+        city_nights_json=json.dumps(city_nights),
+        deposit_per_person=deposit,
+        pre_night_price_per_person=0.0,
+        booking_conditions_json=json.dumps({"lines": trip_crud._metadata_string_list(meta.get("bookingConditions"))}),
+        cancellation_terms_json=json.dumps({"policy_lines": trip_crud._metadata_string_list(meta.get("cancellation"))}),
+        payment_schedule_template_json=json.dumps([
+            {"name": "Hotels & flights", "kind": "at_reservation", "offset_days": 0},
+            {"name": "Final balance", "kind": "final", "offset_days": 30},
+        ]),
+        is_mot_enabled=True,
+    )
+    cfg.itinerary = [
+        models.MOTItineraryDay(
+            id=f"d{idx}", config_id=cfg.id, day_number=i.day_number or (idx + 1),
+            title=i.title, body=i.description,
+            image_url=(_loads(i.images, []) or [None])[0],
+        )
+        for idx, i in enumerate(sorted(trip.itineraries, key=lambda x: (x.day_number or 0)))
+    ]
+    cfg.highlights = [
+        models.MOTHighlight(id=f"h{idx}", config_id=cfg.id, sort_order=idx, title=line, description=None)
+        for idx, line in enumerate(trip_crud._metadata_string_list(meta.get("highlights")))
+    ]
+    cfg.addons = [
+        models.MOTTripAddon(
+            id=f"a{idx}", config_id=cfg.id, title=a.get("name") or a.get("title") or "Add-on",
+            description=a.get("description"), image_url=a.get("image_url"),
+            price=trip_crud._to_float(a.get("price")) or 0.0, currency="EUR",
+            pricing_type=models.AddonPricingType.PER_PERSON, category=models.AddonCategory.OTHER,
+            is_default=False, max_quantity=10, sort_order=idx, is_active=True,
+        )
+        for idx, a in enumerate(trip_crud._wizard_addons_detailed(meta))
+    ]
+    return cfg
+
+
+def _find_trip(db: Session, slug: str):
+    q = db.query(models.Trip).filter(models.Trip.slug == slug).first()
+    return q or db.query(models.Trip).filter(models.Trip.id == slug).first()
+
+
+def get_or_materialise_config(db: Session, slug: str) -> Optional[models.MOTTripConfig]:
+    """Real config if one exists for this slug; otherwise derive it from the
+    regular trip and persist it (published) so bookings have a concrete row."""
+    cfg = db.query(models.MOTTripConfig).filter(models.MOTTripConfig.slug == slug).first()
+    if cfg:
+        return cfg
+    trip = _find_trip(db, slug)
+    if not trip or not _trip_is_eligible(trip):
+        return None
+    existing = db.query(models.MOTTripConfig).filter(models.MOTTripConfig.trip_id == trip.id).first()
+    if existing:
+        return existing
+    derived = derive_config_from_trip(db, trip)
+    row = models.MOTTripConfig(
+        trip_id=trip.id, slug=unique_slug(db, derived.slug), title=derived.title,
+        destination=derived.destination, country=derived.country, summary=derived.summary,
+        hero_image=derived.hero_image, gallery_json=derived.gallery_json, currency=derived.currency,
+        status=models.MOTTripStatus.PUBLISHED, min_days=derived.min_days,
+        starting_price=derived.starting_price, season_months_json=derived.season_months_json,
+        start_weekdays_json=derived.start_weekdays_json, booking_lead_days=derived.booking_lead_days,
+        min_pax=derived.min_pax, max_pax=derived.max_pax, activity_level=derived.activity_level,
+        city_nights_json=derived.city_nights_json, deposit_per_person=derived.deposit_per_person,
+        pre_night_price_per_person=derived.pre_night_price_per_person,
+        booking_conditions_json=derived.booking_conditions_json,
+        cancellation_terms_json=derived.cancellation_terms_json,
+        payment_schedule_template_json=derived.payment_schedule_template_json,
+        is_mot_enabled=True,
+    )
+    db.add(row)
+    db.flush()
+    for i, d in enumerate(derived.itinerary):
+        db.add(models.MOTItineraryDay(config_id=row.id, day_number=d.day_number, title=d.title,
+                                      body=d.body, image_url=d.image_url))
+    for h in derived.highlights:
+        db.add(models.MOTHighlight(config_id=row.id, sort_order=h.sort_order, title=h.title,
+                                   description=h.description, image_url=h.image_url))
+    for a in derived.addons:
+        db.add(models.MOTTripAddon(config_id=row.id, title=a.title, description=a.description,
+                                   image_url=a.image_url, price=a.price, currency="EUR",
+                                   pricing_type=a.pricing_type, category=a.category,
+                                   is_default=False, max_quantity=a.max_quantity,
+                                   sort_order=a.sort_order, is_active=True))
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def list_public_trips(db: Session) -> list:
+    """Published MOT trips + every eligible regular trip that doesn't already
+    have its own MOT config (shown as a "make your own" starting point)."""
+    real = db.query(models.MOTTripConfig).filter(
+        models.MOTTripConfig.status == models.MOTTripStatus.PUBLISHED,
+        models.MOTTripConfig.is_mot_enabled == True,  # noqa: E712
+    ).all()
+    items = [list_item(c) for c in real]
+    have_trip_ids = {c.trip_id for c in real if c.trip_id}
+    have_slugs = {c.slug for c in real}
+
+    trips = db.query(models.Trip).order_by(models.Trip.created_at.desc().nullslast()).limit(300).all()
+    for trip in trips:
+        if trip.id in have_trip_ids or trip.slug in have_slugs:
+            continue
+        if not _trip_is_eligible(trip):
+            continue
+        try:
+            items.append(list_item(derive_config_from_trip(db, trip)))
+        except Exception as exc:  # noqa: BLE001 — one bad trip must not empty the catalogue
+            logger.warning("MOT derive skipped for trip %s: %s", trip.id, exc)
+    return items
+
+
+# ── available start dates ───────────────────────────────────────────────────
+def available_dates(cfg: models.MOTTripConfig, year: int) -> S.MOTAvailableDatesOut:
+    months = set(_loads(cfg.season_months_json, [])) or set(_MONTHS)
+    weekdays = set(_loads(cfg.start_weekdays_json, [])) or {
+        "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"}
+    lead = cfg.booking_lead_days or 0
+    earliest = date.today() + timedelta(days=lead)
+    out: List[str] = []
+    cur = date(year, 1, 1)
+    end = date(year, 12, 31)
+    while cur <= end:
+        if (cur >= earliest and cur.strftime("%B") in months
+                and cur.strftime("%A") in weekdays):
+            out.append(cur.isoformat())
+        cur += timedelta(days=1)
+    return S.MOTAvailableDatesOut(
+        slug=cfg.slug, year=year, allowed_months=sorted(months, key=_MONTHS.index),
+        allowed_weekdays=list(weekdays), min_lead_days=lead, available_dates=out,
+    )
+
+
+# ── pricing ────────────────────────────────────────────────────────────────
+class PricingError(ValueError):
+    pass
+
+
+def _validate_selection(cfg: models.MOTTripConfig, req: S.MOTQuoteRequest) -> List[str]:
+    warnings: List[str] = []
+    months = _loads(cfg.season_months_json, [])
+    weekdays = _loads(cfg.start_weekdays_json, [])
+    if months and req.start_date.strftime("%B") not in months:
+        raise PricingError(f"{req.start_date.isoformat()} is outside the available season months.")
+    if weekdays and req.start_date.strftime("%A") not in weekdays:
+        raise PricingError(f"Trips can only start on: {', '.join(weekdays)}.")
+    lead = cfg.booking_lead_days or 0
+    if req.start_date < date.today() + timedelta(days=lead):
+        raise PricingError(f"Start date must be at least {lead} days from today.")
+    lo, hi = cfg.min_pax or 1, cfg.max_pax or 99
+    if req.num_pax < lo or req.num_pax > hi:
+        raise PricingError(f"Group size must be between {lo} and {hi} travellers.")
+    if req.room_selection:
+        beds = req.room_selection.single + 2 * (req.room_selection.double + req.room_selection.twin)
+        if beds and beds < req.num_pax:
+            raise PricingError("The selected rooms do not have enough beds for the group.")
+        if beds and beds - req.num_pax > 1:
+            warnings.append("The selected rooms have more beds than travellers.")
+    return warnings
+
+
+def total_nights(cfg: models.MOTTripConfig, wants_pre_night: bool) -> int:
+    cn = _loads(cfg.city_nights_json, [])
+    n = sum(int(c.get("nights") or 0) for c in cn) if cn else (cfg.min_days or 1)
+    return n + (1 if wants_pre_night else 0)
+
+
+def _addon_line_total(addon: models.MOTTripAddon, qty: int, num_pax: int, nights: int,
+                      rooms: int) -> float:
+    unit = addon.price or 0.0
+    pt = _enum_val(addon.pricing_type, "PER_PERSON")
+    if pt == "PER_PERSON":
+        mult = num_pax
+    elif pt == "PER_NIGHT":
+        mult = nights
+    elif pt == "PER_ROOM":
+        mult = max(rooms, 1)
+    else:  # PER_BOOKING
+        mult = 1
+    return round(unit * qty * mult, 2)
+
+
+def _apply_discount(db: Session, cfg: models.MOTTripConfig, code: Optional[str],
+                    base: float, warnings: List[str]) -> float:
+    if not code:
+        return 0.0
+    disc = db.query(models.Discount).filter(models.Discount.code == code).first()
+    if not disc:
+        warnings.append(f"Discount code '{code}' is not valid.")
+        return 0.0
+    try:
+        if getattr(disc, "expires_at", None) and disc.expires_at < datetime.now(timezone.utc):
+            warnings.append(f"Discount code '{code}' has expired.")
+            return 0.0
+        dtype = getattr(disc, "type", "percent")
+        val = float(getattr(disc, "value", 0) or 0)
+        amount = base * val / 100.0 if dtype == "percent" else val
+        return round(min(amount, base), 2)
+    except Exception:
+        return 0.0
+
+
+def _template(cfg: models.MOTTripConfig) -> List[dict]:
+    tpl = _loads(cfg.payment_schedule_template_json, [])
+    if tpl:
+        return tpl
+    # Sensible default: deposit now, hotels+flights 100% at reservation,
+    # final land balance due 30 days before departure.
+    return [
+        {"name": "Hotels & flights", "kind": "at_reservation", "offset_days": 0},
+        {"name": "Final balance", "kind": "final", "offset_days": 30},
+    ]
+
+
+def build_schedule(cfg: models.MOTTripConfig, start: date, currency: str,
+                   deposit: float, at_reservation_extra: float,
+                   grand_total: float) -> List[dict]:
+    rows: List[dict] = [{
+        "name": "Deposit", "kind": "deposit", "due_date": date.today(),
+        "amount": round(deposit, 2), "currency": currency,
+    }]
+    balance = round(grand_total - deposit, 2)
+    tpl = _template(cfg)
+    allocated = 0.0
+    tpl_rows: List[dict] = []
+    for r in tpl:
+        kind = r.get("kind", "installment")
+        due = date.today() if kind == "at_reservation" else (start - timedelta(days=int(r.get("offset_days") or 0)))
+        if r.get("amount") is not None:
+            amt = float(r["amount"])
+        elif r.get("percent") is not None:
+            amt = round(balance * float(r["percent"]) / 100.0, 2)
+        elif kind == "at_reservation":
+            amt = round(at_reservation_extra, 2)
+        else:
+            amt = None  # fill remainder later
+        tpl_rows.append({"name": r.get("name") or kind.title(), "kind": kind,
+                         "due_date": due, "amount": amt, "currency": currency})
+        if amt:
+            allocated += amt
+    remainder = round(balance - allocated, 2)
+    # give any unallocated remainder to the last row without an explicit amount,
+    # else append a final balance row.
+    filled = False
+    for r in reversed(tpl_rows):
+        if r["amount"] is None:
+            r["amount"] = max(remainder, 0.0)
+            filled = True
+            break
+    if not filled and remainder > 0.01:
+        tpl_rows.append({"name": "Final balance", "kind": "final",
+                         "due_date": start - timedelta(days=30),
+                         "amount": remainder, "currency": currency})
+    rows.extend([r for r in tpl_rows if (r["amount"] or 0) > 0.001])
+    return rows
+
+
+def compute_quote(db: Session, cfg: models.MOTTripConfig,
+                  req: S.MOTQuoteRequest) -> Tuple[S.MOTQuoteBreakdown, List[dict], List[str]]:
+    warnings = _validate_selection(cfg, req)
+    currency = cfg.currency or "EUR"
+    nights = total_nights(cfg, req.wants_pre_night)
+    rooms = 0
+    if req.room_selection:
+        rooms = req.room_selection.single + req.room_selection.double + req.room_selection.twin
+
+    land = round((cfg.starting_price or 0.0) * req.num_pax, 2)
+
+    hotels = 0.0
+    for h in req.selected_hotels:
+        hotels += round((h.price_per_night or 0.0) * (h.nights or 0), 2)
+    hotels = round(hotels, 2)
+
+    flights = round(req.selected_flight.total_price, 2) if req.selected_flight else 0.0
+
+    pre_night = round((cfg.pre_night_price_per_person or 0.0) * req.num_pax, 2) if req.wants_pre_night else 0.0
+
+    addons_total = 0.0
+    by_id = {a.id: a for a in cfg.addons if a.is_active}
+    for sel in req.selected_addons:
+        a = by_id.get(sel.addon_id)
+        if not a:
+            warnings.append("An add-on selection was ignored (no longer available).")
+            continue
+        qty = min(sel.quantity, a.max_quantity or 10)
+        addons_total += _addon_line_total(a, qty, req.num_pax, nights, rooms)
+    addons_total = round(addons_total, 2)
+
+    discount = _apply_discount(db, cfg, req.discount_code, land + addons_total, warnings)
+
+    grand_total = round(land + hotels + flights + pre_night + addons_total - discount, 2)
+    deposit = round((cfg.deposit_per_person or 0.0) * req.num_pax, 2)
+    deposit = min(deposit, grand_total)
+
+    schedule = build_schedule(
+        cfg, req.start_date, currency, deposit,
+        at_reservation_extra=hotels + flights + pre_night,
+        grand_total=grand_total,
+    )
+    today = date.today()
+    due_now = round(sum(r["amount"] for r in schedule if r["due_date"] and r["due_date"] <= today), 2)
+    pending = round(grand_total - due_now, 2)
+
+    breakdown = S.MOTQuoteBreakdown(
+        currency=currency, land=land, hotels=hotels, flights=flights, addons=addons_total,
+        pre_night=pre_night, discount=discount, deposit=deposit, grand_total=grand_total,
+        due_now=due_now, pending_balance=pending,
+    )
+    return breakdown, schedule, warnings
+
+
+def create_quote(db: Session, cfg: models.MOTTripConfig,
+                 req: S.MOTQuoteRequest) -> S.MOTQuoteResponse:
+    breakdown, schedule, warnings = compute_quote(db, cfg, req)
+    expires = datetime.now(timezone.utc) + timedelta(minutes=QUOTE_TTL_MINUTES)
+    payload = {
+        "request": json.loads(req.model_dump_json()),
+        "breakdown": breakdown.model_dump(),
+        "schedule": [
+            {**r, "due_date": r["due_date"].isoformat() if r.get("due_date") else None}
+            for r in schedule
+        ],
+    }
+    row = models.MOTPriceQuote(config_id=cfg.id, payload_json=json.dumps(payload), expires_at=expires)
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return S.MOTQuoteResponse(
+        quote_id=row.id, expires_at=expires, breakdown=breakdown,
+        schedule=[S.MOTScheduleRow(**{**r, "due_date": r["due_date"] if r.get("due_date") else None})
+                  for r in schedule],
+        warnings=warnings,
+    )
+
+
+# ── checkout ───────────────────────────────────────────────────────────────
+def _gen_reference() -> str:
+    return "MOT-" + secrets.token_hex(3).upper()
+
+
+def checkout(db: Session, req: S.MOTCheckoutRequest,
+             user_id: Optional[str]) -> S.MOTCheckoutResponse:
+    quote = db.query(models.MOTPriceQuote).filter(models.MOTPriceQuote.id == req.quote_id).first()
+    if not quote:
+        raise PricingError("This quote has expired. Please review your trip and try again.")
+    if quote.expires_at and quote.expires_at < datetime.now(timezone.utc):
+        raise PricingError("This quote has expired. Please review your trip and try again.")
+
+    payload = json.loads(quote.payload_json)
+    q_req = S.MOTQuoteRequest(**payload["request"])
+    b = payload["breakdown"]
+    cfg = db.query(models.MOTTripConfig).filter(models.MOTTripConfig.id == quote.config_id).first()
+    if not cfg:
+        raise PricingError("This trip is no longer available.")
+
+    start_dt = datetime.combine(q_req.start_date, datetime.min.time())
+    end_dt = start_dt + timedelta(days=total_nights(cfg, q_req.wants_pre_night))
+    currency = b["currency"]
+
+    booking = models.MOTBooking(
+        reference=_gen_reference(),
+        config_id=cfg.id,
+        quote_id=quote.id,
+        trip_id=cfg.trip_id,
+        user_id=user_id,
+        customer_name=req.buyer_name,
+        customer_email=req.buyer_email,
+        customer_phone=req.buyer_phone,
+        start_date=start_dt,
+        end_date=end_dt,
+        num_pax=q_req.num_pax,
+        room_selection_json=json.dumps(q_req.room_selection.model_dump()) if q_req.room_selection else None,
+        passenger_details_json=json.dumps([p.model_dump(mode="json") for p in req.passengers]),
+        pre_night_stay_json=json.dumps({
+            "wanted": True,
+            "date": q_req.pre_night_date.isoformat() if q_req.pre_night_date else None,
+            "cost": b["pre_night"],
+        }) if q_req.wants_pre_night else None,
+        selected_hotels_json=json.dumps([h.model_dump() for h in q_req.selected_hotels]),
+        selected_addons_json=json.dumps([s.model_dump() for s in q_req.selected_addons]),
+        selected_flights_json=json.dumps(q_req.selected_flight.model_dump()) if q_req.selected_flight else None,
+        price_breakdown_json=json.dumps(b),
+        land_price=b["land"], hotels_price=b["hotels"], flights_price=b["flights"],
+        addons_price=b["addons"], pre_night_price=b["pre_night"], deposit_amount=b["deposit"],
+        discount_code=q_req.discount_code, discount_amount=b["discount"],
+        grand_total=b["grand_total"], due_now=b["due_now"], pending_balance=b["pending_balance"],
+        currency=currency,
+        flight_needed=bool(q_req.flight_needed),
+        flight_notes=req.flight_notes,
+        status=models.MOTBookingStatus.RESERVED,
+        payment_status="pending",
+    )
+    db.add(booking)
+    db.flush()
+
+    # add-on line items
+    by_id = {a.id: a for a in cfg.addons}
+    nights = total_nights(cfg, q_req.wants_pre_night)
+    rooms = 0
+    if q_req.room_selection:
+        rooms = q_req.room_selection.single + q_req.room_selection.double + q_req.room_selection.twin
+    for sel in q_req.selected_addons:
+        a = by_id.get(sel.addon_id)
+        if not a:
+            continue
+        qty = min(sel.quantity, a.max_quantity or 10)
+        db.add(models.MOTBookingAddon(
+            mot_booking_id=booking.id, addon_id=a.id, title=a.title,
+            unit_price=a.price or 0.0, pricing_type=_enum_val(a.pricing_type, "PER_PERSON"),
+            quantity=qty, line_total=_addon_line_total(a, qty, q_req.num_pax, nights, rooms),
+        ))
+
+    # payment schedule
+    for i, r in enumerate(payload["schedule"]):
+        due = date.fromisoformat(r["due_date"]) if r.get("due_date") else None
+        kind = r.get("kind", "installment")
+        status = models.MOTScheduleStatus.DUE if (due and due <= date.today()) else models.MOTScheduleStatus.PENDING
+        db.add(models.MOTPaymentSchedule(
+            mot_booking_id=booking.id, sort_order=i, name=r.get("name"), kind=kind,
+            due_date=due, amount=round(float(r.get("amount") or 0.0), 2), currency=currency,
+            status=status,
+        ))
+
+    client_secret = None
+    payment_intent_id = None
+    if req.payment_method == "card" and booking.due_now > 0:
+        try:
+            intent = StripeClient.create_payment_intent(
+                amount_cents=int(round(booking.due_now * 100)),
+                currency=currency,
+                metadata={"mot_booking_id": booking.id, "reference": booking.reference,
+                          "kind": "mot_due_now"},
+                idempotency_key=f"mot-{booking.id}",
+                receipt_email=req.buyer_email,
+            )
+            client_secret = intent.get("client_secret")
+            payment_intent_id = intent.get("payment_intent_id")
+            booking.stripe_payment_intent_id = payment_intent_id
+        except Exception as exc:  # noqa: BLE001
+            logger.error("MOT Stripe PaymentIntent failed for %s: %s", booking.id, exc)
+            db.rollback()
+            raise PricingError("We could not start the payment. Please try again.")
+
+    db.commit()
+    db.refresh(booking)
+
+    _maybe_create_flight_booking(db, q_req, req, booking)
+
+    return S.MOTCheckoutResponse(
+        id=booking.id, reference=booking.reference, status=_enum_val(booking.status, "RESERVED"),
+        payment_status=booking.payment_status, currency=currency,
+        grand_total=booking.grand_total, due_now=booking.due_now,
+        pending_balance=booking.pending_balance,
+        client_secret=client_secret, payment_intent_id=payment_intent_id,
+        schedule=[_schedule_out(s) for s in booking.schedule],
+    )
+
+
+def _schedule_out(s: models.MOTPaymentSchedule) -> S.MOTScheduleOut:
+    return S.MOTScheduleOut(
+        id=s.id, sort_order=s.sort_order or 0, name=s.name, kind=s.kind,
+        due_date=s.due_date, amount=s.amount or 0.0, currency=s.currency or "EUR",
+        status=_enum_val(s.status, "PENDING"), paid_at=s.paid_at,
+    )
+
+
+def _maybe_create_flight_booking(db: Session, q_req: S.MOTQuoteRequest,
+                                 req: S.MOTCheckoutRequest, booking: models.MOTBooking) -> None:
+    sel = q_req.selected_flight
+    offer_id = sel.offer_id if sel else None
+    if not (isinstance(offer_id, str) and len(offer_id) == 36 and offer_id.count("-") == 4):
+        return  # wizard fallback flight, not a live Aramix offer
+    try:
+        from .config import settings
+        if not settings.ARAMIX_ENABLED:
+            return
+        from .flights_service import FlightBookingService
+        from .schemas import FlightBookingCreateRequest, FlightTravelerIn
+        fb_req = FlightBookingCreateRequest(
+            offer_id=offer_id,
+            mot_booking_id=booking.id,
+            travelers=[
+                FlightTravelerIn(
+                    traveler_id=i + 1, type="ADT",
+                    first_name=p.first_name, last_name=p.last_name,
+                    email=p.email, phone=p.phone, document_number=p.passport_number,
+                )
+                for i, p in enumerate(req.passengers)
+            ],
+        )
+        FlightBookingService.create(db, fb_req)
+    except Exception as exc:  # noqa: BLE001 — never fail the trip reservation
+        logger.warning("MOT flight booking deferred to ops (%s): %s", booking.id, exc)
+
+
+# ── confirm payment ────────────────────────────────────────────────────────
+def confirm_payment(db: Session, booking_id: str, payment_intent_id: str) -> S.MOTConfirmPaymentResponse:
+    booking = db.query(models.MOTBooking).filter(models.MOTBooking.id == booking_id).first()
+    if not booking:
+        raise PricingError("Booking not found.")
+    if booking.stripe_payment_intent_id and booking.stripe_payment_intent_id != payment_intent_id:
+        raise PricingError("Payment reference mismatch.")
+
+    succeeded = False
+    try:
+        stripe = StripeClient._get_stripe()
+        intent = stripe.PaymentIntent.retrieve(payment_intent_id)
+        succeeded = getattr(intent, "status", None) == "succeeded"
+    except Exception as exc:  # noqa: BLE001
+        logger.error("MOT confirm_payment retrieve failed (%s): %s", booking_id, exc)
+        raise PricingError("Could not verify the payment. Please contact support.")
+
+    def _resp() -> S.MOTConfirmPaymentResponse:
+        return S.MOTConfirmPaymentResponse(
+            id=booking.id, reference=booking.reference,
+            status=_enum_val(booking.status, "RESERVED"),
+            payment_status=booking.payment_status, currency=booking.currency or "EUR",
+            grand_total=booking.grand_total or 0.0, due_now=booking.due_now or 0.0,
+            paid_amount=booking.paid_amount or 0.0,
+            pending_balance=booking.pending_balance or 0.0,
+            schedule=[_schedule_out(s) for s in booking.schedule],
+        )
+
+    if not succeeded:
+        return _resp()
+
+    paid_now = 0.0
+    today = date.today()
+    for s in booking.schedule:
+        if s.status in (models.MOTScheduleStatus.PAID,):
+            continue
+        if s.kind in ("deposit", "at_reservation") or (s.due_date and s.due_date <= today):
+            s.status = models.MOTScheduleStatus.PAID
+            s.paid_at = datetime.now(timezone.utc)
+            s.stripe_payment_intent_id = payment_intent_id
+            paid_now += s.amount or 0.0
+
+    booking.paid_amount = round((booking.paid_amount or 0.0) + paid_now, 2)
+    booking.pending_balance = round(max(0.0, (booking.grand_total or 0.0) - booking.paid_amount), 2)
+    if booking.pending_balance <= 0.01:
+        booking.status = models.MOTBookingStatus.FULLY_PAID
+        booking.payment_status = "paid"
+    else:
+        booking.status = models.MOTBookingStatus.PAID_DEPOSIT
+        booking.payment_status = "deposit_paid"
+    db.commit()
+    db.refresh(booking)
+    return _resp()
+
+
+# ── admin booking view ─────────────────────────────────────────────────────
+def booking_admin_out(db: Session, b: models.MOTBooking) -> S.MOTBookingAdminOut:
+    cfg = b.config
+    return S.MOTBookingAdminOut(
+        id=b.id, reference=b.reference, config_id=b.config_id,
+        trip_title=cfg.title if cfg else None, trip_slug=cfg.slug if cfg else None,
+        customer_name=b.customer_name, customer_email=b.customer_email, customer_phone=b.customer_phone,
+        start_date=b.start_date, end_date=b.end_date, num_pax=b.num_pax, currency=b.currency or "EUR",
+        land_price=b.land_price or 0.0, hotels_price=b.hotels_price or 0.0,
+        flights_price=b.flights_price or 0.0, addons_price=b.addons_price or 0.0,
+        pre_night_price=b.pre_night_price or 0.0, deposit_amount=b.deposit_amount or 0.0,
+        discount_amount=b.discount_amount or 0.0, grand_total=b.grand_total or 0.0,
+        due_now=b.due_now or 0.0, paid_amount=b.paid_amount or 0.0,
+        pending_balance=b.pending_balance or 0.0,
+        status=_enum_val(b.status, "DRAFT"), payment_status=b.payment_status or "pending",
+        flight_needed=bool(b.flight_needed), flight_notes=b.flight_notes,
+        selected_hotels=_loads(b.selected_hotels_json, []),
+        selected_flights=_loads(b.selected_flights_json, None),
+        passengers=_loads(b.passenger_details_json, []),
+        room_selection=_loads(b.room_selection_json, None),
+        schedule=[_schedule_out(s) for s in b.schedule],
+        created_at=b.created_at,
+    )
+
+
+def mark_schedule_paid(db: Session, booking_id: str, row_id: str) -> S.MOTBookingAdminOut:
+    booking = db.query(models.MOTBooking).filter(models.MOTBooking.id == booking_id).first()
+    if not booking:
+        raise PricingError("Booking not found.")
+    row = next((s for s in booking.schedule if s.id == row_id), None)
+    if not row:
+        raise PricingError("Schedule row not found.")
+    if row.status != models.MOTScheduleStatus.PAID:
+        row.status = models.MOTScheduleStatus.PAID
+        row.paid_at = datetime.now(timezone.utc)
+        booking.paid_amount = round((booking.paid_amount or 0.0) + (row.amount or 0.0), 2)
+        booking.pending_balance = round(max(0.0, (booking.grand_total or 0.0) - booking.paid_amount), 2)
+        if booking.pending_balance <= 0.01:
+            booking.status = models.MOTBookingStatus.FULLY_PAID
+            booking.payment_status = "paid"
+        elif booking.paid_amount > 0:
+            booking.status = models.MOTBookingStatus.PAID_DEPOSIT
+            booking.payment_status = "deposit_paid"
+    db.commit()
+    db.refresh(booking)
+    return booking_admin_out(db, booking)
+
+
+# ── installment reminder sweep (Celery beat) ──────────────────────────────
+def run_schedule_reminders(db: Session, horizon_days: int = 5) -> dict:
+    today = date.today()
+    soon = today + timedelta(days=horizon_days)
+    due = db.query(models.MOTPaymentSchedule).filter(
+        models.MOTPaymentSchedule.status == models.MOTScheduleStatus.PENDING,
+        models.MOTPaymentSchedule.due_date != None,  # noqa: E711
+        models.MOTPaymentSchedule.due_date <= soon,
+    ).all()
+    reminded, overdue = 0, 0
+    try:
+        from .services import EmailService  # working outbound path (SMTP)
+    except Exception:
+        EmailService = None
+    for s in due:
+        b = s.mot_booking
+        if s.due_date < today:
+            s.status = models.MOTScheduleStatus.OVERDUE
+            overdue += 1
+        else:
+            s.status = models.MOTScheduleStatus.DUE
+        s.reminder_sent_at = datetime.now(timezone.utc)
+        reminded += 1
+        if EmailService and b and b.customer_email:
+            try:
+                EmailService._send(
+                    to=b.customer_email,
+                    subject=f"Payment due for your trip {b.reference or ''}".strip(),
+                    body=(f"Hello {b.customer_name or ''},\n\n"
+                          f"A payment of {s.currency} {s.amount:.2f} for your trip "
+                          f"is due on {s.due_date.isoformat()}.\n\n"
+                          f"Reference: {b.reference}\n"),
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("MOT reminder email failed (%s): %s", b.id if b else "?", exc)
+    db.commit()
+    return {"processed": reminded, "overdue": overdue}

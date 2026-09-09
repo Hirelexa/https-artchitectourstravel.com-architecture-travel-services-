@@ -417,3 +417,165 @@ def seed_db():
         print(f"Seeded We Travel admin user: {ADMIN_EMAIL}")
     finally:
         db.close()
+
+
+def seed_mot_trips():
+    """Seed the standalone 'Make Your Own Trip' catalogue (idempotent by slug)."""
+    from .app.models import (
+        MOTTripConfig, MOTTripStatus, ActivityLevel, MOTTripAddon, AddonPricingType,
+        AddonCategory, MOTItineraryDay, MOTHighlight,
+    )
+
+    catalogue = [
+        {
+            "slug": "lyon-and-basel",
+            "title": "Lyon & Basel — Le Corbusier and the Rhine",
+            "destination": "Lyon, La Tourette & Basel",
+            "country": "France / Switzerland",
+            "summary": "Five days between the Rhône and the Rhine: the Couvent Sainte-Marie "
+                       "de la Tourette, Vitra Campus, and the museums of Basel.",
+            "hero_image": "https://images.unsplash.com/photo-1527668752968-14dc70a27c95?auto=format&fit=crop&w=1600&q=80",
+            "gallery_json": json.dumps([
+                "https://images.unsplash.com/photo-1527668752968-14dc70a27c95?auto=format&fit=crop&w=1600&q=80",
+                "https://images.unsplash.com/photo-1467269204594-9661b134dd2b?auto=format&fit=crop&w=1600&q=80",
+            ]),
+            "currency": "EUR",
+            "status": MOTTripStatus.PUBLISHED,
+            "min_days": 5,
+            "starting_price": 1850.0,
+            "season_months_json": json.dumps(["April", "May", "June", "July", "August", "September", "October"]),
+            "start_weekdays_json": json.dumps(["Monday", "Wednesday", "Friday"]),
+            "booking_lead_days": 21,
+            "min_pax": 2,
+            "max_pax": 12,
+            "activity_level": ActivityLevel.MEDIUM,
+            "city_nights_json": json.dumps([
+                {"city": "Basel", "country": "Switzerland", "nights": 2},
+                {"city": "La Tourette", "country": "France", "nights": 1},
+                {"city": "Lyon", "country": "France", "nights": 2},
+            ]),
+            "deposit_per_person": 400.0,
+            "pre_night_price_per_person": 120.0,
+            "booking_conditions_json": json.dumps({"lines": [
+                "Deposit per person is due at reservation.",
+                "Flights and hotels are paid 100% at reservation.",
+                "Final balance is due 30 days before the trip start.",
+            ]}),
+            "cancellation_terms_json": json.dumps({"policy_lines": [
+                "The initial deposit is non-refundable.",
+                "Flights are non-refundable.",
+                "Hotel refunds follow each hotel's / Booking.com's own conditions.",
+                "Other payments are 60% refundable until 30 days before the trip start.",
+            ]}),
+            "payment_schedule_template_json": json.dumps([
+                {"name": "Hotels & flights", "kind": "at_reservation", "offset_days": 0},
+                {"name": "Final balance", "kind": "final", "offset_days": 30},
+            ]),
+            "is_mot_enabled": True,
+            "itinerary": [
+                (1, "Arrival in Basel", "Settle into Basel's old town; evening walk along the Rhine."),
+                (2, "Vitra Campus & Fondation Beyeler", "A full day of Vitra architecture and the Renzo Piano museum."),
+                (3, "Couvent Sainte-Marie de la Tourette", "Transfer to Éveux for an overnight stay inside Le Corbusier's monastery."),
+                (4, "La Tourette to Lyon", "Morning in the monastery, afternoon arrival in Lyon."),
+                (5, "Lyon & departure", "Presqu'île and Confluence before departure."),
+            ],
+            "highlights": [
+                ("A night at La Tourette", "Sleep in a cell of Le Corbusier's Dominican monastery."),
+                ("Vitra Campus", "Zaha Hadid, SANAA, Herzog & de Meuron and more on one site."),
+                ("Basel museums", "One of Europe's densest concentrations of art and architecture."),
+            ],
+            "addons": [
+                ("Single room supplement", "Private single-occupancy room for the whole trip.", 320.0, AddonPricingType.PER_PERSON, AddonCategory.ROOM_UPGRADE),
+                ("Airport transfer (Basel EuroAirport)", "Private car on arrival.", 75.0, AddonPricingType.PER_BOOKING, AddonCategory.TRANSFER),
+                ("VIP dinner in Lyon", "Tasting menu at a Presqu'île bouchon.", 140.0, AddonPricingType.PER_PERSON, AddonCategory.DINNER),
+                ("Travel insurance", "Trip cancellation & medical cover.", 55.0, AddonPricingType.PER_PERSON, AddonCategory.INSURANCE),
+                ("eSIM data pack", "10 GB EU data for the trip.", 15.0, AddonPricingType.PER_PERSON, AddonCategory.ESIM),
+            ],
+        },
+        {
+            "slug": "southern-france",
+            "title": "Southern France — Marseille to Firminy",
+            "destination": "Marseille, Firminy & Ronchamp",
+            "country": "France",
+            "summary": "The Unité d'Habitation, the Site Le Corbusier at Firminy, and the "
+                       "chapel of Notre-Dame du Haut at Ronchamp.",
+            "hero_image": "https://images.unsplash.com/photo-1596895111956-bf1cf0599ce5?auto=format&fit=crop&w=1600&q=80",
+            "gallery_json": json.dumps([
+                "https://images.unsplash.com/photo-1596895111956-bf1cf0599ce5?auto=format&fit=crop&w=1600&q=80",
+            ]),
+            "currency": "EUR",
+            "status": MOTTripStatus.PUBLISHED,
+            "min_days": 4,
+            "starting_price": 1490.0,
+            "season_months_json": json.dumps(["April", "May", "June", "September", "October"]),
+            "start_weekdays_json": json.dumps(["Tuesday", "Saturday"]),
+            "booking_lead_days": 21,
+            "min_pax": 2,
+            "max_pax": 14,
+            "activity_level": ActivityLevel.LOW,
+            "city_nights_json": json.dumps([
+                {"city": "Marseille", "country": "France", "nights": 2},
+                {"city": "Firminy", "country": "France", "nights": 2},
+            ]),
+            "deposit_per_person": 350.0,
+            "pre_night_price_per_person": 95.0,
+            "booking_conditions_json": json.dumps({"lines": [
+                "Deposit per person is due at reservation.",
+                "Flights and hotels are paid 100% at reservation.",
+                "Final balance is due 30 days before the trip start.",
+            ]}),
+            "cancellation_terms_json": json.dumps({"policy_lines": [
+                "The initial deposit is non-refundable.",
+                "Flights are non-refundable.",
+                "Hotel refunds follow each hotel's / Booking.com's own conditions.",
+                "Other payments are 60% refundable until 30 days before the trip start.",
+            ]}),
+            "payment_schedule_template_json": json.dumps([
+                {"name": "Hotels & flights", "kind": "at_reservation", "offset_days": 0},
+                {"name": "Final balance", "kind": "final", "offset_days": 30},
+            ]),
+            "is_mot_enabled": True,
+            "itinerary": [
+                (1, "Marseille — Unité d'Habitation", "Rooftop, interior street and a studio-type apartment visit."),
+                (2, "MuCEM & Le Corbusier's Cité Radieuse", "Rudy Ricciotti's MuCEM and a second Unité day."),
+                (3, "To Firminy", "Transfer north to the Site Le Corbusier — the largest Corbusier ensemble in Europe."),
+                (4, "Ronchamp & departure", "Notre-Dame du Haut before departure."),
+            ],
+            "highlights": [
+                ("Cité Radieuse rooftop", "The gymnasium, paddling pool and ventilation stacks."),
+                ("Site Le Corbusier, Firminy", "Church, cultural centre, stadium and Unité together."),
+                ("Notre-Dame du Haut", "The pilgrimage chapel at Ronchamp."),
+            ],
+            "addons": [
+                ("Single room supplement", "Private single-occupancy room for the whole trip.", 260.0, AddonPricingType.PER_PERSON, AddonCategory.ROOM_UPGRADE),
+                ("Airport transfer (Marseille MRS)", "Private car on arrival.", 70.0, AddonPricingType.PER_BOOKING, AddonCategory.TRANSFER),
+                ("Travel insurance", "Trip cancellation & medical cover.", 50.0, AddonPricingType.PER_PERSON, AddonCategory.INSURANCE),
+                ("eSIM data pack", "10 GB EU data for the trip.", 15.0, AddonPricingType.PER_PERSON, AddonCategory.ESIM),
+            ],
+        },
+    ]
+
+    db = SessionLocal()
+    try:
+        for spec in catalogue:
+            if db.query(MOTTripConfig).filter(MOTTripConfig.slug == spec["slug"]).first():
+                continue
+            itinerary = spec.pop("itinerary", [])
+            highlights = spec.pop("highlights", [])
+            addons = spec.pop("addons", [])
+            cfg = MOTTripConfig(**spec)
+            db.add(cfg)
+            db.flush()
+            for i, (day, title, body) in enumerate(itinerary):
+                db.add(MOTItineraryDay(config_id=cfg.id, day_number=day, title=title, body=body))
+            for i, (title, desc) in enumerate(highlights):
+                db.add(MOTHighlight(config_id=cfg.id, sort_order=i, title=title, description=desc))
+            for i, (title, desc, price, unit, cat) in enumerate(addons):
+                db.add(MOTTripAddon(
+                    config_id=cfg.id, title=title, description=desc, price=price, currency="EUR",
+                    pricing_type=unit, category=cat, sort_order=i, is_active=True,
+                ))
+            print(f"Seeded MOT trip: {spec['slug']}")
+        db.commit()
+    finally:
+        db.close()

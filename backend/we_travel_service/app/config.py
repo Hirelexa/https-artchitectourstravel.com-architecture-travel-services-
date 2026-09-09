@@ -5,7 +5,10 @@ import os
 
 config_dir = os.path.dirname(os.path.abspath(__file__))
 env_path = os.path.join(config_dir, "..", "..", "..", ".env")
-load_dotenv(env_path)
+# override=True so editing .env (e.g. adding ARAMIX_* credentials) and hot-reloading
+# actually takes effect — without it, values locked into os.environ by an earlier
+# load_dotenv (main.py) on first boot would stick until a full process restart.
+load_dotenv(env_path, override=True)
 
 
 class Settings(BaseSettings):
@@ -79,6 +82,33 @@ class Settings(BaseSettings):
     # Uploads
     UPLOAD_DIR: str = "uploads"
     MAX_UPLOAD_SIZE_MB: int = 100
+
+    # ─── Aramix / Servivuelo flight engine (SOAP/WCF) ───
+    # Start on TEST. Production is an env-only switch (URLs + credentials).
+    ARAMIX_ENABLED: bool = True
+    ARAMIX_ENV: str = "test"
+    ARAMIX_WSDL_URL: str = "http://integrawspublico.aramix.es/v1_0/ServiceAereo.svc?singleWsdl"
+    ARAMIX_SERVICE_URL: str = "http://integrawspublico.aramix.es/v1_0/ServiceAereo.svc"
+    ARAMIX_AGENCY_ID: Optional[str] = None
+    ARAMIX_USER_ID: Optional[str] = None
+    ARAMIX_PASSWORD: Optional[str] = None
+    ARAMIX_PAYMENT_FORM: str = "SAL"        # Saldo / prepaid balance (Amadeus + NDC auto-issue)
+    ARAMIX_MAX_PRICE_DIFF: float = 0.0      # auto-accept W001_DIFFEMB delta up to this; else require explicit accept
+    ARAMIX_TIMEOUT_SECONDS: int = 45
+    ARAMIX_SOAP_LOG: bool = True
+
+    # ─── Booking.com hotel search (RapidAPI) — MOT wizard "hotels per city" ───
+    BOOKING_COM_API_KEY: Optional[str] = None
+    RAPIDAPI_BOOKING_HOST: str = "booking-com15.p.rapidapi.com"
+
+    # ─── Cloudinary — persistent off-box storage for CMS image/video uploads ───
+    # When all three are set, uploads go to Cloudinary and the DB stores a
+    # cloudinary URL that survives container redeploys. Unset → local-disk
+    # fallback (fine for dev, wiped on every deploy in prod).
+    CLOUDINARY_CLOUD_NAME: Optional[str] = None
+    CLOUDINARY_API_KEY: Optional[str] = None
+    CLOUDINARY_API_SECRET: Optional[str] = None
+    CLOUDINARY_FOLDER: str = "artchitectours/cms"
 
     class Config:
         env_file = ".env"

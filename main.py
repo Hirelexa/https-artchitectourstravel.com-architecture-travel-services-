@@ -454,6 +454,13 @@ async def lifespan(app: FastAPI):
         WeTravelBase.metadata.create_all(bind=wetravel_engine)
         print("We Travel database tables initialized.")
 
+        # ── Make Your Own Trip (MOT): standalone-entity columns ──────────────
+        try:
+            from backend.we_travel_service.app.mot_migrations import run_mot_migrations
+            run_mot_migrations(wetravel_engine)
+        except Exception as _mot_mig_err:
+            print(f"[Warning] MOT schema migration failed: {_mot_mig_err}")
+
         # Migration to add new metadata columns to trips
         try:
             with wetravel_engine.begin() as conn:
@@ -574,6 +581,12 @@ async def lifespan(app: FastAPI):
         seed_wetravel_db()
     except Exception as e:
         print(f"[Warning] Failed to seed we_travel database: {e}")
+
+    try:
+        from backend.we_travel_service.seed import seed_mot_trips
+        seed_mot_trips()
+    except Exception as e:
+        print(f"[Warning] Failed to seed Make Your Own Trip catalogue: {e}")
 
     try:
         from backend.we_travel_service.seed import seed_cms_pages

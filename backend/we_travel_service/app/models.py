@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Integer, Float, Boolean, ForeignKey, DateTime, Text, Enum, UniqueConstraint
+from sqlalchemy import Column, String, Integer, Float, Boolean, ForeignKey, DateTime, Date, Text, Enum, UniqueConstraint
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 import uuid
@@ -918,6 +918,10 @@ class CmsSection(Base):
     subtitle     = Column(Text, nullable=True)
     body         = Column(Text, nullable=True)
     image_url    = Column(String, nullable=True)
+    # Language-independent structured media config (JSON string). Currently used by
+    # the trips home "hero" section to hold {mode: image|video|videos, items: [url,…]}
+    # so the admin can switch the hero between one image, one video, or three videos.
+    media_json   = Column(Text, nullable=True)
     sort_order   = Column(Integer, default=0)
     updated_at   = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -1270,5 +1274,440 @@ class FormPassportFieldTranslation(Base):
             return None
 
 
+# ════════════════════════════════════════
+#  MAKE YOUR OWN TRIP (MOT) MODELS
+# ════════════════════════════════════════
+class ActivityLevel(str, enum.Enum):
+    LOW = "LOW"
+    MEDIUM = "MEDIUM"
+    HIGH = "HIGH"
+
+
+class AddonPricingType(str, enum.Enum):
+    PER_PERSON = "PER_PERSON"
+    PER_BOOKING = "PER_BOOKING"
+    PER_ROOM = "PER_ROOM"
+    PER_NIGHT = "PER_NIGHT"
+
+
+class AddonCategory(str, enum.Enum):
+    ROOM_UPGRADE = "ROOM_UPGRADE"
+    TRANSFER = "TRANSFER"
+    DINNER = "DINNER"
+    INSURANCE = "INSURANCE"
+    ESIM = "ESIM"
+    OTHER = "OTHER"
+
+
+class MOTTripStatus(str, enum.Enum):
+    DRAFT = "DRAFT"
+    PUBLISHED = "PUBLISHED"
+    ARCHIVED = "ARCHIVED"
+
+
+class MOTBookingStatus(str, enum.Enum):
+    DRAFT = "DRAFT"
+    RESERVED = "RESERVED"          # created, awaiting payment
+    PAID_DEPOSIT = "PAID_DEPOSIT"  # amount-due-now captured
+    FULLY_PAID = "FULLY_PAID"
+    CANCELLED = "CANCELLED"
+
+
+class MOTScheduleStatus(str, enum.Enum):
+    PENDING = "PENDING"
+    DUE = "DUE"
+    PAID = "PAID"
+    OVERDUE = "OVERDUE"
+    WAIVED = "WAIVED"
+
+
+# ── The MOT trip is a fully standalone product. It is NOT a `trips` row: it has
+#    its own catalogue, its own admin CRUD, its own bookings, payments and ops
+#    screens, and never shares a record or a booking with the regular tour
+#    catalogue. `trip_id` below is optional provenance only — nothing is derived
+#    from it at runtime.
+class MOTTripConfig(Base):
+    __tablename__ = "mot_trip_configs"
+
+    id                      = Column(String, primary_key=True, default=generate_uuid)
+    trip_id                 = Column(String, ForeignKey("trips.id", ondelete="SET NULL"), nullable=True)
+
+    slug                    = Column(String, unique=True, index=True, nullable=False)
+    title                   = Column(String(200), nullable=False)
+    destination             = Column(String(200), nullable=True)
+    country                 = Column(String(120), nullable=True)
+    summary                 = Column(Text, nullable=True)          # short intro / description
+    hero_image              = Column(String, nullable=True)
+    gallery_json            = Column(Text, nullable=True)          # ["url", ...] slideshow
+    currency                = Column(String(3), default="EUR")
+    status                  = Column(Enum(MOTTripStatus), default=MOTTripStatus.DRAFT)
+
+    min_days                = Column(Integer, default=1)
+    starting_price          = Column(Float, default=0.0)           # land price per person
+    season_months_json      = Column(Text, nullable=True)          # ["April", "May", ...]
+    start_weekdays_json     = Column(Text, nullable=True)          # ["Monday", "Wednesday", ...]
+    booking_lead_days       = Column(Integer, default=0)           # min days between today and start
+    min_pax                 = Column(Integer, default=1)
+    max_pax                 = Column(Integer, default=20)
+    activity_level          = Column(Enum(ActivityLevel), default=ActivityLevel.MEDIUM)
+    city_nights_json        = Column(Text, nullable=True)          # [{"city": "Basel", "nights": 2}, ...]
+
+    deposit_per_person      = Column(Float, default=0.0)
+    pre_night_price_per_person = Column(Float, default=0.0)         # optional "extra night before the trip" price p.p.
+    booking_conditions_json = Column(Text, nullable=True)          # {"lines": [...]}
+    cancellation_terms_json = Column(Text, nullable=True)          # {"policy_lines": [...]}
+    payment_schedule_template_json = Column(Text, nullable=True)   # [{"name","kind","offset_days","percent"|"amount"}]
+
+    is_mot_enabled          = Column(Boolean, default=True)
+    created_at              = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at              = Column(DateTime(timezone=True), onupdate=func.now())
+
+    addons     = relationship("MOTTripAddon", back_populates="config", cascade="all, delete-orphan",
+                              order_by="MOTTripAddon.sort_order")
+    itinerary  = relationship("MOTItineraryDay", back_populates="config", cascade="all, delete-orphan",
+                              order_by="MOTItineraryDay.day_number")
+    highlights = relationship("MOTHighlight", back_populates="config", cascade="all, delete-orphan",
+                              order_by="MOTHighlight.sort_order")
+
+
+class MOTItineraryDay(Base):
+    __tablename__ = "mot_itinerary_days"
+
+    id         = Column(String, primary_key=True, default=generate_uuid)
+    config_id  = Column(String, ForeignKey("mot_trip_configs.id", ondelete="CASCADE"), nullable=False, index=True)
+    day_number = Column(Integer, nullable=False, default=1)
+    title      = Column(String(200), nullable=True)
+    body       = Column(Text, nullable=True)
+    image_url  = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    config = relationship("MOTTripConfig", back_populates="itinerary")
+
+
+class MOTHighlight(Base):
+    __tablename__ = "mot_highlights"
+
+    id          = Column(String, primary_key=True, default=generate_uuid)
+    config_id   = Column(String, ForeignKey("mot_trip_configs.id", ondelete="CASCADE"), nullable=False, index=True)
+    sort_order  = Column(Integer, default=0)
+    title       = Column(String(200), nullable=True)
+    description = Column(Text, nullable=True)
+    image_url   = Column(String, nullable=True)
+    created_at  = Column(DateTime(timezone=True), server_default=func.now())
+
+    config = relationship("MOTTripConfig", back_populates="highlights")
+
+
+class MOTTripAddon(Base):
+    __tablename__ = "mot_trip_addons"
+
+    id           = Column(String, primary_key=True, default=generate_uuid)
+    config_id    = Column(String, ForeignKey("mot_trip_configs.id", ondelete="CASCADE"), nullable=False, index=True)
+    trip_id      = Column(String, ForeignKey("trips.id", ondelete="SET NULL"), nullable=True, index=True)  # legacy, unused
+    title        = Column(String(200), nullable=False)
+    description  = Column(Text, nullable=True)
+    image_url    = Column(String, nullable=True)
+    price        = Column(Float, default=0.0)
+    currency     = Column(String(3), default="EUR")
+    pricing_type = Column(Enum(AddonPricingType), default=AddonPricingType.PER_PERSON)
+    category     = Column(Enum(AddonCategory), default=AddonCategory.OTHER)
+    is_default   = Column(Boolean, default=False)
+    max_quantity = Column(Integer, default=10)
+    sort_order   = Column(Integer, default=0)
+    is_active    = Column(Boolean, default=True)
+    created_at   = Column(DateTime(timezone=True), server_default=func.now())
+
+    config = relationship("MOTTripConfig", back_populates="addons")
+
+
+class MOTPriceQuote(Base):
+    """Short-lived, server-authoritative quote. The wizard receives a quote_id and
+    checkout references it, so hotel / flight / add-on prices are never trusted
+    from the client (anti-tamper)."""
+    __tablename__ = "mot_price_quotes"
+
+    id           = Column(String, primary_key=True, default=generate_uuid)
+    config_id    = Column(String, ForeignKey("mot_trip_configs.id", ondelete="CASCADE"), nullable=False, index=True)
+    payload_json = Column(Text, nullable=False)   # full inputs + breakdown + schedule
+    created_at   = Column(DateTime(timezone=True), server_default=func.now())
+    expires_at   = Column(DateTime(timezone=True), nullable=True)
+
+
+class MOTBooking(Base):
+    __tablename__ = "mot_bookings"
+
+    id                     = Column(String, primary_key=True, default=generate_uuid)
+    reference              = Column(String, index=True, nullable=True)
+    config_id              = Column(String, ForeignKey("mot_trip_configs.id", ondelete="SET NULL"), nullable=True, index=True)
+    quote_id               = Column(String, ForeignKey("mot_price_quotes.id", ondelete="SET NULL"), nullable=True)
+    # legacy nullable links kept only so the flights engine FK still resolves;
+    # a MOT booking is NEVER promoted to a `bookings` row.
+    trip_id                = Column(String, ForeignKey("trips.id", ondelete="SET NULL"), nullable=True)
+    booking_id             = Column(String, ForeignKey("bookings.id", ondelete="SET NULL"), nullable=True)
+    user_id                = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+    customer_name          = Column(String(200), nullable=True)
+    customer_email         = Column(String(200), nullable=True)
+    customer_phone         = Column(String(60), nullable=True)
+
+    start_date             = Column(DateTime(timezone=True), nullable=False)
+    end_date               = Column(DateTime(timezone=True), nullable=False)
+    num_pax                = Column(Integer, nullable=False, default=1)
+    room_selection_json    = Column(Text, nullable=True)
+    passenger_details_json = Column(Text, nullable=True)
+    pre_night_stay_json    = Column(Text, nullable=True)
+    selected_hotels_json   = Column(Text, nullable=True)
+    selected_addons_json   = Column(Text, nullable=True)
+    selected_flights_json  = Column(Text, nullable=True)
+    price_breakdown_json   = Column(Text, nullable=True)
+
+    land_price             = Column(Float, default=0.0)
+    hotels_price           = Column(Float, default=0.0)
+    flights_price          = Column(Float, default=0.0)
+    addons_price           = Column(Float, default=0.0)
+    pre_night_price        = Column(Float, default=0.0)
+    deposit_amount         = Column(Float, default=0.0)
+    discount_code          = Column(String, nullable=True)
+    discount_amount        = Column(Float, default=0.0)
+    grand_total            = Column(Float, default=0.0)
+    due_now                = Column(Float, nullable=False, default=0.0)
+    paid_amount            = Column(Float, default=0.0)
+    pending_balance        = Column(Float, nullable=False, default=0.0)
+    currency               = Column(String(3), default="EUR")
+
+    flight_needed          = Column(Boolean, default=False)
+    flight_notes           = Column(Text, nullable=True)
+
+    status                 = Column(Enum(MOTBookingStatus), default=MOTBookingStatus.DRAFT)
+    payment_status         = Column(String, default="pending")   # pending / deposit_paid / paid / failed
+    stripe_payment_intent_id = Column(String, nullable=True)
+    stripe_session_id      = Column(String, nullable=True)       # legacy
+
+    created_at             = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at             = Column(DateTime(timezone=True), onupdate=func.now())
+
+    config      = relationship("MOTTripConfig")
+    user        = relationship("User")
+    schedule    = relationship("MOTPaymentSchedule", back_populates="mot_booking",
+                               cascade="all, delete-orphan", order_by="MOTPaymentSchedule.sort_order")
+    addon_lines = relationship("MOTBookingAddon", back_populates="mot_booking", cascade="all, delete-orphan")
+
+
+class MOTBookingAddon(Base):
+    __tablename__ = "mot_booking_addons"
+
+    id             = Column(String, primary_key=True, default=generate_uuid)
+    mot_booking_id = Column(String, ForeignKey("mot_bookings.id", ondelete="CASCADE"), nullable=False, index=True)
+    addon_id       = Column(String, nullable=True)
+    title          = Column(String(200), nullable=True)
+    unit_price     = Column(Float, default=0.0)
+    pricing_type   = Column(String(20), default="PER_PERSON")
+    quantity       = Column(Integer, default=1)
+    line_total     = Column(Float, default=0.0)
+
+    mot_booking = relationship("MOTBooking", back_populates="addon_lines")
+
+
+class MOTPaymentSchedule(Base):
+    __tablename__ = "mot_payment_schedules"
+
+    id             = Column(String, primary_key=True, default=generate_uuid)
+    mot_booking_id = Column(String, ForeignKey("mot_bookings.id", ondelete="CASCADE"), nullable=False, index=True)
+    sort_order     = Column(Integer, default=0)
+    name           = Column(String(120), nullable=True)
+    kind           = Column(String(20), default="installment")   # deposit / at_reservation / installment / final
+    due_date       = Column(Date, nullable=True)
+    amount         = Column(Float, default=0.0)
+    currency       = Column(String(3), default="EUR")
+    status         = Column(Enum(MOTScheduleStatus), default=MOTScheduleStatus.PENDING)
+    stripe_payment_intent_id = Column(String, nullable=True)
+    paid_at        = Column(DateTime(timezone=True), nullable=True)
+    reminder_sent_at = Column(DateTime(timezone=True), nullable=True)
+
+    mot_booking = relationship("MOTBooking", back_populates="schedule")
+
+
+# ════════════════════════════════════════
+#  FLIGHTS  (Aramix / Servivuelo SOAP engine)
+# ════════════════════════════════════════
+#  Clean application-level model. No raw SOAP/XML is ever stored in a business
+#  column — every ID that must survive between web-service calls has its own
+#  field, and `flight_booking_events` is the audit trail. Links back to a priced
+#  trip / booking / MOT booking are all nullable, so nothing existing changes.
+class FlightSearchType(str, enum.Enum):
+    ONEWAY = "ONEWAY"
+    RETURN = "RETURN"
+    MULTI = "MULTI"
+    CALENDAR = "CALENDAR"
+
+
+class FlightProviderEnum(str, enum.Enum):
+    AMADEUS = "amadeus"
+    NDC = "ndc"
+    LOWCOST = "lowcost"
+
+
+class FlightBookingStateEnum(str, enum.Enum):
+    DRAFT = "DRAFT"
+    CREATED = "CREATED"
+    PRICE_CHANGED = "PRICE_CHANGED"          # W001_DIFFEMB — waiting for explicit accept
+    MARKED_TO_TICKETING = "MARKED_TO_TICKETING"
+    TICKETED = "TICKETED"
+    PENDING = "PENDING"                      # LowCost LCP — do not rebook
+    CANCELLED = "CANCELLED"
+    TICKETS_CANCELLED = "TICKETS_CANCELLED"
+    FAILED = "FAILED"
+
+
+class FlightSearch(Base):
+    __tablename__ = "flight_searches"
+
+    id               = Column(String, primary_key=True, default=generate_uuid)
+    request_id       = Column(String, index=True, nullable=True)   # Aramix RequestID
+    search_type      = Column(Enum(FlightSearchType), default=FlightSearchType.RETURN)
+    origin           = Column(String(8), nullable=True)
+    destination      = Column(String(8), nullable=True)
+    segments_json    = Column(Text, nullable=True)
+    pax_json         = Column(Text, nullable=True)
+    include_lowcost  = Column(Boolean, default=False)
+    include_ndc      = Column(String(12), default="SinNDC")
+    trip_id          = Column(String, ForeignKey("trips.id", ondelete="SET NULL"), nullable=True)
+    created_by       = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at       = Column(DateTime(timezone=True), server_default=func.now())
+    expires_at       = Column(DateTime(timezone=True), nullable=True)
+
+    offers = relationship("FlightOffer", back_populates="search", cascade="all, delete-orphan")
+
+
+class FlightOffer(Base):
+    __tablename__ = "flight_offers"
+
+    id                       = Column(String, primary_key=True, default=generate_uuid)
+    search_id                = Column(String, ForeignKey("flight_searches.id", ondelete="CASCADE"), nullable=False)
+    request_id               = Column(String, index=True, nullable=True)
+    pricing_group_id         = Column(String, nullable=True)
+    pricing_group_option_id  = Column(String, nullable=True)
+    itinerary_ids_json       = Column(Text, nullable=True)
+    marketing_carrier        = Column(String(8), nullable=True)
+    provider                 = Column(Enum(FlightProviderEnum), default=FlightProviderEnum.AMADEUS)
+    fare_type                = Column(String(40), nullable=True)
+    is_fare_families         = Column(Boolean, default=False)
+    is_resident_destination  = Column(Boolean, default=False)
+    mandatory_tsa            = Column(Boolean, default=False)
+    transit_usa              = Column(Boolean, default=False)
+    total_amount             = Column(Float, nullable=True)
+    total_agency_amount      = Column(Float, nullable=True)
+    currency                 = Column(String(3), default="EUR")
+    taxes_json               = Column(Text, nullable=True)
+    baggage_json             = Column(Text, nullable=True)
+    segments_json            = Column(Text, nullable=True)      # clean, human-readable
+    ticket_issue_date_limit  = Column(DateTime(timezone=True), nullable=True)
+    created_at               = Column(DateTime(timezone=True), server_default=func.now())
+
+    search   = relationship("FlightSearch", back_populates="offers")
+    bookings = relationship("FlightBooking", back_populates="offer")
+
+
+class FlightBooking(Base):
+    __tablename__ = "flight_bookings"
+
+    id                             = Column(String, primary_key=True, default=generate_uuid)
+    offer_id                       = Column(String, ForeignKey("flight_offers.id", ondelete="SET NULL"), nullable=True)
+    search_id                      = Column(String, ForeignKey("flight_searches.id", ondelete="SET NULL"), nullable=True)
+    aramix_booking_id              = Column(String, index=True, nullable=True)   # BookingID / IdAereoReserva
+    booking_reference              = Column(String, index=True, nullable=True)   # locator / PNR
+    provider                       = Column(Enum(FlightProviderEnum), default=FlightProviderEnum.AMADEUS)
+    state                          = Column(Enum(FlightBookingStateEnum), default=FlightBookingStateEnum.DRAFT)
+    travelfusion_status            = Column(String(4), nullable=True)            # LCE / LCC / LCP
+    amount_total                   = Column(Float, nullable=True)
+    amount_agency                  = Column(Float, nullable=True)
+    currency                       = Column(String(3), default="EUR")
+    amount_difference              = Column(Float, nullable=True)                # W001 / DiferencialRealExistente
+    payment_form                   = Column(String(8), default="SAL")
+    precheck_id                    = Column(String, nullable=True)               # PreCheckNDCID / LowCostPreReserveID
+    luggage_request_id             = Column(String, nullable=True)
+    fare_families_request_id       = Column(String, nullable=True)
+    fare_families_description_json = Column(Text, nullable=True)
+    ticket_issue_date_limit        = Column(DateTime(timezone=True), nullable=True)
+    is_resident                    = Column(Boolean, default=False)
+    trip_id                        = Column(String, ForeignKey("trips.id", ondelete="SET NULL"), nullable=True)
+    we_travel_booking_id           = Column(String, ForeignKey("bookings.id", ondelete="SET NULL"), nullable=True)
+    mot_booking_id                 = Column(String, ForeignKey("mot_bookings.id", ondelete="SET NULL"), nullable=True)
+    last_error_code                = Column(String(24), nullable=True)
+    last_error_message             = Column(Text, nullable=True)
+    created_by                     = Column(String, ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at                     = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at                     = Column(DateTime(timezone=True), onupdate=func.now())
+
+    offer     = relationship("FlightOffer", back_populates="bookings")
+    travelers = relationship("FlightTraveler", back_populates="booking", cascade="all, delete-orphan")
+    segments  = relationship("FlightSegment", back_populates="booking", cascade="all, delete-orphan")
+    events    = relationship("FlightBookingEvent", back_populates="booking", cascade="all, delete-orphan")
+
+
+class FlightTraveler(Base):
+    __tablename__ = "flight_travelers"
+
+    id                     = Column(String, primary_key=True, default=generate_uuid)
+    flight_booking_id      = Column(String, ForeignKey("flight_bookings.id", ondelete="CASCADE"), nullable=False)
+    traveler_id            = Column(Integer, nullable=True)     # 1..n, matches Aramix TravelerID
+    type                   = Column(String(12), nullable=True)  # ADT / CHD / INF (or SOAP words)
+    title                  = Column(String(8), nullable=True)
+    first_name             = Column(String(100), nullable=True)
+    last_name              = Column(String(100), nullable=True)
+    document_type          = Column(String(16), nullable=True)
+    document_number        = Column(String(40), nullable=True)
+    birth_date             = Column(String(10), nullable=True)
+    email                  = Column(String(200), nullable=True)
+    phone                  = Column(String(60), nullable=True)   # Type|IntlCode|AreaCode|Number|Ext
+    is_resident            = Column(Boolean, default=False)
+    resident_document_type = Column(String(16), nullable=True)
+    resident_city_code     = Column(String(16), nullable=True)
+    tsa_data_json          = Column(Text, nullable=True)
+    baggage_selection_json = Column(Text, nullable=True)
+    ticket_number          = Column(String(40), nullable=True)
+    ticket_amount          = Column(Float, nullable=True)
+    tax_amount             = Column(Float, nullable=True)
+    fee_amount             = Column(Float, nullable=True)
+
+    booking = relationship("FlightBooking", back_populates="travelers")
+
+
+class FlightSegment(Base):
+    __tablename__ = "flight_segments"
+
+    id                 = Column(String, primary_key=True, default=generate_uuid)
+    flight_booking_id  = Column(String, ForeignKey("flight_bookings.id", ondelete="CASCADE"), nullable=False)
+    segment_number     = Column(Integer, nullable=True)
+    origin             = Column(String(8), nullable=True)
+    destination        = Column(String(8), nullable=True)
+    departure_dt       = Column(DateTime(timezone=True), nullable=True)
+    arrival_dt         = Column(DateTime(timezone=True), nullable=True)
+    marketing_carrier  = Column(String(8), nullable=True)
+    operating_carrier  = Column(String(8), nullable=True)
+    flight_number      = Column(String(12), nullable=True)
+    cabin_class        = Column(String(8), nullable=True)
+    cabin_type         = Column(String(24), nullable=True)
+    fare_code          = Column(String(24), nullable=True)
+    legs_json          = Column(Text, nullable=True)          # incl. technical stops
+
+    booking = relationship("FlightBooking", back_populates="segments")
+
+
+class FlightBookingEvent(Base):
+    __tablename__ = "flight_booking_events"
+
+    id                 = Column(String, primary_key=True, default=generate_uuid)
+    flight_booking_id  = Column(String, ForeignKey("flight_bookings.id", ondelete="CASCADE"), nullable=True)
+    method             = Column(String(48), nullable=False)   # AirBookingCreate ...
+    request_id         = Column(String, nullable=True)
+    direction          = Column(String(8), default="call")
+    ok                 = Column(Boolean, default=True)
+    warnings_json      = Column(Text, nullable=True)
+    error_code         = Column(String(24), nullable=True)
+    error_message      = Column(Text, nullable=True)
+    created_at         = Column(DateTime(timezone=True), server_default=func.now())
+
+    booking = relationship("FlightBooking", back_populates="events")
 
 

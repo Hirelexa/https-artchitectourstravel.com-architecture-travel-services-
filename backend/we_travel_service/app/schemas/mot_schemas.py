@@ -1,0 +1,549 @@
+"""Pydantic schemas for the standalone "Make Your Own Trip" (MOT) product.
+
+MOT is a separate entity: its own catalogue, admin CRUD, bookings and payments.
+Nothing here references the regular `trips` / `bookings` tables.
+"""
+from pydantic import BaseModel, Field, field_validator, model_validator, EmailStr
+from typing import List, Optional, Dict, Any
+from datetime import datetime, date
+
+
+VALID_MONTHS = {
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+}
+VALID_WEEKDAYS = {
+    "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday",
+}
+_ACTIVITY = "^(LOW|MEDIUM|HIGH)$"
+_ADDON_UNIT = "^(PER_PERSON|PER_BOOKING|PER_ROOM|PER_NIGHT)$"
+_ADDON_CAT = "^(ROOM_UPGRADE|TRANSFER|DINNER|INSURANCE|ESIM|OTHER)$"
+_MOT_STATUS = "^(DRAFT|PUBLISHED|ARCHIVED)$"
+
+
+# ── shared sub-objects ──────────────────────────────────────────────────────────
+class CityNightItem(BaseModel):
+    city: str = Field(..., min_length=1, max_length=100)
+    country: Optional[str] = Field(None, max_length=120)
+    nights: int = Field(..., ge=1, le=60)
+
+
+class PaymentTemplateRow(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    kind: str = Field("installment", pattern="^(deposit|at_reservation|installment|final)$")
+    offset_days: int = Field(0, ge=0, le=3650)          # days before start_date the payment is due
+    percent: Optional[float] = Field(None, ge=0, le=100)  # % of the balance-after-deposit
+    amount: Optional[float] = Field(None, ge=0)           # fixed amount (overrides percent)
+
+
+# ── add-ons ────────────────────────────────────────────────────────────────────
+class MOTAddonIn(BaseModel):
+    id: Optional[str] = None
+    title: str = Field(..., min_length=2, max_length=200)
+    description: Optional[str] = None
+    image_url: Optional[str] = None
+    price: float = Field(0.0, ge=0.0)
+    currency: str = Field("EUR", min_length=3, max_length=3)
+    pricing_type: str = Field("PER_PERSON", pattern=_ADDON_UNIT)
+    category: str = Field("OTHER", pattern=_ADDON_CAT)
+    is_default: bool = False
+    max_quantity: int = Field(10, ge=1, le=99)
+    sort_order: int = 0
+    is_active: bool = True
+
+
+class MOTAddonOut(MOTAddonIn):
+    id: str
+    config_id: str
+    created_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+# ── itinerary + highlights ────────────────────────────────────────────────────
+class MOTItineraryDayIn(BaseModel):
+    id: Optional[str] = None
+    day_number: int = Field(..., ge=1, le=60)
+    title: Optional[str] = Field(None, max_length=200)
+    body: Optional[str] = None
+    image_url: Optional[str] = None
+
+
+class MOTItineraryDayOut(MOTItineraryDayIn):
+    id: str
+
+    class Config:
+        from_attributes = True
+
+
+class MOTHighlightIn(BaseModel):
+    id: Optional[str] = None
+    sort_order: int = 0
+    title: Optional[str] = Field(None, max_length=200)
+    description: Optional[str] = None
+    image_url: Optional[str] = None
+
+
+class MOTHighlightOut(MOTHighlightIn):
+    id: str
+
+    class Config:
+        from_attributes = True
+
+
+# ── admin: create / update a MOT trip ─────────────────────────────────────────
+class MOTTripWriteBase(BaseModel):
+    title: str = Field(..., min_length=2, max_length=200)
+    slug: Optional[str] = Field(None, max_length=200)
+    destination: Optional[str] = Field(None, max_length=200)
+    country: Optional[str] = Field(None, max_length=120)
+    summary: Optional[str] = None
+    hero_image: Optional[str] = None
+    gallery: List[str] = []
+    currency: str = Field("EUR", min_length=3, max_length=3)
+    status: str = Field("DRAFT", pattern=_MOT_STATUS)
+
+    min_days: int = Field(1, ge=1, le=60)
+    starting_price: float = Field(0.0, ge=0.0)
+    season_months: List[str] = []
+    start_weekdays: List[str] = []
+    booking_lead_days: int = Field(0, ge=0, le=365)
+    min_pax: int = Field(1, ge=1, le=100)
+    max_pax: int = Field(20, ge=1, le=100)
+    activity_level: str = Field("MEDIUM", pattern=_ACTIVITY)
+    city_nights: List[CityNightItem] = []
+
+    deposit_per_person: float = Field(0.0, ge=0.0)
+    pre_night_price_per_person: float = Field(0.0, ge=0.0)
+    booking_conditions: List[str] = []
+    cancellation_terms: List[str] = []
+    payment_schedule_template: List[PaymentTemplateRow] = []
+    is_mot_enabled: bool = True
+
+    @field_validator("season_months")
+    def _months(cls, v):
+        for m in v:
+            if m.capitalize() not in VALID_MONTHS:
+                raise ValueError(f"Invalid month name: {m}")
+        return [m.capitalize() for m in v]
+
+    @field_validator("start_weekdays")
+    def _weekdays(cls, v):
+        for w in v:
+            if w.capitalize() not in VALID_WEEKDAYS:
+                raise ValueError(f"Invalid weekday name: {w}")
+        return [w.capitalize() for w in v]
+
+    @field_validator("max_pax")
+    def _pax_order(cls, v, info):
+        lo = info.data.get("min_pax") or 1
+        if v < lo:
+            raise ValueError("max_pax must be >= min_pax")
+        return v
+
+
+class MOTTripCreate(MOTTripWriteBase):
+    pass
+
+
+class MOTTripUpdate(MOTTripWriteBase):
+    # everything optional-by-tolerance on update; the router merges onto the row
+    title: Optional[str] = Field(None, min_length=2, max_length=200)
+
+
+class MOTTripAdminOut(BaseModel):
+    id: str
+    slug: str
+    title: str
+    destination: Optional[str] = None
+    country: Optional[str] = None
+    summary: Optional[str] = None
+    hero_image: Optional[str] = None
+    gallery: List[str] = []
+    currency: str = "EUR"
+    status: str = "DRAFT"
+    min_days: int = 1
+    starting_price: float = 0.0
+    season_months: List[str] = []
+    start_weekdays: List[str] = []
+    booking_lead_days: int = 0
+    min_pax: int = 1
+    max_pax: int = 20
+    activity_level: str = "MEDIUM"
+    city_nights: List[CityNightItem] = []
+    deposit_per_person: float = 0.0
+    pre_night_price_per_person: float = 0.0
+    booking_conditions: List[str] = []
+    cancellation_terms: List[str] = []
+    payment_schedule_template: List[PaymentTemplateRow] = []
+    is_mot_enabled: bool = True
+    addons: List[MOTAddonOut] = []
+    itinerary: List[MOTItineraryDayOut] = []
+    highlights: List[MOTHighlightOut] = []
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+
+class MOTTripListItem(BaseModel):
+    id: str
+    slug: str
+    title: str
+    destination: Optional[str] = None
+    status: str
+    currency: str = "EUR"
+    starting_price: float = 0.0
+    min_days: int = 1
+    hero_image: Optional[str] = None
+    gallery: List[str] = []
+    is_mot_enabled: bool = True
+    updated_at: Optional[datetime] = None
+
+
+# ── public: landing payload ───────────────────────────────────────────────────
+class MOTTripPublicOut(BaseModel):
+    id: str
+    slug: str
+    title: str
+    destination: Optional[str] = None
+    country: Optional[str] = None
+    summary: Optional[str] = None
+    hero_image: Optional[str] = None
+    gallery: List[str] = []
+    currency: str = "EUR"
+    min_days: int = 1
+    starting_price: float = 0.0
+    season_months: List[str] = []
+    start_weekdays: List[str] = []
+    booking_lead_days: int = 0
+    min_pax: int = 1
+    max_pax: int = 20
+    activity_level: str = "MEDIUM"
+    city_nights: List[CityNightItem] = []
+    deposit_per_person: float = 0.0
+    pre_night_price_per_person: float = 0.0
+    booking_conditions: List[str] = []
+    cancellation_terms: List[str] = []
+    addons: List[MOTAddonOut] = []
+    itinerary: List[MOTItineraryDayOut] = []
+    highlights: List[MOTHighlightOut] = []
+
+
+class MOTAvailableDatesOut(BaseModel):
+    slug: str
+    year: int
+    allowed_months: List[str]
+    allowed_weekdays: List[str]
+    min_lead_days: int
+    available_dates: List[str]
+
+
+# ── hotel / flight live search (kept as built) ────────────────────────────────
+class MOTHotelSearchRequest(BaseModel):
+    city: str = Field(..., min_length=2, max_length=100)
+    checkin: date
+    checkout: date
+    guests: int = Field(1, ge=1, le=50)
+    rooms: int = Field(1, ge=1, le=25)
+
+    @field_validator("checkout")
+    def _after(cls, v, info):
+        ci = info.data.get("checkin")
+        if ci and v <= ci:
+            raise ValueError("checkout must be after checkin")
+        return v
+
+
+class MOTFlightPax(BaseModel):
+    adults: int = Field(1, ge=1, le=9)
+    children: int = Field(0, ge=0, le=8)
+    youths: int = Field(0, ge=0, le=8)          # Aramix has no youth type -> folded into adults
+    infants: int = Field(0, ge=0, le=8)
+    adult_residents: int = Field(0, ge=0, le=9)
+    child_residents: int = Field(0, ge=0, le=8)
+    youth_residents: int = Field(0, ge=0, le=8)
+    infant_residents: int = Field(0, ge=0, le=8)
+
+
+class MOTFlightLeg(BaseModel):
+    origin: str = Field(..., min_length=3, max_length=3)
+    destination: str = Field(..., min_length=3, max_length=3)
+    departure_date: date
+
+    @field_validator("origin", "destination")
+    def _iata(cls, v):
+        return v.upper()
+
+
+class MOTFlightSearchRequest(BaseModel):
+    # New rich form
+    legs: List[MOTFlightLeg] = Field(default_factory=list, max_length=6)
+    pax: Optional[MOTFlightPax] = None
+    return_date: Optional[date] = None
+    one_way: bool = False
+    direct_only: bool = False
+    low_cost: bool = True
+    multi_destination: bool = False
+
+    # Legacy single-flight fields (kept so older callers keep working)
+    origin: Optional[str] = None
+    destination: Optional[str] = None
+    departure_date: Optional[date] = None
+    passengers: Optional[int] = Field(None, ge=1, le=50)
+
+    @model_validator(mode="after")
+    def _normalise(self):
+        if not self.legs:
+            if not (self.origin and self.destination and self.departure_date):
+                raise ValueError("Provide legs[] or origin/destination/departure_date")
+            self.legs = [MOTFlightLeg(origin=self.origin, destination=self.destination,
+                                      departure_date=self.departure_date)]
+        # single round-trip convenience: append the return leg
+        if len(self.legs) == 1 and self.return_date and not self.one_way and not self.multi_destination:
+            first = self.legs[0]
+            self.legs.append(MOTFlightLeg(origin=first.destination, destination=first.origin,
+                                          departure_date=self.return_date))
+        if self.pax is None:
+            self.pax = MOTFlightPax(adults=self.passengers or 1)
+        return self
+
+    def to_service_kwargs(self) -> dict:
+        p = self.pax or MOTFlightPax()
+        return {
+            "segments": [{"origin": l.origin, "destination": l.destination,
+                          "departure_date": l.departure_date} for l in self.legs],
+            "pax": {
+                "adults": p.adults + p.youths,     # youths ride as adults
+                "children": p.children,
+                "infants": p.infants,
+                "adult_residents": min(p.adults + p.youths, p.adult_residents + p.youth_residents),
+                "child_residents": p.child_residents,
+                "infant_residents": p.infant_residents,
+            },
+            "one_way": self.one_way,
+            "direct_only": self.direct_only,
+            "low_cost": self.low_cost,
+            "multi_destination": self.multi_destination or len(self.legs) > 2,
+        }
+
+
+class MOTFlightSearchResponse(BaseModel):
+    flights: List[Dict[str, Any]] = []
+    alternatives: List[Dict[str, Any]] = []
+    message: Optional[str] = None
+    search_id: Optional[str] = None
+
+
+class MOTAirport(BaseModel):
+    iata: str
+    name: Optional[str] = None
+    country: Optional[str] = None
+    is_city: bool = False
+    is_train_or_bus: bool = False
+
+
+# ── quote ────────────────────────────────────────────────────────────────────
+class RoomSelection(BaseModel):
+    single: int = Field(0, ge=0, le=50)
+    double: int = Field(0, ge=0, le=50)
+    twin: int = Field(0, ge=0, le=50)
+
+
+class SelectedAddonIn(BaseModel):
+    addon_id: str
+    quantity: int = Field(1, ge=1, le=99)
+
+
+class SelectedHotelIn(BaseModel):
+    city: str
+    hotel_id: Optional[str] = None
+    name: Optional[str] = None
+    nights: int = Field(1, ge=1, le=60)
+    price_per_night: float = Field(0.0, ge=0.0)
+    image_url: Optional[str] = None
+    stars: Optional[int] = None
+    board: Optional[str] = None
+
+
+class SelectedFlightIn(BaseModel):
+    offer_id: Optional[str] = None
+    provider: Optional[str] = None
+    total_price: float = Field(0.0, ge=0.0)
+    summary: Optional[str] = None
+
+
+class MOTQuoteRequest(BaseModel):
+    slug: str
+    start_date: date
+    num_pax: int = Field(1, ge=1, le=50)
+    room_selection: Optional[RoomSelection] = None
+    wants_pre_night: bool = False
+    pre_night_date: Optional[date] = None
+    selected_addons: List[SelectedAddonIn] = []
+    selected_hotels: List[SelectedHotelIn] = []
+    selected_flight: Optional[SelectedFlightIn] = None
+    flight_needed: bool = False
+    discount_code: Optional[str] = None
+
+
+class MOTScheduleRow(BaseModel):
+    name: str
+    kind: str
+    due_date: Optional[date] = None
+    amount: float
+    currency: str = "EUR"
+
+
+class MOTQuoteBreakdown(BaseModel):
+    currency: str = "EUR"
+    land: float = 0.0
+    hotels: float = 0.0
+    flights: float = 0.0
+    addons: float = 0.0
+    pre_night: float = 0.0
+    discount: float = 0.0
+    deposit: float = 0.0
+    grand_total: float = 0.0
+    due_now: float = 0.0
+    pending_balance: float = 0.0
+
+
+class MOTQuoteResponse(BaseModel):
+    quote_id: str
+    expires_at: datetime
+    breakdown: MOTQuoteBreakdown
+    schedule: List[MOTScheduleRow] = []
+    warnings: List[str] = []
+
+
+# ── checkout ─────────────────────────────────────────────────────────────────
+class PassengerDetail(BaseModel):
+    first_name: str = Field(..., min_length=1, max_length=100)
+    last_name: str = Field(..., min_length=1, max_length=100)
+    email: Optional[EmailStr] = None
+    phone: Optional[str] = Field(None, max_length=60)
+    passport_number: Optional[str] = None
+    nationality: Optional[str] = Field(None, max_length=100)
+    date_of_birth: Optional[date] = None
+    address: Optional[str] = Field(None, max_length=500)
+
+
+class MOTCheckoutRequest(BaseModel):
+    quote_id: str
+    buyer_name: str = Field(..., min_length=2, max_length=200)
+    buyer_email: EmailStr
+    buyer_phone: Optional[str] = Field(None, max_length=60)
+    passengers: List[PassengerDetail]
+    flight_notes: Optional[str] = None
+    payment_method: str = Field("card", pattern="^(card|bank)$")
+
+    @field_validator("passengers")
+    def _non_empty(cls, v):
+        if not v:
+            raise ValueError("Passengers list cannot be empty")
+        return v
+
+
+class MOTScheduleOut(BaseModel):
+    id: str
+    sort_order: int
+    name: Optional[str] = None
+    kind: str
+    due_date: Optional[date] = None
+    amount: float
+    currency: str = "EUR"
+    status: str
+    paid_at: Optional[datetime] = None
+
+
+class MOTCheckoutResponse(BaseModel):
+    id: str
+    reference: Optional[str] = None
+    status: str
+    payment_status: str
+    currency: str = "EUR"
+    grand_total: float
+    due_now: float
+    pending_balance: float
+    client_secret: Optional[str] = None
+    payment_intent_id: Optional[str] = None
+    schedule: List[MOTScheduleOut] = []
+
+
+class MOTConfirmPaymentRequest(BaseModel):
+    booking_id: str
+    payment_intent_id: str
+
+
+class MOTConfirmPaymentResponse(BaseModel):
+    id: str
+    reference: Optional[str] = None
+    status: str
+    payment_status: str
+    currency: str = "EUR"
+    grand_total: float = 0.0
+    due_now: float = 0.0
+    paid_amount: float = 0.0
+    pending_balance: float = 0.0
+    schedule: List[MOTScheduleOut] = []
+
+
+# ── admin: bookings ──────────────────────────────────────────────────────────
+class MOTBookingAdminOut(BaseModel):
+    id: str
+    reference: Optional[str] = None
+    config_id: Optional[str] = None
+    trip_title: Optional[str] = None
+    trip_slug: Optional[str] = None
+    customer_name: Optional[str] = None
+    customer_email: Optional[str] = None
+    customer_phone: Optional[str] = None
+    start_date: Optional[datetime] = None
+    end_date: Optional[datetime] = None
+    num_pax: int = 1
+    currency: str = "EUR"
+    land_price: float = 0.0
+    hotels_price: float = 0.0
+    flights_price: float = 0.0
+    addons_price: float = 0.0
+    pre_night_price: float = 0.0
+    deposit_amount: float = 0.0
+    discount_amount: float = 0.0
+    grand_total: float = 0.0
+    due_now: float = 0.0
+    paid_amount: float = 0.0
+    pending_balance: float = 0.0
+    status: str = "DRAFT"
+    payment_status: str = "pending"
+    flight_needed: bool = False
+    flight_notes: Optional[str] = None
+    selected_hotels: List[Dict[str, Any]] = []
+    selected_flights: Optional[Dict[str, Any]] = None
+    passengers: List[Dict[str, Any]] = []
+    room_selection: Optional[Dict[str, Any]] = None
+    schedule: List[MOTScheduleOut] = []
+    created_at: Optional[datetime] = None
+
+
+class MOTBookingListItem(BaseModel):
+    id: str
+    reference: Optional[str] = None
+    trip_title: Optional[str] = None
+    customer_name: Optional[str] = None
+    customer_email: Optional[str] = None
+    start_date: Optional[datetime] = None
+    num_pax: int = 1
+    currency: str = "EUR"
+    grand_total: float = 0.0
+    paid_amount: float = 0.0
+    pending_balance: float = 0.0
+    status: str = "DRAFT"
+    payment_status: str = "pending"
+    created_at: Optional[datetime] = None
+
+
+class MOTBookingListResponse(BaseModel):
+    page: int
+    limit: int
+    total: int
+    items: List[MOTBookingListItem] = []
