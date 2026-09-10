@@ -1,0 +1,74 @@
+[
+  {
+    "slug": "architecture-trip-to-chicago",
+    "EN": {
+      "title": "Architecture trip to Chicago: Frank Lloyd Wright and Mies van der Rohe",
+      "desc": "Join us on this journey guided by architects YOUR TRIP TO CHICAGO (Illinois, Wisconsin and Pensilvania) Click to download the updated programme of the trip We offer you the chance to visit monuments of great architects s",
+      "highlight0": null,
+      "program0_title": "SATURDAY, JULY 11, 2026 WELCOME TO CHICAGO! International flights from the different destinations of the participants.",
+      "included0": "Preparation of the itinerary and architect-guided visits as per programme. "
+    },
+    "ES": {
+      "title": "Viaje de arquitectura a Chicago: Frank Lloyd Wright y Mies van der Rohe",
+      "desc": "Acompáñanos en este viaje guiado por arquitectos TU VIAJE A CHICAGO (Illinois, Wisconsin y Pensilvania) Haz clic para descargar el programa actualizado del viaje Te ofrecemos la posibilidad de visitar monumentos de grand",
+      "highlight0": null,
+      "program0_title": "SÁBADO 11 DE JULIO DE 2026 ¡BIENVENIDO A CHICAGO! Vuelos internacionales desde los diferentes destinos de los participantes.",
+      "included0": "Elaboración del itinerario y visitas guiadas por arquitectos según programa."
+    },
+    "FR": {
+      "title": "Voyage d'architecture à Chicago : Frank Lloyd Wright et Mies van der Rohe",
+      "desc": "Rejoignez-nous dans ce voyage guidé par des architectes VOTRE VOYAGE À CHICAGO (Illinois, Wisconsin et Pennsylvanie) Cliquez pour télécharger le programme mis à jour du voyage Nous vous offrons la possibilité de visiter ",
+      "highlight0": null,
+      "program0_title": "SAMEDI 11 JUILLET 2026 BIENVENUE À CHICAGO ! Vols internationaux depuis les différentes destinations des participants.",
+      "included0": "Préparation de l'itinéraire et visites guidées par un architecte selon le programme."
+    }
+  },
+  {
+    "slug": "spanish-architecture-catalan-modernism",
+    "EN": {
+      "title": "Spanish architecture",
+      "desc": "Madrid has, among other atractions, great museums . Not only the collections are among the best in the world , but also the buildings that house them have great architectural interest. Besides being historic buildings, t",
+      "highlight0": "Museums in Madrid",
+      "program0_title": "MADRID",
+      "included0": "Preparation of itinerary and tours guided by an architect throughout the trip"
+    },
+    "ES": {
+      "title": "arquitectura española",
+      "desc": "Madrid cuenta, entre otros atractivos, con grandes museos. No sólo las colecciones se encuentran entre las mejores del mundo, sino que además los edificios que las albergan tienen un gran interés arquitectónico. Además d",
+      "highlight0": "Museos en Madrid",
+      "program0_title": "MADRID",
+      "included0": "Elaboración de itinerario y visitas guiadas por un arquitecto durante todo el viaje."
+    },
+    "FR": {
+      "title": "Architecture espagnole",
+      "desc": "Madrid possède, entre autres attractions, de grands musées. Non seulement les collections sont parmi les meilleures au monde, mais les bâtiments qui les abritent présentent également un grand intérêt architectural. En pl",
+      "highlight0": "Musées à Madrid",
+      "program0_title": "MADRID",
+      "included0": "Préparation d'itinéraire et visites guidées par un architecte tout au long du voyage"
+    }
+  },
+  {
+    "slug": "architecture-of-france",
+    "EN": {
+      "title": "Architecture of France and Switzerland through Le Corbusier",
+      "desc": "Our coach will take you to roman aqueducts, medieval castles, master works by Le Corbusier; his last contemporary architecture projects in France and switzerland.",
+      "highlight0": "Unité d'Habitation interior & rooftop tour (Le Corbusier, Marseille)",
+      "program0_title": "BARCELONA-NÎMESMARSELLA",
+      "included0": "Preparation of itinerary and guided tours throughout the trip"
+    },
+    "ES": {
+      "title": "Arquitectura de Francia y Suiza a través de Le Corbusier",
+      "desc": "Nuestro autocar le llevará a acueductos romanos, castillos medievales, obras maestras de Le Corbusier; sus últimos proyectos de arquitectura contemporánea en Francia y Suiza.",
+      "highlight0": "Visita al interior y a la azotea de la Unité d'Habitation (Le Corbusier, Marsella)",
+      "program0_title": "BARCELONA-NÎMESMARSELLA",
+      "included0": "Elaboración de itinerario y visitas guiadas durante todo el viaje."
+    },
+    "FR": {
+      "title": "L'architecture de la France et de la Suisse à travers Le Corbusier",
+      "desc": "Notre autocar vous emmènera aux aqueducs romains, aux châteaux médiévaux, aux chefs-d'œuvre de Le Corbusier ; ses derniers projets d'architecture contemporaine en France et en Suisse.",
+      "highlight0": "Visite intérieure et toit de l'Unité d'Habitation (Le Corbusier, Marseille)",
+      "program0_title": "BARCELONA-NÎMESMARSELLA",
+      "included0": "Préparation d'itinéraire et de visites guidées tout au long du voyage"
+    }
+  }
+]

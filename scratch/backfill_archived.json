@@ -1,0 +1,3394 @@
+{
+  "processed": 308,
+  "ok": 308,
+  "report": [
+    {
+      "id": "5e6d42c0-4182-4b1a-8990-f8f4c25a72ba",
+      "slug": "new-york---midtown---from-columbus-circle-to-lexington-9429-fr-2",
+      "title": "New York - Midtown - From Columbus Circle to Lexington",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "e445a99b-6524-43f2-b4a9-e6615b3101e6",
+      "slug": "new-york---midtown---from-columbus-circle-to-lexington-9429-es-2",
+      "title": "New York - Midtown - From Columbus Circle to Lexington",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "77be3e97-ef41-4afa-a1eb-17d787470b04",
+      "slug": "trip-guggenheim-museum-anniversary-celebration-fr-2",
+      "title": "Réservation - Voyage du 60e anniversaire du musée Guggenheim",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "c55d6043-0c93-4db2-95f3-2a00fcac7934",
+      "slug": "trip-guggenheim-museum-anniversary-celebration-es-2",
+      "title": "Reserva - Viaje del 60 aniversario del Museo Guggenheim",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "5674af85-1c0a-41df-be1b-82dc2a34e9a5",
+      "slug": "deposit-trip-andalusia-fr-2",
+      "title": "Voyage d'acompte en Andalousie",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "87d6ba5a-cfa2-4b1e-883f-ff7f31c1c47e",
+      "slug": "deposit-trip-andalusia-es-2",
+      "title": "Depósito viaje Andalucía",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "d316d11e-e2b9-4829-9412-c9b8ff0a99f5",
+      "slug": "paris-rive-gauche-left-bank-9992-fr-2",
+      "title": "Paris : Rive Gauche",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "a2311a70-1217-44ec-9784-d90a16abfee4",
+      "slug": "paris-rive-gauche-left-bank-9992-es-2",
+      "title": "París: Rive Gauche (margen izquierda)",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "1682b9af-e657-4f54-9293-0647e7130008",
+      "slug": "san-sebastián---conflict-between-nature-and-artifice-10994-fr-2",
+      "title": "Saint-Sébastien - Conflit entre nature et artifice",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "e16b5cc3-cbac-481c-a29b-2f23fec647a0",
+      "slug": "san-sebastián---conflict-between-nature-and-artifice-10994-es-2",
+      "title": "San Sebastián - Conflicto entre naturaleza y artificio",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "7fd43cce-2be7-4ee6-a3dc-2ab474ddd75b",
+      "slug": "tour-norrebro-fr-2",
+      "title": "Visite architecturale à Nørrebro",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "a46c164f-0e51-4692-b681-a0a21cf3cd7e",
+      "slug": "tour-norrebro-es-2",
+      "title": "Recorrido arquitectónico en Nørrebro",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "477d5117-63d6-4b88-ac56-fc237430dbd6",
+      "slug": "tour-test-marc-fr-2",
+      "title": "tour test marc",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "5cf5b7a9-2b9a-49ad-bb0f-65e88e8a4877",
+      "slug": "bogotá---national-university-and-salmona-13682-fr-2",
+      "title": "Bogotá - Université nationale et Salmona",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "225a78ab-2aa3-4795-9082-1dd15c5d0b0c",
+      "slug": "bogotá---national-university-and-salmona-13682-es-2",
+      "title": "Bogotá - Universidad Nacional y Salmona",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "e440fe14-11aa-4bf2-8fe9-63ce672e23c9",
+      "slug": "ouro-preto---historical-heritage-10736-fr-2",
+      "title": "Ouro Preto - Patrimoine historique",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "eb94e772-5e2f-428d-860a-2c468f5033b1",
+      "slug": "new-delhi---a-journey-between-sustainability-minimalism-and-tradition-19338-fr-2",
+      "title": "New Delhi - Un voyage entre durabilité, minimalisme et tradition",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "3d0f4085-8b3b-414f-a91f-01c1969b1bf8",
+      "slug": "new-delhi---a-journey-between-sustainability-minimalism-and-tradition-19338-es-2",
+      "title": "Nueva Delhi: un viaje entre la sostenibilidad, el minimalismo y la tradición",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "2a2c0394-1fec-4793-b598-131aeb8f0bd8",
+      "slug": "sidney---architecture-in-dialogue-from-the-opera-to-the-vertical-city-19541-fr-2",
+      "title": "Sidney - L'architecture en dialogue : de l'opéra à la ville verticale",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "dead69e4-a32b-4e3c-b6ec-f95c79dd9ce4",
+      "slug": "barcelona-architecture-fr-2",
+      "title": "Barcelone : Smart City et chefs-d' œuvre architecturaux",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "b8443617-61e6-4314-92af-0ca92efea4cf",
+      "slug": "barcelona-architecture-es-2",
+      "title": "Barcelona: ciudad inteligente y obras maestras de la arquitectura",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "2d2699a1-0c0c-4911-8da4-31f40857b830",
+      "slug": "qatar-emirates-future",
+      "title": "Architectural trip to Qatar and the Emirates",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "4e33f2e9-2474-4244-a71b-b8b90d770489",
+      "slug": "chicago-wright-mies",
+      "title": "Architecture trip to Chicago: Frank Lloyd Wright & Mies van der Rohe",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "15b5e816-2182-499a-af29-d81c46e6d083",
+      "slug": "morocco-architectural-journey",
+      "title": "A journey through Moroccan architecture, Casablanca & Rabat",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "60e110ee-5163-460b-94ca-c44d2c00e914",
+      "slug": "venice-biennale-2025",
+      "title": "Venice Architecture Biennale 2025",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "7a53efd8-d56a-4358-a08f-be2a1e84a5e7",
+      "slug": "copenhagen-sustainable-design",
+      "title": "Study Trip to Copenhagen: Sustainable Urbanism",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "eec42d64-7730-4b68-976e-c09b741ba54f",
+      "slug": "budapest-architectural-heritage",
+      "title": "Architecture trip to Budapest",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "e55e06a1-f5f1-44e3-a3d6-8a2282ccc368",
+      "slug": "germany-bauhaus-centenary",
+      "title": "Architecture trip to Germany: Bauhaus (Berlin, Dessau & Potsdam)",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "0bc39185-c832-4cf6-a712-03b151aec90b",
+      "slug": "hong-kong-vertical-urbanism",
+      "title": "Architecture trip to Hong Kong: Vertical Urbanism",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "a00ab850-efb3-4cbb-8453-bdb6bef662f6",
+      "slug": "kazakhstan-futuristic-astana",
+      "title": "Architecture trip to Kazakhstan: Futuristic Astana & Almaty",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "b8248a36-5d27-4dce-936d-bd0bb7f67992",
+      "slug": "china-architectural-tour",
+      "title": "China Architectural Tour",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "f847cb5c-5773-46b8-bfca-94c396be30ef",
+      "slug": "finland-aalto-legacy",
+      "title": "Architecture trip to Finland: Aino, Alvar and Elissa Aalto",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "16464da8-ce57-4423-89dc-123ef89943f8",
+      "slug": "seattle-vancouver-modernism",
+      "title": "Architectural trip to Seattle & Vancouver",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "6bd759da-a30a-48ed-98ed-4eca5f7e1d42",
+      "slug": "brazil-inhotim-modernism",
+      "title": "Architectural Trip to Brazil - Special Inhotim Edition",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "0aaf09ce-b5e1-4cf9-935b-c49bd9da88dc",
+      "slug": "andalusia-architecture-senses",
+      "title": "Architectural Trip to Andalusia: Seville, Cadiz, Cordoba & Granada",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "862f98d3-f36c-452b-98f2-23f1ec87cf90",
+      "slug": "south-france-modernism",
+      "title": "Architectural trip to South of France: Marseille & Nice",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "ca14babd-bced-4cf7-8440-b20ac698d9f6",
+      "slug": "milan-design-week",
+      "title": "Milan & Salone del Mobile 2026",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "c47cbe7e-4475-491b-bab2-4a012b91e167",
+      "slug": "barcelona-architecture",
+      "title": "Barcelona: Smart City & Architectural Masterpieces",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "54febb8b-b737-4933-919c-49368c9d29d8",
+      "slug": "japan-architectural-tour",
+      "title": "Japan: Tradition + Contemporary Architecture",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "58451a73-39d7-45f2-a14b-87f68015fd6f",
+      "slug": "tour-test-marc",
+      "title": "tour test marc",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "98be4542-e127-45eb-a180-854a5bbd54d9",
+      "slug": "deposit-trip-japan",
+      "title": "Deposit trip Japan",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "909f50f4-d42c-40cb-8e11-ad96064fece1",
+      "slug": "deposit-trip-andalusia",
+      "title": "Deposit trip Andalusia",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "d52a6b32-9daa-4f56-8ba1-50117c1f1fa4",
+      "slug": "deposit-trip-finland",
+      "title": "Deposit trip Finland",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "9f0ad960-5473-4b5c-bff5-49393e2df9da",
+      "slug": "deposit-trip-chicago-2025",
+      "title": "Deposit trip Chicago 2025",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "748cfb3e-613e-47bf-b168-f3ef923b050c",
+      "slug": "architecture-trip-to-the-netherlands-amsterdam-rotterdam-delft",
+      "title": "Architecture trip to the Netherlands: Amsterdam, Rotterdam, Delft...",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "0430646e-9e18-48ce-8834-43910b8983f8",
+      "slug": "architecture-trip-to-chicago-october-2022",
+      "title": "Architecture trip to Chicago October 2022",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "6a97c5e7-3ebd-4d90-b0c5-f64438a08bad",
+      "slug": "tour-norrebro",
+      "title": "Architectural Tour in Nørrebro",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "f8566c5d-3a86-4515-88e6-72d0e0b34f2d",
+      "slug": "trip-guggenheim-museum-anniversary-celebration",
+      "title": "Booking - Guggenheim's Museum 60th Anniversary Trip",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "fd60e2e9-b0f1-49a9-8792-8f81fea7efca",
+      "slug": "qa-test",
+      "title": "QA-TEST",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "d0a8f88d-ac49-433a-be28-f1c2f9ff776a",
+      "slug": "hello-2",
+      "title": "hello",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "0d075e79-c67a-4879-a900-4b0e751019b9",
+      "slug": "architecture-of-chicago-wright-mies",
+      "title": "The architecture of Chicago through F. Ll. Wright and Mies van der Rohe",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "7850b740-13a0-4dcf-a2ad-a0f1139bc4ae",
+      "slug": "finland-alvar-aalto-architecture",
+      "title": "Finland: Alvar Aalto architecture",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "58dfcf15-f99b-46d8-b7ca-a71b4b5e7dc5",
+      "slug": "madrid---reinventing-industrial-and-communal-spaces-21440",
+      "title": "Madrid - Reinventing industrial and communal spaces",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "9ce7147a-f1fb-4d9a-bfcf-7746a3575604",
+      "slug": "madrid---architectures-of-light-temples-of-madrid-21436",
+      "title": "Madrid - Architectures of light: temples of Madrid",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "a70d932d-c9c5-4ebc-b9fb-256d5b7d5271",
+      "slug": "madrid---centre-between-two-palaces-architecture-art-and-history-21425",
+      "title": "Madrid - Centre, between two palaces: architecture, art and history",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "ab1a1481-7f3f-4c4c-8eb1-7217862ad8a9",
+      "slug": "madrid-markets-architecture-and-gastronomy-21418",
+      "title": "Madrid – Markets, architecture and gastronomy",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "7b04d48d-a922-4e07-ad68-ed0cbf432437",
+      "slug": "madrids-river-renaturalising-the-capital-21407",
+      "title": "Madrid's river: renaturalising the capital",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "1945b004-e45d-41c0-96b8-a513d0f11847",
+      "slug": "madrid---collective-housing-social-and-private-21375",
+      "title": "Madrid - Collective housing: social and private",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "631d9e20-905a-4f51-ae63-62352727d797",
+      "slug": "seoul---from-seongsu-dong-to-gangnam-contemporary-architecture-and-urban-transformation-21305",
+      "title": "Seoul - From Seongsu-dong to Gangnam: contemporary architecture and urban transformation",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "5f67f1af-3a25-49bc-8eaf-b9eb42a8acfb",
+      "slug": "seoul---contemporary-architecture-and-urban-landscape-in-the-citys-heart-21291",
+      "title": "Seoul - Contemporary architecture and urban landscape in the city's heart",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "16e95232-f11f-4260-be82-62b6baa8fb3d",
+      "slug": "doha---between-the-desert-and-the-sea-iconic-architecture-in-the-citys-heart-21284",
+      "title": "Doha - Between the desert and the sea: iconic architecture in the city's heart",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "8b7426fc-ecde-4cab-9702-3c261afd9cb5",
+      "slug": "doha---education-city-architecture-for-knowledge-and-innovation-21270",
+      "title": "Doha - Education City: architecture for knowledge and innovation",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "449bfd32-ad86-4121-b61b-0b4b364ed133",
+      "slug": "hong-kong---between-heights-and-horizons-a-tour-of-its-skyline-21220",
+      "title": "Hong Kong - Between heights and horizons: a tour of its skyline",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "2bbddf56-786f-4203-9f56-842690cc90bc",
+      "slug": "athens---architecture-for-culture-from-the-archaeological-museum-to-the-stavros-niarchos-centre-21199",
+      "title": "Athens - Architecture for culture: from the Archaeological Museum to the Stavros Niarchos Centre",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "c1de15f0-bc28-4026-86b3-74990dffb35b",
+      "slug": "athens---architecture-and-olympic-legacy-21159",
+      "title": "Athens - Architecture and Olympic legacy",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "39ac9b8b-5a41-458a-b0cb-0fc75e8a24a6",
+      "slug": "prague-in-transformation-from-the-national-to-contemporary-art-museum-21084",
+      "title": "Prague in transformation: from the National to Contemporary Art Museum",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "c4a92fd3-3086-43b3-bb87-833ff3cc7db2",
+      "slug": "prague---between-tradition-and-transformation-architecture-and-public-space-on-the-south-bank-21082",
+      "title": "Prague - Between tradition and transformation: architecture and public space on the south bank",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "4d596bef-6008-4a88-a211-2b319c3320be",
+      "slug": "vancouver---between-the-water-and-the-city-contemporary-architecture-on-the-coast-21078",
+      "title": "Vancouver - Between the water and the city: contemporary architecture on the coast",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "2324040a-e8fc-40f6-bcc7-099da8a097d5",
+      "slug": "vancouver---towers-in-transformation-contemporary-city-skyline-21066",
+      "title": "Vancouver - Towers in transformation: Contemporary city skyline",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "ef4bce7f-b444-4b7d-bc66-2f86f02016fd",
+      "slug": "toronto---urban-campus-the-dialogue-between-brutalism-and-contemporary-design-21055",
+      "title": "Toronto - Urban campus: the dialogue between brutalism and contemporary design",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "b018b10a-8f84-4ebd-a7c7-a8a578473a43",
+      "slug": "antwerp---eilandje-port-architecture-and-urban-regeneration-21039",
+      "title": "Antwerp - Eilandje: port architecture and urban regeneration",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "1894d507-9653-46db-a110-d3f9892b1d9a",
+      "slug": "antwerp---from-the-centre-to-zuid-recent-architecture-in-urban-transformation-21030",
+      "title": "Antwerp - From the centre to Zuid: recent architecture in urban transformation",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "af4c9986-a210-409c-9054-a764abc69a51",
+      "slug": "brussels---contemporary-architecture-new-centralities-and-urban-sustainability-20992",
+      "title": "Brussels - Contemporary architecture: new centralities and urban sustainability",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "c7382034-dbaa-4a31-91cf-c5ce15d11bcc",
+      "slug": "barcelona---urban-growth-from-the-sea-20812",
+      "title": "Barcelona - Urban growth from the sea",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "ba59d84e-b815-472f-8e2f-7bf3cb334735",
+      "slug": "oslo---urban-transformation-by-the-fjord-bjørvika-and-sørenga-20643",
+      "title": "Oslo - Urban transformation by the fjord: Bjørvika and Sørenga",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "fd56d8c0-0c7e-4bf5-92a2-b0249e8368c0",
+      "slug": "dubai---an-elevated-tour-of-the-vertical-city-20430",
+      "title": "Dubai - An Elevated Tour of the Vertical City",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "39340f94-9d6f-4556-90c6-c971f14199db",
+      "slug": "stockholm---contemporary-stockholm-architecture-and-the-city-in-transformation-19589",
+      "title": "Stockholm - Contemporary Stockholm: Architecture and the City in Transformation",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "90965ef1-3dea-43e0-8b29-4971ac1e81ae",
+      "slug": "stockholm---architecture-to-the-north-from-stockholms-parks-to-the-future-19581",
+      "title": "Stockholm - Architecture to the North: From Stockholm's Parks to the Future",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "f5b34fc6-13df-4c4e-ad12-5f72dfb302cd",
+      "slug": "copenhagen-from-the-water-contemporary-architecture-and-alternative-housing-19573",
+      "title": "Copenhagen from the Water: Contemporary Architecture and Alternative Housing",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "1188068d-499b-4ee1-9575-11390a226a57",
+      "slug": "copenhagen---from-campus-to-the-canal-contemporary-architecture-in-southern-copenhagen-19565",
+      "title": "Copenhagen - From Campus to the Canal: Contemporary Architecture in Southern Copenhagen",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "a179fe9f-9a9e-40a2-ac2a-22266a1e753d",
+      "slug": "berlin---architecture-between-history-and-contemporaneity-19557",
+      "title": "Berlin - Architecture between history and contemporaneity",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "cd6e30b9-2efe-4c46-a7a6-6eeb320ec028",
+      "slug": "sidney---architecture-in-dialogue-from-the-opera-to-the-vertical-city-19541",
+      "title": "Sidney - Architecture in Dialogue: From the Opera to the Vertical City",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "5d114def-b81f-4814-bbe4-7f56cac5bfc5",
+      "slug": "tokyo---shibuya-from-a-new-perspective-the-art-of-public-baths-19533",
+      "title": "Tokyo - Shibuya from a New Perspective: The Art of Public Baths",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "5cdbd56e-0433-4dc8-9cc0-78e490d53314",
+      "slug": "tokyo---sejima-route-a-journey-through-transparent-tokyo-19526",
+      "title": "Tokyo - Sejima Route: A Journey Through Transparent Tokyo",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "0af73a80-b38c-48a7-82d7-087007771bc8",
+      "slug": "osaka---concrete-light-and-landscape-tadao-ando-in-osaka-19512",
+      "title": "Osaka - Concrete, Light and Landscape: Tadao Ando in Osaka",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "b5f44674-a691-4279-97d1-b0a63b61b837",
+      "slug": "shanghai---the-contemporary-pulse-culture-technology-and-art-19496",
+      "title": "Shanghai - The Contemporary Pulse: Culture, Technology and Art",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "4bf50f19-b4b0-4436-85a4-78e97f101e52",
+      "slug": "zurich---from-landesmuseum-to-toni-areal-19486",
+      "title": "Zurich - From Landesmuseum to Toni-Areal",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "4612b0cd-2379-4aa0-be4e-f3a771c8cebb",
+      "slug": "basel---novartis-campus-contemporary-architecture-and-a-global-vision-of-the-company-19479",
+      "title": "Basel - Novartis Campus: contemporary architecture and a global vision of the company",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "7b986e66-5101-490f-ae5b-1044401bf27b",
+      "slug": "basel---infrastructure-and-urban-renewal-between-gundeldingen-and-st-jakob-19463",
+      "title": "Basel - Infrastructure and urban renewal between Gundeldingen and St. Jakob",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "dc1872eb-892f-461c-98c4-6303d49921cc",
+      "slug": "helsinki---architecture-and-the-city-exploring-helsinkis-architectural-icons-19429",
+      "title": "Helsinki - Architecture and the City: Exploring Helsinki's Architectural Icons",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "a8fcd7f6-0d39-4c4b-ad7d-f838a7f0d231",
+      "slug": "milan---porta-nuova-urban-regeneration-and-vertical-landscape-19421",
+      "title": "Milan - Porta Nuova: urban regeneration and vertical landscape",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "fb474a5d-a6b7-454b-bb24-62b8b92b796d",
+      "slug": "milan---the-citylife-project-19414",
+      "title": "Milan - The Citylife project",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "df6ee6d3-d5ff-4e08-ba8a-1ed320449beb",
+      "slug": "rome---contemporary-architecture-new-languages-in-the-eternal-city-19376",
+      "title": "Rome - Contemporary architecture: new languages in the Eternal City",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "1a0b11a7-ef6e-4715-b936-a8b7cca33be3",
+      "slug": "rome---the-legacy-of-the-olympic-games-19365",
+      "title": "Rome - The legacy of the Olympic Games",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "4f59645a-a58a-4c67-ac74-d77939c5bcad",
+      "slug": "montevideo---modern-and-university-architecture-around-parque-rodó-19356",
+      "title": "Montevideo - Modern and university architecture around Parque Rodó",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "7294d960-bede-4ad2-9f60-08f993d72044",
+      "slug": "art-deco-modernism-and-contemporary-architecture-in-the-center-of-montevideo-19347",
+      "title": "Art Deco, modernism and contemporary architecture in the center of Montevideo",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "7114e7a6-e361-4f1f-bd0d-b3d2376ef416",
+      "slug": "new-delhi---a-journey-between-sustainability-minimalism-and-tradition-19338",
+      "title": "New Delhi - A Journey Between Sustainability, Minimalism and Tradition",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "6d420b37-4f13-4278-a621-8bf41661f0d7",
+      "slug": "concrete-and-avant-garde-in-ahmedabad---a-tour-of-its-emblematic-works-19164",
+      "title": "Concrete and Avant-Garde in Ahmedabad - A Tour of Its Emblematic Works",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "3ee5a8d2-df07-432d-b86e-d7043b00996c",
+      "slug": "buenos-aires---layers-of-the-city-from-microcentro-to-retiro-19079",
+      "title": "Buenos Aires - Layers of the city: From Microcentro to Retiro",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "b917f124-31fc-4aca-9bf8-f7184145f83e",
+      "slug": "liverpool---the-architecture-and-urban-regeneration-of-the-waterfront-19053",
+      "title": "Liverpool - The Architecture and Urban Regeneration of the Waterfront",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "66c21f50-2edb-49a4-8bff-36109169f985",
+      "slug": "manchester---brick-architecture-renovated-19045",
+      "title": "Manchester - Brick architecture renovated",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "4a29bd5b-d071-400e-ad4d-c40c5c16bd0e",
+      "slug": "battersea---landscape-in-transformation-from-industry-to-the-contemporary-city-19029",
+      "title": "Battersea - Landscape in transformation, From industry to the contemporary city",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "db4efae3-1c5b-4101-8677-dfb0f2c1c63d",
+      "slug": "west-london---soho-mayfair-and-south-kensington-19010",
+      "title": "West London - Soho, Mayfair and South Kensington",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "ec66f4cc-5d28-4083-8ad1-e57d78d32322",
+      "slug": "seattle---campus-and-city-exploring-modernity-in-the-university-district-18958",
+      "title": "Seattle - Campus and City: Exploring Modernity in the University District",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "f8d9f507-8a75-4007-a4ca-0fe8424513db",
+      "slug": "miami-art-deco-district-18921",
+      "title": "Miami: Art Deco District",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "1ed42c63-2149-4820-930c-769363597db2",
+      "slug": "miami-architecture-design-urban-art-18914",
+      "title": "Miami: Architecture, Design & Urban Art",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "3b59cc77-2c83-4a27-8b16-c4c4621e813a",
+      "slug": "nantes---residential-architecture-and-urban-regeneration-18908",
+      "title": "Nantes - Residential architecture and urban regeneration",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "ddb80298-535c-4064-be97-16da9827fe7e",
+      "slug": "nantes-architecture-industrial-memory-and-new-urban-uses-18899",
+      "title": "Nantes: Architecture, industrial memory and new urban uses",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "236da3c0-4fdc-4fef-be72-8fe13543bdc0",
+      "slug": "marseille---a-city-open-to-the-sea-a-dialogue-between-history-and-contemporaneity-18883",
+      "title": "Marseille - A city open to the sea: a dialogue between history and contemporaneity",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "430a4653-ae7c-415a-a558-92d10b8aa330",
+      "slug": "barcelona---21st-century-urbanism-spaces-for-people-18209",
+      "title": "Barcelona - 21st Century Urbanism: Spaces for People",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "475d7b46-7140-4646-a22d-284b696c1c1d",
+      "slug": "madrid---landscape-nature-and-city-16141",
+      "title": "Madrid - Landscape, nature and city",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "23cea68d-1d49-4e7a-8f87-d5aa94f57646",
+      "slug": "kyoto---gion-the-geisha-district-16021",
+      "title": "Kyoto - Gion, the Geisha district",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "2ce79347-3eb2-452e-a30b-26ff98a60c77",
+      "slug": "kyoto---discovering-higashiyama-16013",
+      "title": "Kyoto - Discovering Higashiyama",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "1fcabdb7-f2af-4c1b-8c5c-9c73ede76247",
+      "slug": "bordeaux---contemporary-architecture-in-the-city-center-15908",
+      "title": "Bordeaux - Contemporary Architecture in the city center",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "b02906f6-2bd9-4fae-9aa0-e8232683da1a",
+      "slug": "madrid---unknown-museums-15842",
+      "title": "Madrid - Unknown Museums",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "eb30b936-4fe5-4f5e-a5a1-ce1ba2fd9680",
+      "slug": "yerevan---architectural-history-of-yerevan-15788",
+      "title": "Yerevan - Architectural history of Yerevan",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "030bb70b-2c1d-4454-a393-b9590ea028b6",
+      "slug": "paris---covered-passages-15755",
+      "title": "Paris - Covered passages",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "cd24cac8-3ad2-4dae-bafd-298baaa207a8",
+      "slug": "paris---contemporary-architecture-in-the-center-of-paris-15745",
+      "title": "Paris - Contemporary architecture in the center of Paris",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "abb7d081-f882-4d15-95bd-57973152801d",
+      "slug": "paris---art-deco-15733",
+      "title": "Paris - Art Deco",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "463e0d8b-a5c1-4d1b-aced-54f2dc981ad9",
+      "slug": "place-vendôme-district-the-parisian-classicism-style-15727",
+      "title": "Place Vendôme district, the Parisian Classicism style",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "f19bc12a-455c-4c1a-8624-f09bc659b65e",
+      "slug": "paris---the-champs-élysées-the-main-avenue-of-paris-15709",
+      "title": "Paris - The Champs-Élysées, the main avenue of Paris",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "13eff4d7-b0c5-4363-b0d7-dd91f156f13f",
+      "slug": "paris---art-nouveau-15699",
+      "title": "Paris - Art Nouveau",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "fe4fbb03-296e-41ef-a27f-54d9375d05c8",
+      "slug": "paris---around-montsouris-park-the-artist-studios-from-the-1920s-15689",
+      "title": "Paris - Around Montsouris Park: the artist studios from the 1920s",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "f51c4cb5-df4b-4214-8b64-4a0d08444172",
+      "slug": "paris---les-batignolles-how-to-build-a-new-eco-district-in-paris-15676",
+      "title": "Paris - Les Batignolles, how to build a new eco-district in Paris?",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "44a016f9-80b0-419c-93f5-c331571310a8",
+      "slug": "paris---les-marais-and-its-french-mansions-aristocratic-residences-between-courts-and-gardens-15668",
+      "title": "Paris - Les Marais and its French Mansions: Aristocratic Residences between courts and gardens",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "b4d09472-b8be-46f8-b67d-31b7d96ae809",
+      "slug": "downtown-manhattan--financial-district-south-street-seaport-battery-park-15658",
+      "title": "Downtown Manhattan- Financial District, South Street Seaport & Battery Park",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "26fee229-a8f2-4893-a9c6-c4325754a547",
+      "slug": "brasilia---university-of-brasilia-unb-15596",
+      "title": "Brasilia - University of Brasilia (UnB)",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "04c9669b-4758-466b-9b42-fa6e7d49cc0f",
+      "slug": "florence---santa-maria-novella-san-lorenzo-15570",
+      "title": "Florence - Santa Maria Novella & San Lorenzo",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "b80733c8-5a63-44e5-993d-407f7214e43b",
+      "slug": "helsinki---garden-city-in-tapiola-espoo-15463",
+      "title": "Helsinki - Garden City in Tapiola (Espoo)",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "06ab5e31-697a-418c-8428-8d01d56b2f02",
+      "slug": "helsinki---otaniemi-university-campus-in-espoo-15432",
+      "title": "Helsinki - Otaniemi University Campus in Espoo",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "db6254be-0534-4ef9-aa11-cbccc8e3a700",
+      "slug": "architectural-tours-in-copenhagen---nørrebro-enghave-brygge-holmene-havnestad-klampenborg-elsinor-humlebaek-nordhavn-and-tuborg-havn-15221",
+      "title": "Architectural tours in Copenhagen - Nørrebro, Enghave Brygge, Holmene, Havnestad, Klampenborg, Elsinor, Humlebaek, Nordhavn and Tuborg Havn",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "b9d05dc1-80bd-4395-8c89-6fced04b495a",
+      "slug": "montpellier---antigone-and-port-marianne-15072",
+      "title": "Montpellier - Antigone and Port Marianne",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "53e67455-9775-4b43-88ce-0e77fbcf8711",
+      "slug": "rome---eur-district-14980",
+      "title": "Rome - EUR District",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "ed6d2a34-457b-44d9-9039-517ad9608adf",
+      "slug": "istanbul---byzantine-majesty-14855",
+      "title": "Istanbul - Byzantine Majesty",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "515c535a-c753-4042-9620-ab2089dbe26e",
+      "slug": "casablanca---art-deco-ii-city-centre-and-old-medina-14784",
+      "title": "Casablanca - Art Deco II: City Centre And Old Medina",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "4be35686-9519-4e45-a711-a6a22777ac48",
+      "slug": "casablanca---art-deco-i-from-habous-to-liberte-14765",
+      "title": "Casablanca - Art Deco I: From Habous To Liberte",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "d3219bb9-af92-4a9f-8e31-61a532ce069c",
+      "slug": "oslo---from-fornebu-to-holmenkollen-14689",
+      "title": "Oslo - From Fornebu to Holmenkollen",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "03af6842-d9cd-4855-9f05-b391f7d100c5",
+      "slug": "oslo---city-centre-14674",
+      "title": "Oslo - City Centre",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "f07e5c70-6b38-4c60-bf48-42d20cbc02c5",
+      "slug": "hong-kong---west-kowloon-14665",
+      "title": "Hong Kong - West Kowloon",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "c258e01c-dbf6-479a-9352-f48157bf8583",
+      "slug": "singapore---brutalism-14654",
+      "title": "Singapore - Brutalism",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "ebb4b589-e980-4400-a25b-276c0d733bc4",
+      "slug": "berlin---west-berlin-14645",
+      "title": "Berlin - West Berlin",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "a669552c-53ed-42bd-a359-65e01933da8f",
+      "slug": "tokyo---aoyama-harajuku-and-omotesando-14624",
+      "title": "Tokyo - Aoyama, Harajuku and Omotesando",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "52c8b215-b2c8-4af2-b09e-dfe9e5b11419",
+      "slug": "tokyo---the-architecture-of-ginza-14614",
+      "title": "Tokyo - The architecture of Ginza",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "de36f0b6-cd17-42ac-9bde-ddb80747b754",
+      "slug": "hamburg---iba-international-building-exhibition-14561",
+      "title": "Hamburg - IBA (International Building Exhibition)",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "c7634444-e73b-4e1a-9abe-2951876846d6",
+      "slug": "hamburg---hafencity-14552",
+      "title": "Hamburg - HafenCity",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "e884f587-6c70-42e7-89c7-138539f7bcfe",
+      "slug": "jakarta---the-old-city-of-batavia-14522",
+      "title": "Jakarta - The Old City of Batavia",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "d63ab89e-5d09-4c7a-a0d9-1e1e9c8b38e7",
+      "slug": "jakarta---city-center-14517",
+      "title": "Jakarta - City Center",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "87b72b03-d609-47ee-959d-1c016f5e7785",
+      "slug": "lyon---urban-utopias-ii-la-cité-des-etoiles-and-tony-garniers-monument-to-the-deceased-soldiers-14470",
+      "title": "Lyon - Urban Utopias II: La Cité des Etoiles and Tony Garnier's Monument to the Deceased Soldiers",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "2a77c05e-80b0-4942-bead-425816346d93",
+      "slug": "lyon---urban-utopias-i-tony-garnier-and-sckyscrapers-by-maurice-leroux-14464",
+      "title": "Lyon - Urban Utopias I: Tony Garnier and Sckyscrapers by Maurice Leroux",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "ecfcbdaf-752f-4df3-860e-6a836d4e6e61",
+      "slug": "lyon---la-part-dieu---transformation-of-the-central-business-district-14457",
+      "title": "Lyon - La Part Dieu - Transformation of the Central Business District",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "c28dcaea-5154-4cb2-8768-fc1967a256b6",
+      "slug": "lyon---carré-de-soie-14450",
+      "title": "Lyon - Carré de Soie",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "fec4c36d-7e79-4153-a593-d4d1fd75767c",
+      "slug": "lyon---new-housing-projects-14444",
+      "title": "Lyon - New Housing Projects",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "e7acb4a3-8425-4203-b7d5-2d4b27fd0b12",
+      "slug": "lyon-confluence-phase-1-14436",
+      "title": "Lyon – Confluence Phase 1",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "cf452c83-c7e5-4042-aac5-8c0ef80fab7c",
+      "slug": "vienna---new-viennese-school-buildings-14431",
+      "title": "Vienna - New Viennese School Buildings",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "a685a81f-03db-4b9b-b225-a157257f3f46",
+      "slug": "vienna---the-towers-of-vienna-14429",
+      "title": "Vienna - The Towers of Vienna",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "e45de455-568b-4c2a-8454-bb536fc561fc",
+      "slug": "vienna---seaside-town-of-aspern-14427",
+      "title": "Vienna - Seaside Town of Aspern",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "731a8520-f02b-4891-ac7d-05fcf8be3311",
+      "slug": "vienna---nordbahnhof-north-railway-station-14425",
+      "title": "Vienna - Nordbahnhof (North Railway Station)",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "96d0f265-2255-4b43-9664-ed5be2432fa6",
+      "slug": "vienna---university-of-economics-and-business-and-viertel-zwei-14414",
+      "title": "Vienna - University of Economics and Business and Viertel Zwei",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "dd591c2f-b288-458c-bb3f-91ae2620a6cc",
+      "slug": "vienna---the-new-city-around-hauptbahnhof-14406",
+      "title": "Vienna - The new city around “Hauptbahnhof”",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "4782323a-f398-48d9-9148-6899242c841b",
+      "slug": "vienna---ring-road-of-the-proletariat-14397",
+      "title": "Vienna - Ring Road of the Proletariat",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "2ce6f253-3c9a-4e82-90a5-022c4040f078",
+      "slug": "vienna---red-vienna-14388",
+      "title": "Vienna - Red Vienna",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "224ede6e-56f4-439a-b436-ee9b99d12ad8",
+      "slug": "vienna---downtown-and-imperial-palace-14371",
+      "title": "Vienna - Downtown and Imperial Palace",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "995e51d9-1648-444f-9575-628d56e44cec",
+      "slug": "vienna---werkbundsiedlung-and-alt-erlaa-14369",
+      "title": "Vienna - Werkbundsiedlung and Alt Erlaa",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "b6312193-7579-4c1d-b822-f289fa4b6996",
+      "slug": "mexico-df---2-days-tour-13753",
+      "title": "Mexico D.F. - 2 days tour",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "0a307766-7ea6-4628-aa34-86ae5c7218c5",
+      "slug": "bogotá---national-university-and-salmona-13682",
+      "title": "Bogotá - National University and Salmona",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "b32ae2f8-cdc5-45bc-b8b3-bf5aae1de4ab",
+      "slug": "basel---where-tradition-meets-modernity-13448",
+      "title": "Basel - Where tradition meets modernity",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "c82b5f23-7b59-43cf-bb9a-ac3f1a09d750",
+      "slug": "medellín-el-poblado-neighborhood-financial-and-business-center-13095",
+      "title": "Medellín: El Poblado Neighborhood: Financial and Business Center",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "724655dc-9fa5-4008-a1ac-adba2e5d3386",
+      "slug": "bogotá---historical-center-13030",
+      "title": "Bogotá - Historical Center",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "a5e41bd7-f815-425c-902f-01ea0a6a0a59",
+      "slug": "seville---other-ecologies-and-public-space-gardens-orchards-landscapes-12931",
+      "title": "Seville - Other Ecologies and Public Space: Gardens, Orchards, Landscapes",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "e04893dc-2030-48da-a018-494aab85cfca",
+      "slug": "saint-petersburg---city-center-12617",
+      "title": "Saint Petersburg - City Center",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "8f3f29a5-2376-4739-aff8-5b3bf77f2361",
+      "slug": "moscow---city-center-12520",
+      "title": "Moscow - City Center",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "f2104faf-b1f8-4d47-95b1-03bb546be75b",
+      "slug": "porto---matosinhos-and-leça-da-palmeira-12478",
+      "title": "Porto - Matosinhos and Leça da Palmeira",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "68952bcc-ff6b-4089-8827-110334ec0ed3",
+      "slug": "porto---boavista-neighborhood-12477",
+      "title": "Porto - Boavista Neighborhood",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "787c3593-5e00-4eee-8bcf-3ec5ff3a0417",
+      "slug": "porto---historical-center-12474",
+      "title": "Porto - Historical Center",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "00a1e9b1-c112-4843-9016-80c2d9994dee",
+      "slug": "seville---vazquez-consuegra-tour-12459",
+      "title": "Seville - Vazquez Consuegra Tour",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "181cb51e-f18c-47ef-8dca-8cf6562af081",
+      "slug": "lisbon---axis-of-museums-12336",
+      "title": "Lisbon - Axis of museums",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "ad5c5142-36a2-4c2f-94a7-2d6ec058db3f",
+      "slug": "lisbon---classic-lisbon-12328",
+      "title": "Lisbon - Classic Lisbon",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "a0625456-8081-4e70-9e66-f0f52bf5b9b1",
+      "slug": "medellín---integrated-transportation-system-valle-de-aburra-sitva-12057",
+      "title": "Medellín - Integrated Transportation System Valle de Aburra SITVA",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "e89a5dc0-b7fa-4f57-90ff-fea4c9b6553e",
+      "slug": "medellín---northern-zone-tour-12055",
+      "title": "Medellín - Northern Zone Tour",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "0e6caa73-85a1-4dae-9a65-b1725c583bab",
+      "slug": "medellín---civic-and-sports-tour-12053",
+      "title": "Medellín - Civic and Sports Tour",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "8e18c6a6-3d8f-468c-82d4-3041c1a6bb62",
+      "slug": "medellín---traditional-center-from-villa-to-metropolis-12051",
+      "title": "Medellín - Traditional Center: From Villa to Metropolis",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "bc73f75d-50f8-457e-b87b-1121f8f73ae8",
+      "slug": "combo-tour-mexico---zacatecas-monterrey-north-mexico-11402",
+      "title": "Combo Tour Mexico - Zacatecas + Monterrey (North Mexico)",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "082f7a9a-8e3f-46ab-8119-c088fcb3b26c",
+      "slug": "combo-tour-mexico---zacatecas-guanajuato-colonial-mexico-11394",
+      "title": "Combo Tour Mexico - Zacatecas + Guanajuato: Colonial Mexico",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "5f6c4115-c4ef-4951-8a74-b053dec112f5",
+      "slug": "caracas---modernity-11330",
+      "title": "Caracas - Modernity",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "ddc12b80-25b0-43e7-bd37-e660e7c96ad2",
+      "slug": "caracas---axis-of-museums-11328",
+      "title": "Caracas - Axis of Museums",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "61e1f817-a4a9-4085-8734-b18c29546a46",
+      "slug": "caracas---a-special-district-11325",
+      "title": "Caracas - A Special District",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "5ae0eab3-49f8-4a3e-a735-29555eb1b5b0",
+      "slug": "ahmedabad---the-old-city-11298",
+      "title": "Ahmedabad - The Old City",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "0d8445b1-cc2e-42da-a4d4-5c626ad2fec6",
+      "slug": "buenos-aires---puerto-madero-11289",
+      "title": "Buenos Aires - Puerto Madero",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "bf833bc1-605c-459c-9848-dc1d09c8ce0a",
+      "slug": "utrecht---schröder-house-and-university-campus-11281",
+      "title": "Utrecht - Schröder House and University Campus",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "0af3161e-6012-440a-b6ce-1f8b91a9bb40",
+      "slug": "rotterdam---the-reconversion-of-the-docks-11274",
+      "title": "Rotterdam - The reconversion of the docks",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "0d87deee-e66f-43b2-907b-5617da979edb",
+      "slug": "rotterdam---center-and-museumpark-11268",
+      "title": "Rotterdam - Center and Museumpark",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "41862e34-7194-43f3-b4ba-604c0548acd0",
+      "slug": "amsterdam---ijburg-11261",
+      "title": "Amsterdam - IJburg",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "82b511df-1b9a-4b61-9228-067d78ef9626",
+      "slug": "amsterdam---borneo-sporenburg-and-sea-front-11253",
+      "title": "Amsterdam - Borneo Sporenburg and Sea Front",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "7bae6435-0836-47d2-92eb-8ad77cc7ccaa",
+      "slug": "milan---design-tour-11243",
+      "title": "Milan - Design Tour",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "b56de293-df31-47b5-b232-c0520f6ad619",
+      "slug": "são-paulo---modernism-11222",
+      "title": "São Paulo - Modernism",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "816e287f-35f4-4895-9a4a-d988b2bc4386",
+      "slug": "recife---the-city-and-surroundings-11216",
+      "title": "Recife - The City and Surroundings",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "6d7ab35b-c73c-4e05-9c85-064455915499",
+      "slug": "guadalajara---jalisco-natural-mexico-11203",
+      "title": "Guadalajara - Jalisco, Natural Mexico",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "8aa85477-fc65-4e6a-acbe-6b0126719785",
+      "slug": "lyon---confluence-phase-2---wwf-zero-carbon-11178",
+      "title": "Lyon - Confluence Phase 2 - WWF Zero Carbon",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "cde930a0-8185-47d6-9f6f-d27e8afd04df",
+      "slug": "venice---classic-tour-11161",
+      "title": "Venice - Classic Tour",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "f6deb904-4d96-4a79-b473-9281129904d3",
+      "slug": "venice---carlo-scarpa-tour-11160",
+      "title": "Venice - Carlo Scarpa Tour",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "a394efaf-6e36-4f7b-a57f-b7f9ff650fe3",
+      "slug": "rome---the-city-11154",
+      "title": "Rome - The City",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "446bbb31-1fee-4849-b8a1-4aa25aa8d72c",
+      "slug": "abu-dhabi---abu-dhabi-city-tour-11137",
+      "title": "Abu Dhabi - Abu Dhabi City Tour",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "1c5b4227-b057-4471-9642-ff39c8d36983",
+      "slug": "dubai---dubai-city-tour-11131",
+      "title": "Dubai - Dubai City Tour",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "5f732b12-1b11-4402-b83c-1cb98cf3b010",
+      "slug": "copenhagen---ørestad-neighborhood-11114",
+      "title": "Copenhagen - Ørestad Neighborhood",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "72e5a41e-33cd-4a82-b1b8-a1f59f6463df",
+      "slug": "tacubaya---tacubaya-neighborhood-11087",
+      "title": "Tacubaya - Tacubaya Neighborhood",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "1ec9ab23-c5fc-4653-a32c-55fde06c3da1",
+      "slug": "tlatelolco---tlatelolco-neighborhood-11079",
+      "title": "Tlatelolco - Tlatelolco Neighborhood",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "f28a93aa-0b30-4913-b00f-c66d9376e3c9",
+      "slug": "zacatecas---city-of-silver-and-quarry-11055",
+      "title": "Zacatecas - City of silver and quarry",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "916f789a-c995-4617-9d8d-06289c36a222",
+      "slug": "cancún---quintana-roo-vanguard-mexico-11046",
+      "title": "Cancún - Quintana Roo: Vanguard Mexico",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "6ad60efe-c3bd-45a1-bb8a-37254906e25d",
+      "slug": "guanajuato---city-of-legends-guanajuato-11030",
+      "title": "Guanajuato - City of legends Guanajuato",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "8f602d39-27fd-468b-9a7c-3aab5e3dc2fa",
+      "slug": "guadalajara---ruins-of-teuchitlán-11016",
+      "title": "Guadalajara - Ruins of Teuchitlán",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "dffb7add-2406-4565-91b3-d7d19fec5e20",
+      "slug": "san-sebastián---conflict-between-nature-and-artifice-10994",
+      "title": "San Sebastián - Conflict between nature and artifice",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "5f01645c-3160-4198-8564-9c4e934e06ee",
+      "slug": "granada---architecture-and-urbanism-10969",
+      "title": "Granada - Architecture and Urbanism",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "a49fe45f-d059-46b0-bd4d-6bc76c94ac8d",
+      "slug": "santiago-de-compostela---architecture-and-urbanism-10959",
+      "title": "Santiago de Compostela - Architecture and Urbanism",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "bc9b7d02-7e2a-44c1-9c4c-6c965d91a762",
+      "slug": "benidorm---architecture-and-urbanism-10951",
+      "title": "Benidorm - Architecture and Urbanism",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "2f7b1034-ef14-430f-8398-ae37fef625dd",
+      "slug": "valencia---the-harbour-and-veles-e-vents-10942",
+      "title": "Valencia - The Harbour and \"Veles e Vents\"",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "631712f8-d7db-474d-b4bd-f1a4d84ffbac",
+      "slug": "valencia---city-of-arts-and-sciences-10933",
+      "title": "Valencia - City of Arts and Sciences",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "d71f4b75-c8fa-4785-8c4b-263c31aade7b",
+      "slug": "valencia---city-center-10921",
+      "title": "Valencia - City Center",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "cc0ca08b-182f-4d99-ab66-4d59eeddbd66",
+      "slug": "bilbao---bilbao-surroundings-10908",
+      "title": "Bilbao - Bilbao Surroundings",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "8e2dab76-4a4d-4d29-b352-c8ce786a7b81",
+      "slug": "bilbao---river-deusto-and-guggenheim-10900",
+      "title": "Bilbao - River, Deusto and Guggenheim",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "97edcb30-a1e8-4ee5-a473-3359098df4eb",
+      "slug": "bilbao---old-bilbao-and-city-center-10886",
+      "title": "Bilbao - Old Bilbao and City Center",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "f368f943-93d5-4183-9b67-960a31dbc83e",
+      "slug": "seville---contemporary-architecture-i-dialogues-with-the-past-10875",
+      "title": "Seville - Contemporary Architecture I: Dialogues with the Past",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "677ec4a2-d1fe-4a9c-9067-bc3ec24c3792",
+      "slug": "seville---islamic-renaissance-and-colonial-cultural-overlapping-10860",
+      "title": "Seville - Islamic, Renaissance and Colonial: Cultural Overlapping",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "84f97387-c828-44dc-90fb-621081803901",
+      "slug": "seville---contemporary-architecture-ii-cartuja-10846",
+      "title": "Seville - Contemporary Architecture II: Cartuja",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "532c2e2a-8c08-442b-a6a1-b888e1826ccd",
+      "slug": "architecture-tour-in-lima---the-historical-center-10843",
+      "title": "Architecture tour in Lima - The Historical Center",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "68360d44-2e93-4400-96a8-af68e713b2fe",
+      "slug": "salvador---architectural-contrast-10822",
+      "title": "Salvador - Architectural contrast",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "a394eaf7-8e0d-4be5-ac43-fe4af497af08",
+      "slug": "chandigarh---city-center-and-residential-modernism-10753",
+      "title": "Chandigarh - City center and residential modernism",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "52539fa4-8902-4ac5-ab1b-b8e40637cd00",
+      "slug": "chandigarh---northern-sectors-development-10751",
+      "title": "Chandigarh - Northern Sectors development",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "5b9685ca-fbcf-43b5-ad09-a12371910da6",
+      "slug": "chandigarh---the-chandigarhs-monumental-modernism-10749",
+      "title": "Chandigarh - The Chandigarh's Monumental Modernism",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "06ccde00-87dd-4162-99b5-0bf776e84d73",
+      "slug": "ouro-preto---historical-heritage-10736",
+      "title": "Ouro Preto - Historical heritage",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "1c49eb21-5a62-41b8-a2d6-e165f08b262b",
+      "slug": "porto-alegre---historical-heritage-10710",
+      "title": "Porto Alegre - Historical heritage",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "95a7f0bd-b982-4ab6-ad8e-97e1ef7a7411",
+      "slug": "são-paulo---ibirapuera-park-10680",
+      "title": "São Paulo - Ibirapuera Park",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "b4097c09-e28a-4a95-8720-926dd4bb8155",
+      "slug": "são-paulo---city-center-10679",
+      "title": "São Paulo - City Center",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "e2dd152c-b87a-476c-ad33-6df0fa4da0fa",
+      "slug": "belo-horizonte---modernism-10666",
+      "title": "Belo Horizonte - Modernism",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "fb942bbd-a375-43ac-8226-826fe5e73570",
+      "slug": "brasilia---superquadras-superblocks-10643",
+      "title": "Brasilia - Superquadras (Superblocks)",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "cf2c9e18-7bc2-496e-a3bc-65d8a0f6da59",
+      "slug": "brasilia---axis-and-monumental-modernism-10642",
+      "title": "Brasilia - Axis and Monumental Modernism",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "9e3f0892-8e6f-4cd0-90c1-a5579d301bf9",
+      "slug": "rio-de-janeiro---contemporary-architecture-and-urban-sprawl-10608",
+      "title": "Rio de Janeiro - Contemporary Architecture and Urban Sprawl",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "ac92645e-5d12-4202-bbc1-ea8a9c509a15",
+      "slug": "rio-de-janeiro---modernism-10607",
+      "title": "Rio de Janeiro - Modernism",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "ab3c1423-380a-4f25-bb11-ea179e39cca0",
+      "slug": "rio-de-janeiro---urban-configuration-and-landscape-10606",
+      "title": "Rio de Janeiro - Urban Configuration and Landscape",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "8e007ab6-f8b8-4ad0-9117-c65054d78420",
+      "slug": "barcelona---contemporary-architecture-and-sustainability-10504",
+      "title": "Barcelona - Contemporary Architecture and Sustainability",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "540d9e3b-6de1-45b7-aea4-c575d2bf42a3",
+      "slug": "barcelona---eixample---modernism-10499",
+      "title": "Barcelona - Eixample - Modernism",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "2ffe39b2-70b9-44cd-bc95-d804df31980d",
+      "slug": "barcelona---domènech-i-montaner-modernism-10497",
+      "title": "Barcelona - Domènech i Montaner & Modernism",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "17335802-a6e6-43ae-97d8-3fcb56efb650",
+      "slug": "barcelona---montjuic-and-mies-van-der-rohe-10495",
+      "title": "Barcelona - Montjuic and Mies van der Rohe",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "a9f65a66-d226-4f96-bec6-7e7c51e0d188",
+      "slug": "barcelona---ciutadella-park---sea-front---barceloneta-10493",
+      "title": "Barcelona - Ciutadella Park - Sea Front - Barceloneta",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "66a8f75a-5500-4dc3-92e4-9f91a9055814",
+      "slug": "barcelona---forum---contemporary-architecture-22-10486",
+      "title": "Barcelona - Forum - Contemporary Architecture 22@",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "e21342d1-342b-4f0e-a770-d03fad8d7b4f",
+      "slug": "barcelona---modernism-and-gaudí-10477",
+      "title": "Barcelona - Modernism and Gaudí",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "5d181e23-e1ba-43df-ab85-66e0e62cd4cf",
+      "slug": "barcelona---gothic-quarter-ribera-and-born-10467",
+      "title": "Barcelona - Gothic Quarter, Ribera and Born",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "48f48d06-aa51-47dd-ab23-3dd9505ace8b",
+      "slug": "madrid---matadero-madrid-río-10417",
+      "title": "Madrid - Matadero & Madrid Río",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "d79f31e0-89ed-469e-8071-feec1be21a9d",
+      "slug": "manchester---city-center-10205",
+      "title": "Manchester - City Center",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "ae13999a-2242-420c-8200-ed4571d35457",
+      "slug": "marseille---cité-radieuse-of-le-corbusier-10136",
+      "title": "Marseille - Cité Radieuse of Le Corbusier",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "b94176a2-6fda-4964-81a3-1241d1a16bc4",
+      "slug": "marseille---from-saint-charles-to-la-belle-de-mai-10135",
+      "title": "Marseille - From Saint Charles to la Belle de Mai",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "42307a06-cc4e-4a5e-b910-36b4a21d6922",
+      "slug": "marseille---from-arenc-to-mucem-10134",
+      "title": "Marseille - From Arenc to MuCEM",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "c0b0fe99-b081-479f-b678-ca68c6e308a4",
+      "slug": "bordeaux---right-bank-10125",
+      "title": "Bordeaux - Right Bank",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "f0a058b1-9651-4c04-b9e4-e9214fb7e05d",
+      "slug": "bordeaux---docks-of-the-left-bank-10116",
+      "title": "Bordeaux - Docks of the Left Bank",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "bfebfc13-211f-4762-a0f7-736ec1c4c579",
+      "slug": "lyon---firminy-vert-10107",
+      "title": "Lyon - Firminy Vert",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "67f97d63-c4d1-4749-a6f8-3ea19d3d99a5",
+      "slug": "lyon---convent-sainte-marie-de-la-tourette-10100",
+      "title": "Lyon - Convent Sainte Marie de la Tourette",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "1f011ddc-e1cd-4392-b017-96dc4d7881b7",
+      "slug": "paris-modern-architecture-le-corbusier-10007",
+      "title": "Paris: Modern Architecture: Le Corbusier",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "90e22232-f506-4336-b6ee-31c6cbb74078",
+      "slug": "paris-rive-gauche-left-bank-9992",
+      "title": "Paris: Rive Gauche (Left Bank)",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "5b89782d-259e-4621-88ae-acc8e6c15502",
+      "slug": "paris-la-défense-how-to-create-a-business-district-for-paris-9991",
+      "title": "Paris: La Défense: how to create a business district for Paris?",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "e1a4a9bc-6220-494e-aeaf-38d5bfaa3665",
+      "slug": "madrid---skyscrapers-stadium-and-grand-avenue-9754",
+      "title": "Madrid - Skyscrapers, stadium and grand avenue",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "d271a5a3-220d-4374-b6ad-03f64e1f60d3",
+      "slug": "madrid---center-and-museums-9713",
+      "title": "Madrid - Center and Museums",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "070ef029-ab4b-494f-8577-a7a9c4491e51",
+      "slug": "glasgow--bank-of-the-river-clyde-9711",
+      "title": "Glasgow- Bank of the River Clyde",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "3e4153ec-611b-45f9-9cdd-20d5ca74fd36",
+      "slug": "sydney---central-business-district-cbd-9546",
+      "title": "Sydney - Central Business District (CBD)",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "e85726ff-697b-40ec-a273-2cb4c29267a4",
+      "slug": "shanghai---tradition-and-modernity-9543",
+      "title": "Shanghai - Tradition and Modernity",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "40564021-e954-4b9b-8c4c-955c9141f76a",
+      "slug": "berlin---city-center-9540",
+      "title": "Berlin - City Center",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "59e4ada7-2339-43ad-8dd4-9e0e5935f70f",
+      "slug": "glasgow---mackintosh-masterpieces-9523",
+      "title": "Glasgow - Mackintosh Masterpieces",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "edbb8763-4836-40c9-bc0a-ad97509d155d",
+      "slug": "edinburgh---gardens-and-museums-9515",
+      "title": "Edinburgh - Gardens and Museums",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "2daa6ee0-0bc6-4736-983e-9a61afa3ff65",
+      "slug": "edinburgh---old-and-new-town-9511",
+      "title": "Edinburgh - Old and New Town",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "d6a55789-8906-46db-94a3-0b3f9c88d1a8",
+      "slug": "manchester--salford-quays-9507",
+      "title": "Manchester- Salford Quays",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "839b235e-64dc-4ad1-9bfe-9d2ff94c3a45",
+      "slug": "manchester---contrasts-in-the-city-center-9504",
+      "title": "Manchester - Contrasts in the City Center",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "70f079e9-69c3-41b0-be6e-4b4e1d3482f2",
+      "slug": "london---docklands-and-canary-wharf-9497",
+      "title": "London - Docklands and Canary Wharf",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "3aa16418-a13a-4af6-bac1-df773db7fe1d",
+      "slug": "london---old-town-and-financial-district-9493",
+      "title": "London - Old Town and Financial District",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "66b98d01-9923-483a-9c09-dbe2b106cdc3",
+      "slug": "mexico-city---university-unam-9482",
+      "title": "Mexico City - University (UNAM)",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "507a6503-b210-4a00-abc7-6c4578a5b639",
+      "slug": "san-francisco---pacific-heights-9465",
+      "title": "San Francisco - Pacific Heights",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "50d06699-ddfa-4058-b999-35b578c3eed4",
+      "slug": "san-francisco---golden-gate-palace-of-fine-arts-and-presidio-9461",
+      "title": "San Francisco -  Golden Gate, Palace of Fine Arts and Presidio",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "431f5bc4-0803-4d48-b26b-d5f722fd2660",
+      "slug": "san-francisco---financial-district-9458",
+      "title": "San Francisco - Financial District",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "6fc9da1c-4925-47c0-b8b1-e014d06c2bb3",
+      "slug": "los-angeles---frank-lloyd-wright-9455",
+      "title": "Los Angeles - Frank Lloyd Wright",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "a11395b9-70c5-47e6-b776-be0932e33896",
+      "slug": "los-angeles--downtown-9451",
+      "title": "Los Angeles- Downtown",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "8ba20c55-c6bb-4bf8-b8ce-7d51b29427c2",
+      "slug": "los-angeles---silver-lake-9448",
+      "title": "Los Angeles - Silver Lake",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "06425d4e-df46-4b64-869b-9602d0bb2b13",
+      "slug": "chicago---illinois-institute-of-technology-university-9444",
+      "title": "Chicago - Illinois Institute of Technology & University",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "a00f6a5a-5d33-404d-91d3-3e4800378c40",
+      "slug": "chicago---frank-lloyd-wright-oak-park-9441",
+      "title": "Chicago - Frank Lloyd Wright & Oak Park",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "933b02da-282d-4f86-989d-efae69fd46e4",
+      "slug": "chicago--loop-9438",
+      "title": "Chicago- Loop",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "76c6b2a0-af36-4c43-986c-9635bdfbdae5",
+      "slug": "new-york---high-line-west-village-9435",
+      "title": "New York - High Line & West Village",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "a10e4ca1-9025-476d-8fdb-accc93104917",
+      "slug": "new-york---midtown---from-columbus-circle-to-lexington-9429",
+      "title": "New York - Midtown - From Columbus Circle to Lexington",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "2fda7bf2-7d58-4a80-a820-dffc4665f555",
+      "slug": "new-york---midtown-manhattan-9424",
+      "title": "New York - Midtown Manhattan",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "0e7430a4-2c2a-46cb-a691-24e7d4668fd5",
+      "slug": "new-york---lower-manhattan---from-wtc-to-cooper-union-9420",
+      "title": "New York - Lower Manhattan - From WTC to Cooper Union",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "94d78876-5d74-4038-9292-3ee0a016180c",
+      "slug": "lyon---downtown-from-fourvière-to-opera-8268",
+      "title": "Lyon - Downtown: From Fourvière to Opera",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "40478062-5afb-4142-a9a7-a0549215814b",
+      "slug": "international-furniture-fair",
+      "title": "Milan : International Furniture Fair",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "c18938c8-6054-4cdd-b934-4149a7b9c7d6",
+      "slug": "architecture-trip-tbilisi-baku",
+      "title": "Architecture trip to Tbilisi and Baku: Zaha Hadid and the others",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "952a054c-0c4b-46a3-82d1-49376dddbd96",
+      "slug": "barcelona-smart-city-expo-congress",
+      "title": "Barcelona : Smart City Expo Congress",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "df71ab89-c567-41aa-8e28-6038bf4fcd20",
+      "slug": "architecture-trip-to-kazakhstan",
+      "title": "Architecture trip to Kazakhstan",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "46a0e120-f958-4ef9-8dc3-d75bd5bc5cac",
+      "slug": "girona-barcelona-rcr",
+      "title": "Girona & Barcelona: RCR",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "67428936-1395-42c7-b352-ececbe651b4e",
+      "slug": "architecture-trip-to-china-heritage-modernity",
+      "title": "Architectural journey through China : From Ancient Heritage to Modern Marvels",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "cd23e554-1aa1-4480-b32c-fda13ad69440",
+      "slug": "architecture-trip-to-morocco",
+      "title": "Architecture trip to Morocco: earthen and contemporary architecture",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "908e55c7-6443-47ce-88ea-39f2a7b29fd4",
+      "slug": "architecture-trip-to-south-africa-cape-town",
+      "title": "South Africa: Architecture, Nature and Design",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "ca05b3a8-7e37-4109-95a7-5bde05e70ca4",
+      "slug": "spain-madrid-bilbao-and-barcelona",
+      "title": "Spain: Madrid, Bilbao and Barcelona",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "d55fbb66-c1dd-4372-9a13-d306b06a715a",
+      "slug": "architecture-trip-to-germany-bauhaus-berlin-dessau-and-postdam",
+      "title": "Architecture trip to Germany: Bauhaus (Berlin, Dessau and Postdam)",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "2bf60820-9321-4a25-96e4-d4cd46c62f4c",
+      "slug": "architecture-trip-to-hong-kong",
+      "title": "Architecture trip to Hong Kong",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "01baaa1c-b756-40c9-80e9-ae580768f263",
+      "slug": "architecture-trip-to-south-korea",
+      "title": "Architecture trip to South Korea",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "ea394f3a-ea81-4d83-82d6-d862b59b94f8",
+      "slug": "guggenheim-museum-anniversary-trip",
+      "title": "Guggenheim's Museum 60th Anniversary Trip",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "94961f26-82e2-467c-9252-bc484388fa36",
+      "slug": "architecture-trip-to-japan",
+      "title": "Architecture trip to Japan: traditional modernity",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "e1453e57-37f6-48e8-a2f6-655fd22a3c41",
+      "slug": "architecture-trip-to-budapest",
+      "title": "Architecture trip to Budapest",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "8e559d64-d32d-4db8-b28f-bfd766d6ed00",
+      "slug": "architecture-trip-to-japan-traditional-modernity",
+      "title": "Architecture trip to Japan: traditional modernity",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "5cb643c0-91dc-414c-a67f-c1dc8a16c8f8",
+      "slug": "untitled-2",
+      "title": "japan",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "b2c31fb1-066e-43ab-8d86-7c0b521dd9e9",
+      "slug": "7-day-architectural-tour-of-tokyo",
+      "title": "7-Day Architectural Tour of Tokyo",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "4b222a9f-6faa-4418-a98c-6067376be057",
+      "slug": "untitled",
+      "title": "Untitled",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "63403280-f901-47bd-8864-d3275461ceb7",
+      "slug": "paris-rive-gauche-left-bank",
+      "title": "PARIS: RIVE GAUCHE (LEFT BANK)",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "0c1f014d-bdb3-46f4-8c39-2cca7da20a8e",
+      "slug": "battersea-landscape-in-transformation",
+      "title": "BATTERSEA – LANDSCAPE IN TRANSFORMATION, FROM INDUSTRY TO THE CONTEMPORARY CITY",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "4121d813-a921-473e-bda0-0cdd03c1eda7",
+      "slug": "new-york-high-line-west-village",
+      "title": "NEW YORK – HIGH LINE & WEST VILLAGE",
+      "status": "archived",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    }
+  ]
+}

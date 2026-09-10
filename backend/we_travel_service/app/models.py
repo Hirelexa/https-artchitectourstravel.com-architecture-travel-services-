@@ -242,6 +242,9 @@ class Trip(Base):
     customizable   = Column(Boolean, default=False, nullable=True)
     duration       = Column(String, nullable=True)
     waitlist_enabled = Column(Boolean, default=False, nullable=True)
+    # True once the ES/FR versions (trip_translations) have been generated and
+    # stored. Set by the publish flow; a trip is never published without it.
+    translations_ready = Column(Boolean, default=False, nullable=True)
     created_at     = Column(DateTime(timezone=True), server_default=func.now())
     updated_at     = Column(DateTime(timezone=True), onupdate=func.now())
 
@@ -1098,6 +1101,28 @@ class TranslationCache(Base):
     target_lang     = Column(String(10), nullable=False)
     translated_text = Column(Text, nullable=False)
     created_at      = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class TripTranslation(Base):
+    """Pre-generated Spanish / French version of a trip's translatable text,
+    produced once at publish time (utils/trip_translation.py) so the public ES/FR
+    sites read a stored translation instead of translating on every request.
+
+    Only translatable fields are stored here (as a JSON object in content_json);
+    images, packages, slug, coordinates and departures are always read live from
+    the Trip row so they can never go stale."""
+    __tablename__ = "trip_translations"
+    __table_args__ = (UniqueConstraint("trip_id", "language", name="uq_trip_translation_trip_lang"),)
+
+    id           = Column(String, primary_key=True, default=generate_uuid)
+    trip_id      = Column(String, ForeignKey("trips.id", ondelete="CASCADE"), nullable=False, index=True)
+    language     = Column(String(10), nullable=False)          # ESP, FRA (matches CmsSectionTranslation)
+    content_json = Column(Text, nullable=True)                 # {field: translated value}
+    source_hash  = Column(String(64), nullable=True)           # sha256 of the English translatable fields
+    status       = Column(String(16), nullable=False, default="pending")  # ready | failed | stale | pending
+    error        = Column(Text, nullable=True)
+    created_at   = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at   = Column(DateTime(timezone=True), onupdate=func.now())
 
 
 # ════════════════════════════════════════

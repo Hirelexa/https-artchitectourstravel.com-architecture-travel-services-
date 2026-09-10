@@ -467,6 +467,9 @@ async def lifespan(app: FastAPI):
             with wetravel_engine.begin() as conn:
                 conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS customizable BOOLEAN DEFAULT FALSE"))
                 conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS duration VARCHAR"))
+                # Set true once the trip's ES/FR versions (we_travel.trip_translations)
+                # have been generated; the publish flow refuses to go live without it.
+                conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS translations_ready BOOLEAN DEFAULT FALSE"))
 
                 # Trip ID (display) + waitlist-when-sold-out toggle, set from the
                 # Create Trip wizard's Trip Basics step

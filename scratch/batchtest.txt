@@ -1,0 +1,5 @@
+C:\Users\HP\Documents\GitHub\https-artchitectourstravel.com-architecture-travel-services-\.venv\Lib\site-packages\requests\__init__.py:109: RequestsDependencyWarning: urllib3 (2.7.0) or chardet (7.6.0)/charset_normalizer (3.5.1) doesn't match a supported version!
+  warnings.warn(
+A clients5 multi-q: 200 ["Traslados al aeropuerto","Cena de bienvenida la primera noche.","Tour privado por la azotea al amanecer.","Paseo guiado por el casco antiguo.","Visita a un estudio de arquitectura en funcionamiento."]
+B googleapis gtx multi-q: 429 <html><head><meta http-equiv="content-type" content="text/html; charset=utf-8"/><title>Sorry...</title><style> body { font-family: verdana, arial, sans-serif; background-color: #fff; color: #000; }</style></head><body><div><table><tr><td><b><font face=sans-serif size=10><font color=#4285f4>G</font><font color=#ea4335>o</font><font color=#fbbc05>o</font><font color=#4285f4>g</font><font color=#34a8
+C clients5 newline: 200 '["Traslados al aeropuerto\\nCena de bienvenida la primera noche.\\nTour privado por la azotea al amanecer.\\nPaseo guiado por el casco antiguo.\\nVisita a un estudio de arquitectura en funcionamiento."]'

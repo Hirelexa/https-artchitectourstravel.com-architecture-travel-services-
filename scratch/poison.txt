@@ -1,0 +1,16 @@
+C:\Users\HP\Documents\GitHub\https-artchitectourstravel.com-architecture-travel-services-\.venv\Lib\site-packages\requests\__init__.py:109: RequestsDependencyWarning: urllib3 (2.7.0) or chardet (7.6.0)/charset_normalizer (3.5.1) doesn't match a supported version!
+  warnings.warn(
+lang: es | srclen: 2122 | src: KYOTO - DISCOVERING HIGASHIYAMA Languages available: EN SPA FR JP Customizable tour: Yes R
+   cached_translation: QUERY LENGTH LIMIT EXCEEDED. MAX ALLOWED QUERY : 500 CHARS
+lang: fr | srclen: 2122 | src: KYOTO - DISCOVERING HIGASHIYAMA Languages available: EN SPA FR JP Customizable tour: Yes R
+   cached_translation: QUERY LENGTH LIMIT EXCEEDED. MAX ALLOWED QUERY : 500 CHARS
+lang: fr | srclen: 597 | src: Breakfast. Visit the Loop, modern and historical skyscrapers: Carson Pirie Scott by L. Sul
+   cached_translation: QUERY LENGTH LIMIT EXCEEDED. MAX ALLOWED QUERY : 500 CHARS
+lang: es | srclen: 2965 | src: STOCKHOLM - ARCHITECTURE TO THE NORTH: FROM STOCKHOLM'S PARKS TO THE FUTURE Languages avai
+   cached_translation: QUERY LENGTH LIMIT EXCEEDED. MAX ALLOWED QUERY : 500 CHARS
+lang: fr | srclen: 2965 | src: STOCKHOLM - ARCHITECTURE TO THE NORTH: FROM STOCKHOLM'S PARKS TO THE FUTURE Languages avai
+   cached_translation: QUERY LENGTH LIMIT EXCEEDED. MAX ALLOWED QUERY : 500 CHARS
+
+poisoned rows: 501 | src length min/median/max: 503 1728 5000
+under 500 chars: 0 | >=500: 501
+by lang: {'es': 257, 'fr': 244}

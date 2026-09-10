@@ -1,0 +1,24 @@
+C:\Users\HP\Documents\GitHub\https-artchitectourstravel.com-architecture-travel-services-\.venv\Lib\site-packages\requests\__init__.py:109: RequestsDependencyWarning: urllib3 (2.7.0) or chardet (7.6.0)/charset_normalizer (3.5.1) doesn't match a supported version!
+  warnings.warn(
+richest: Architecture of France and Switzerland through Le Corbusier | slug architecture-of-france | substantive 106
+regenerate {'ESP': True, 'FRA': True} in 9.4s
+
+== ESP ready hash=9c5e5cc5
+  EN title: Architecture of France and Switzerland through Le Corbusier
+   ESP title: Arquitectura de Francia y Suiza a través de Le Corbusier
+  EN desc : Our coach will take you to roman aqueducts, medieval castles, master works by Le Corbusier; his last contemporary architecture projects in France and 
+   ESP desc : Nuestro autocar le llevará a acueductos romanos, castillos medievales, obras maestras de Le Corbusier; sus últimos proyectos de arquitectura contempor
+  EN hl0  : Unité d'Habitation interior & rooftop tour (Le Corbusier, Marseille)
+   ESP hl0  : Visita al interior y a la azotea de la Unité d'Habitation (Le Corbusier, Marsella)
+  EN prog0: BARCELONA-NÎMESMARSELLA | Meet participants in Barcelona. Leave on private bus for Nîmes. Duration: approx. 5 hours.
+   ESP prog0: BARCELONA-NÎMESMARSELLA | QUERY LENGTH LIMIT EXCEEDED. MAX ALLOWED QUERY : 500 CHARS
+
+== FRA ready hash=9c5e5cc5
+  EN title: Architecture of France and Switzerland through Le Corbusier
+   FRA title: L'architecture de la France et de la Suisse à travers Le Corbusier
+  EN desc : Our coach will take you to roman aqueducts, medieval castles, master works by Le Corbusier; his last contemporary architecture projects in France and 
+   FRA desc : Notre autocar vous emmènera aux aqueducs romains, aux châteaux médiévaux, aux chefs-d'œuvre de Le Corbusier ; ses derniers projets d'architecture cont
+  EN hl0  : Unité d'Habitation interior & rooftop tour (Le Corbusier, Marseille)
+   FRA hl0  : Visite intérieure et toit de l'Unité d'Habitation (Le Corbusier, Marseille)
+  EN prog0: BARCELONA-NÎMESMARSELLA | Meet participants in Barcelona. Leave on private bus for Nîmes. Duration: approx. 5 hours.
+   FRA prog0: BARCELONA-NÎMESMARSELLA | QUERY LENGTH LIMIT EXCEEDED. MAX ALLOWED QUERY : 500 CHARS

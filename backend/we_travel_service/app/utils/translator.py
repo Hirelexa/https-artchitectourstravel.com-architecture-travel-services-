@@ -35,22 +35,197 @@ def get_text_hash(text: str, target_lang: str) -> str:
     combined = f"{text.strip()}|||{target_lang.strip().lower()}"
     return hashlib.sha256(combined.encode("utf-8")).hexdigest()
 
-def translate_text_via_api(text: str, target_lang_code: str) -> str:
-    if not text.strip():
+# Substrings that mark an MT *error message* returned in place of a translation
+# (MyMemory does this for >500-char queries, invalid pairs, quota, etc.). Any
+# candidate translation containing one of these is rejected and never cached —
+# older code without this guard left ~500 such strings in translation_cache.
+_MT_ERROR_MARKERS = (
+    "QUERY LENGTH LIMIT",
+    "MYMEMORY WARNING",
+    "MAX ALLOWED QUERY",
+    "PLEASE SELECT TWO DISTINCT LANGUAGES",
+    "INVALID LANGUAGE PAIR",
+    "'EN' IS AN INVALID",
+    "IS AN INVALID SOURCE LANGUAGE",
+    "YOU USED ALL AVAILABLE FREE TRANSLATIONS",
+)
+# MyMemory rejects queries longer than this many characters.
+_MYMEMORY_MAX_CHARS = 480
+
+
+def _is_mt_error(s) -> bool:
+    if not s or not isinstance(s, str):
+        return False
+    u = s.strip().upper()
+    return any(m in u for m in _MT_ERROR_MARKERS)
+
+
+def _provider_google_at(text: str, tl: str):
+    # Same Google endpoint the original code used, but client=at instead of the
+    # heavily-throttled client=gtx (which now returns HTTP 429 for server IPs).
+    url = (
+        "https://translate.googleapis.com/translate_a/single"
+        f"?client=at&sl=en&tl={tl}&dt=t&q={urllib.parse.quote(text)}"
+    )
+    r = requests.get(url, timeout=8, verify=False)
+    if r.status_code == 200:
+        parts = r.json()[0]
+        return "".join(p[0] for p in parts if p and p[0]) or None
+    return None
+
+
+def _provider_google_clients5(text: str, tl: str):
+    r = requests.get(
+        "https://clients5.google.com/translate_a/t",
+        params={"client": "dict-chrome-ex", "sl": "en", "tl": tl, "q": text},
+        timeout=8, verify=False, headers={"User-Agent": "Mozilla/5.0"},
+    )
+    if r.status_code == 200:
+        j = r.json()
+        if isinstance(j, list) and j:
+            v = j[0]
+            return (v if isinstance(v, str) else (v[0] if isinstance(v, (list, tuple)) and v else None)) or None
+    return None
+
+
+def _provider_mymemory(text: str, tl: str):
+    if len(text) > _MYMEMORY_MAX_CHARS:
+        return None  # MyMemory would just return "QUERY LENGTH LIMIT EXCEEDED"
+    r = requests.get(
+        "https://api.mymemory.translated.net/get",
+        params={"q": text, "langpair": f"en|{tl}"}, timeout=10,
+    )
+    if r.status_code == 200:
+        body = r.json() or {}
+        if str(body.get("responseStatus")) not in ("200", "None"):
+            return None
+        out = (body.get("responseData") or {}).get("translatedText")
+        if out and not _is_mt_error(out):
+            return out
+    return None
+
+
+# clients5 first: translate.googleapis.com (client=at / gtx) now 429s under any
+# sustained load, clients5 stays up. google_at kept as a secondary.
+_PROVIDERS = (_provider_google_clients5, _provider_google_at, _provider_mymemory)
+
+_BATCH_MAX = 20
+_BATCH_URL = "https://clients5.google.com/translate_a/t"
+
+
+def translate_batch_via_api(texts: list, target_lang_code: str):
+    """Translate many strings in ONE request via clients5 multi-`q` (returns a
+    JSON array aligned to the inputs). Returns a list the same length as `texts`,
+    with None for any element that could not be translated. Falls back to
+    per-string for a chunk whose shape doesn't come back as expected.
+    """
+    if not texts:
+        return []
+    try:
+        import urllib3
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+    except Exception:  # noqa: BLE001
+        pass
+    out = [None] * len(texts)
+    for start in range(0, len(texts), _BATCH_MAX):
+        chunk = texts[start:start + _BATCH_MAX]
+        got = None
+        try:
+            params = [("client", "dict-chrome-ex"), ("sl", "en"), ("tl", target_lang_code)]
+            params += [("q", t) for t in chunk]
+            r = requests.get(params=params, url=_BATCH_URL, timeout=25, verify=False,
+                             headers={"User-Agent": "Mozilla/5.0"})
+            if r.status_code == 200:
+                j = r.json()
+                if isinstance(j, list):
+                    if len(chunk) == 1 and j:
+                        v = j[0]
+                        got = [v if isinstance(v, str) else (v[0] if isinstance(v, (list, tuple)) and v else None)]
+                    elif len(j) == len(chunk) and all(isinstance(x, str) for x in j):
+                        got = j
+        except Exception as e:  # noqa: BLE001
+            logger.warning("translate_batch chunk failed: %s", e)
+        if not got:
+            got = [translate_text_via_api(t, target_lang_code) for t in chunk]
+        for i, v in enumerate(got):
+            out[start + i] = v if (v and v.strip() and not _is_mt_error(v)) else None
+    return out
+
+
+def translate_texts_cached(db: Session, texts, lang: str | None) -> dict:
+    """Bulk translate + cache. Returns {source_text: translated_or_source}.
+
+    Cache hits are served from translation_cache; misses are batched into a few
+    HTTP calls (translate_batch_via_api) and then cached. A miss that still can't
+    be translated maps to its source text and is NOT cached (same failure policy
+    as translate_text)."""
+    result = {}
+    lang_clean = (lang or "").strip().lower()
+    code = SUPPORTED_LANGUAGES.get(lang_clean)
+    uniq = []
+    seen = set()
+    for t in texts:
+        if isinstance(t, str) and t.strip() and t not in seen:
+            seen.add(t)
+            uniq.append(t)
+    if not code or code == "en":
+        return {t: t for t in uniq}
+
+    misses = []
+    for t in uniq:
+        tc = t.strip()
+        h = get_text_hash(tc, code)
+        try:
+            cached = db.query(models.TranslationCache).filter(models.TranslationCache.text_hash == h).first()
+        except Exception:  # noqa: BLE001
+            cached = None
+        if cached:
+            result[t] = cached.translated_text
+        else:
+            misses.append((t, tc, h))
+
+    if misses:
+        outs = translate_batch_via_api([tc for _, tc, _ in misses], code)
+        for (orig, tc, h), o in zip(misses, outs):
+            if o and o.strip() and not _is_mt_error(o):
+                result[orig] = o
+                try:
+                    db.add(models.TranslationCache(
+                        text_hash=h, source_text=tc, target_lang=code, translated_text=o))
+                    db.commit()
+                except Exception:  # noqa: BLE001
+                    db.rollback()
+            else:
+                result[orig] = orig  # unresolved — return source, do not cache
+    return result
+
+
+def translate_text_via_api(text: str, target_lang_code: str):
+    """Translate via the first provider that answers. Returns the translated
+    string, or **None** if every provider failed.
+
+    Returning None (rather than the source text) is important: it lets
+    translate_text() avoid writing an untranslated English string into
+    translation_cache — that silent failure-caching is what previously froze the
+    ES/FR pages on English text during Google outages.
+    """
+    if not text or not text.strip():
         return text
     try:
         import urllib3
         urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-        
-        url = f"https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl={target_lang_code}&dt=t&q={urllib.parse.quote(text)}"
-        response = requests.get(url, timeout=5, verify=False)
-        if response.status_code == 200:
-            res_json = response.json()
-            translated = "".join([part[0] for part in res_json[0] if part and part[0]])
-            return translated
-    except Exception as e:
-        logger.error(f"Google Translate API call failed: {e}")
-    return text
+    except Exception:  # noqa: BLE001
+        pass
+    for provider in _PROVIDERS:
+        try:
+            out = provider(text, target_lang_code)
+        except Exception as e:  # noqa: BLE001
+            logger.warning("translate provider %s failed: %s", getattr(provider, "__name__", provider), e)
+            out = None
+        if out and out.strip() and not _is_mt_error(out):
+            return out
+    logger.error("All translation providers failed for %r -> %s", text[:60], target_lang_code)
+    return None
 
 def translate_text(db: Session, text: str, lang: str | None) -> str:
     if not text or not lang:
@@ -78,6 +253,12 @@ def translate_text(db: Session, text: str, lang: str | None) -> str:
 
     # 2. Call Translation Service
     translated = translate_text_via_api(text_clean, target_code)
+    if not translated or _is_mt_error(translated):
+        # Every provider failed (or returned an MT error message). Return the
+        # source unchanged so the caller still renders, but DO NOT cache it —
+        # caching English (or an error string) as the "translation" is what
+        # previously froze ES/FR pages on the wrong text permanently.
+        return text
 
     # 3. Store to Cache
     try:
