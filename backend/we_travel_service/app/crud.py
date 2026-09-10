@@ -483,6 +483,31 @@ def ensure_cms_schema(db: Session):
         db.rollback()
 
 
+# CMS translation rows are keyed by a 3-letter language code ("ENG"/"ESP"/"FRA"...).
+# The admin portal sends those codes, but the public trip sites send 2-letter
+# codes ("en"/"es"/"fr") from getSiteLang(). Without normalising, an admin edit
+# saved under "ESP" is never found for a "?lang=es" request (it becomes "ES"),
+# so the site keeps showing an auto-translated fallback instead of the edit.
+_CMS_LANG_ALIASES = {
+    "EN": "ENG", "ENG": "ENG", "ENGLISH": "ENG",
+    "ES": "ESP", "ESP": "ESP", "SPA": "ESP", "SPANISH": "ESP", "ESPANOL": "ESP",
+    "FR": "FRA", "FRA": "FRA", "FRE": "FRA", "FRENCH": "FRA", "FRANCAIS": "FRA",
+    "PT": "PORT", "PT-BR": "PORT", "PORT": "PORT", "POR": "PORT", "PORTUGUESE": "PORT",
+    "CA": "CAT", "CAT": "CAT", "CATALAN": "CAT",
+    "DE": "DEU", "DEU": "DEU", "GER": "DEU", "GERMAN": "DEU",
+    "IT": "ITA", "ITA": "ITA", "ITALIAN": "ITA",
+}
+
+
+def normalize_cms_lang(lang: Optional[str]) -> str:
+    """Map any language spelling (en/eng/english, es/esp/spanish, ...) to the
+    canonical 3-letter CMS code. Unknown values fall back to ENG."""
+    if not lang:
+        return "ENG"
+    key = str(lang).strip().upper().replace("_", "-")
+    return _CMS_LANG_ALIASES.get(key, key if len(key) == 3 else "ENG")
+
+
 class CmsPageCRUD:
     @staticmethod
     def get_all(db: Session, published_only: bool = False) -> List[models.CmsPage]:
@@ -512,7 +537,7 @@ class CmsPageCRUD:
     @staticmethod
     def upsert_section(db: Session, page: models.CmsPage, section_key: str, data: dict, lang: str = "ENG") -> models.CmsSection:
         ensure_cms_schema(db)
-        lang_code = lang.strip().upper()
+        lang_code = normalize_cms_lang(lang)
         section = (
             db.query(models.CmsSection)
             .filter(models.CmsSection.page_id == page.id, models.CmsSection.section_key == section_key)
@@ -621,7 +646,7 @@ class CmsSectionItemCRUD:
 
     @staticmethod
     def create(db: Session, section_id: str, data: dict, lang: str = "ENG") -> models.CmsSectionItem:
-        lang_code = lang.strip().upper()
+        lang_code = normalize_cms_lang(lang)
         if data.get("sort_order") is None:
             max_order = (
                 db.query(models.CmsSectionItem)
@@ -681,7 +706,7 @@ class CmsSectionItemCRUD:
 
     @staticmethod
     def update(db: Session, item: models.CmsSectionItem, data: dict, lang: str = "ENG") -> models.CmsSectionItem:
-        lang_code = lang.strip().upper()
+        lang_code = normalize_cms_lang(lang)
         if "image_url" in data and lang_code == "ENG":
             item.image_url = data["image_url"]
         if "link_url" in data and lang_code == "ENG":
@@ -3215,7 +3240,7 @@ class PublicDestinationCRUD:
 
 def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> dict:
     from . import translator
-    lang_code = lang.strip().upper()
+    lang_code = normalize_cms_lang(lang)
     sections_out = []
     
     for sec in page.sections:
@@ -3411,7 +3436,7 @@ def get_decoupled_form(db: Session, form_key: str, lang: str = "ENG") -> dict | 
         "passport": "Passport Registration Form",
     }
     
-    lang_code = lang.strip().upper()
+    lang_code = normalize_cms_lang(lang)
     title = titles.get(form_key, form_key.replace("-", " ").title())
     if lang_code != "ENG":
         from . import translator
@@ -3487,7 +3512,7 @@ def create_decoupled_field(db: Session, form_key: str, data: dict, lang: str = "
         return None
     field_model, trans_model = models_pair
     
-    lang_code = lang.strip().upper()
+    lang_code = normalize_cms_lang(lang)
     import json
     
     opts = data.get("options")
@@ -3550,7 +3575,7 @@ def update_decoupled_field(db: Session, form_key: str, field_id: str, data: dict
     if not field:
         return None
         
-    lang_code = lang.strip().upper()
+    lang_code = normalize_cms_lang(lang)
     import json
     opts = data.get("options")
     options_json = json.dumps(opts) if opts is not None else None
