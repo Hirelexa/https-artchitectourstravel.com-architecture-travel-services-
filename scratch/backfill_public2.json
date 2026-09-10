@@ -1,0 +1,490 @@
+{
+  "processed": 44,
+  "ok": 44,
+  "report": [
+    {
+      "id": "9002930b-06de-44a8-9b6e-d8f2614b2c4a",
+      "slug": "dubai-abu-dhabi-architecture-buildings",
+      "title": "Dubai and Abu Dhabi architecture",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "b576bf5c-bd47-4b3a-8239-92d9efbe3ddc",
+      "slug": "argentina",
+      "title": "Argentina",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "11c516ac-1fd6-4eab-a8ac-bef319f5d718",
+      "slug": "jakarta-the-old-city-of-batavia",
+      "title": "Jakarta: The Old City of Batavia",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "63557188-c499-496e-ac94-d8dde1b2c9f4",
+      "slug": "chinese-architecture",
+      "title": "Chinese architecture: Beijing and Shanghai",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "ea871f91-85b2-4fa6-8fad-7de4c59d36c9",
+      "slug": "ancient-indian-architecture-chandigarh-le-corbusier",
+      "title": "Indian architecture",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "1909ea3c-93cf-4cb8-9434-533c66e0543e",
+      "slug": "modern-japanese-architecture-metabolism-tadao-ando-toyoo-ito",
+      "title": "Japanese architecture",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "1fa73481-d429-46ce-9ec6-7a097b3c3a01",
+      "slug": "peru-architecture",
+      "title": "The architecture of Peru",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "9e5d73cb-9a1f-4e34-9992-1c94ad0c203c",
+      "slug": "new-york-architecture",
+      "title": "The architecture of New York & Chicago",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "d1a936d0-4a32-452d-b7e3-c7a117fc3b49",
+      "slug": "mexican-architecture-luis-barragan",
+      "title": "Mexican architecture: Luis Barragan",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "28169aaf-b48c-411b-b84b-7fa799deb359",
+      "slug": "chile-architecture-landscape",
+      "title": "Chile: the landscape architecture",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "519a0fbb-a08e-4eda-9637-2b8fbf19c4e8",
+      "slug": "brazilian-architecture-niemeyer",
+      "title": "Brazilian architecture: Brasilia, São Paulo and Rio de Janeiro",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "40ee4290-ae44-4d0d-b4b4-5f176d183105",
+      "slug": "italian-architecture",
+      "title": "Italian architecture: visit Milan, Venice, Florence and Rome",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "43a40257-4275-4fe3-8c57-ca227b828d63",
+      "slug": "cultural-activities",
+      "title": "Cultural activities",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "04bd77de-92f4-4795-8ac5-7336bb65ff3b",
+      "slug": "portuguese-architecture-of-light-alvaro-siza",
+      "title": "Portuguese architecture: Alvaro Siza and the architecture of light",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "0226a1c6-f1bc-42ec-9fc3-453d5df673a9",
+      "slug": "spanish-architecture-catalan-modernism",
+      "title": "Spanish architecture",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "f39e2fef-0976-495d-b8ea-39e6e4e5dc0f",
+      "slug": "greek-architecture",
+      "title": "The greek architecture: visit Athens, the Temple of Poseidon, Hydra, Poros and Aeginia",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "d17d401a-9128-4a02-8aee-9750e27228a4",
+      "slug": "architecture-of-france",
+      "title": "Architecture of France and Switzerland through Le Corbusier",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "0da8be24-5025-4b80-bec9-1d19e3360272",
+      "slug": "swedish-danish-architecture",
+      "title": "Danish architecture / Swedish Architecture",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "a6e57e46-979e-4632-b9df-e773030ea7d5",
+      "slug": "glasgow",
+      "title": "Glasgow and Edinburgh: Mackintosh's Modernism",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "4378e1e3-f1a0-4df2-ad53-d46d7e50dce1",
+      "slug": "switzerland-architecture-peter-zumthor",
+      "title": "Swiss architecture through Peter Zumthor",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "51278e53-2eb3-4c9e-a770-f118e49a4984",
+      "slug": "basel-architecture-ronchamp-le-corbusier",
+      "title": "Basel architecture: visit Ronchamp through Le Corbusier",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "6146ae33-cd71-44d9-a06b-86f56d17c934",
+      "slug": "dutch-architecture",
+      "title": "Dutch architecture",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "9b559596-8838-4ac2-8c1a-7bfab604c462",
+      "slug": "german-architecture-mies-van-der-rohe-bauhaus",
+      "title": "German architecture, trip through the Bauhaus",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "d68c5483-93e4-4d04-bab9-c1a8da551b92",
+      "slug": "french-architecture-firminy-le-corbusier-jean-nouvel",
+      "title": "French architecture through Le Corbusier, Jean Nouvel and Firminy",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "05d78841-9e67-476f-a3f0-bf2d82fc433a",
+      "slug": "contemporary-architecture-london-olympics",
+      "title": "The contemporary architecture of London at the Olympics",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "d2fa44db-91fb-4c95-99ea-ff6518ddd465",
+      "slug": "trip-architecture-south-of-france",
+      "title": "Architectural trip to South of France: Marseille, Château Lacoste (Aix-en-Provence), Nice",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "b9670ba7-6c09-4134-99de-bfaa76e53c22",
+      "slug": "architectural-trip-to-brazil",
+      "title": "Architectural Trip to Brazil - Special Inhotim Edition",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "25f453e2-47a6-4e29-903a-621332388a3b",
+      "slug": "architecture-trip-to-japan-2",
+      "title": "Architecture trip to Japan: Tradition + Contemporary",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "0af6c119-61b6-4344-9c51-a0cdfae2a496",
+      "slug": "architectural-trip-to-seattle-and-vancouver",
+      "title": "Architectural trip to Seattle & Vancouver",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "8b327705-0ca9-47e4-af54-4c5591a9fefa",
+      "slug": "workshop-for-architectours-in-venice-2023",
+      "title": "Urban Workshop Venice 2023",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "6d1ae084-f326-49f2-9f59-5f3355b4ce01",
+      "slug": "architecture-trip-andalusia",
+      "title": "Architectural Trip to Andalusia: Seville, Cadiz, Cordoba, Granada and Malaga",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "fd377fa1-08ac-4173-9ef0-27944d253bb3",
+      "slug": "architecture-trip-to-andalusia-an-architecture-of-the-senses",
+      "title": "Architecture trip to Andalusia, an architecture of the senses",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "d85a83dc-0a7d-465b-aa58-da9d770a62eb",
+      "slug": "architecture-trip-to-oslo-norway",
+      "title": "Architectural trip to Oslo, Norway",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "de9b6982-9365-4f2f-8ce1-7dc3b779f8a9",
+      "slug": "architecture-trip-to-helsinki-alvar-aalto",
+      "title": "Architecture trip to Finland: Aino, Alvar and Elissa Aalto",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "9d49af01-09a1-454e-9b77-936c906b3eb8",
+      "slug": "milan-salone-del-mobile",
+      "title": "Milan & Salone del Mobile 2026",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "2a215ceb-5385-4b8d-a9d6-ac719effcd15",
+      "slug": "architecture-trip-to-chicago",
+      "title": "Architecture trip to Chicago: Frank Lloyd Wright and Mies van der Rohe",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "6e2b3a72-35f8-4e6d-9c77-8a9495acb21f",
+      "slug": "study-trip-to-copenhagen-2023",
+      "title": "Study Trip to Copenhagen",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "2b913cbb-5289-42ab-acff-284097d453fa",
+      "slug": "professional-architectural-trip-to-barcelona-uia-congress-special-architectural-tours",
+      "title": "Professional architectural trip to Barcelona: UIA Congress, special architectural tours & cultural immersion",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "126e5691-3123-499c-9e63-12d3458dd320",
+      "slug": "venice-biennale-architecture-2025",
+      "title": "Venice Architecture Biennale 2025",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "c3775987-81b3-48cc-b898-5e43cbf2ed42",
+      "slug": "architecture-trip-to-argentinauruguay",
+      "title": "Architectural Trip to Argentina + Uruguay: Two shores, one modernity",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "5976c933-875b-4b4d-a207-1dc996acbb1a",
+      "slug": "venice-art-biennale-architecture-2024",
+      "title": "Venice & Biennale Arte 2024",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "588ce579-023f-4c73-af57-65a4ecd00979",
+      "slug": "a-journey-through-moroccan-architecture-rabat-casablanca-marrakech",
+      "title": "A journey through Moroccan architecture, Casablanca & Rabat",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "0833b14b-f5e3-4546-93b3-732ad9d22ad1",
+      "slug": "architecture-trip-to-dubai-and-abu-dhabi",
+      "title": "Architectural trip to Qatar and the Emirates",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    },
+    {
+      "id": "f0620a6c-5dac-411e-8dab-7730847035ee",
+      "slug": "trip-of-architecture-and-design-milan",
+      "title": "Milan, Architecture and Design 2024",
+      "status": "active",
+      "results": {
+        "ESP": true,
+        "FRA": true
+      },
+      "errors": {}
+    }
+  ]
+}

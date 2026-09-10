@@ -1,0 +1,9 @@
+C:\Users\HP\Documents\GitHub\https-artchitectourstravel.com-architecture-travel-services-\.venv\Lib\site-packages\requests\__init__.py:109: RequestsDependencyWarning: urllib3 (2.7.0) or chardet (7.6.0)/charset_normalizer (3.5.1) doesn't match a supported version!
+  warnings.warn(
+len: 874
+--- mymemory raw ---
+200 {"responseData":{"translatedText":"QUERY LENGTH LIMIT EXCEEDED. MAX ALLOWED QUERY : 500 CHARS"},"quotaFinished":null,"mtLangSupported":null,"responseDetails":"QUERY LENGTH LIMIT EXCEEDED. MAX ALLOWED 
+--- _provider_mymemory -> None
+--- _provider_google_clients5 -> 'BARCELONA-NIMES-MARSELLA | Reúnete con los participantes en Barcelona por la mañana. Salida en autobús privado hacia Nimes, haciendo parada en el camino para v
+--- _provider_google_at -> None
+--- translate_text_via_api -> 'BARCELONA-NIMES-MARSELLA | Reúnete con los participantes en Barcelona por la mañana. Salida en autobús privado hacia Nimes, haciendo parada en el camino para v

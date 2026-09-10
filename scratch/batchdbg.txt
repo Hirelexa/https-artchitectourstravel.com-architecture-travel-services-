@@ -1,0 +1,11 @@
+C:\Users\HP\Documents\GitHub\https-artchitectourstravel.com-architecture-travel-services-\.venv\Lib\site-packages\requests\__init__.py:109: RequestsDependencyWarning: urllib3 (2.7.0) or chardet (7.6.0)/charset_normalizer (3.5.1) doesn't match a supported version!
+  warnings.warn(
+total strings: 132 | max len: 745
+strings >500 chars: 3
+  - 521 | Meet participants in Barcelona. Leave on private bus for Nîmes. Duration: approx
+  - 745 | Breakfast and check out of La Tourette convent, collect luggage.Leave by bus for
+  - 591 | Breakfast. Morning visits: La Chaux-de- Fonds, birthplace of Le Corbusier, where
+cache rows with 'QUERY LENGTH LIMIT%' translation: 501
+cache rows with 'MYMEMORY%': 0
+  batch-> 'Conoce a los participantes en Barcelona. Salida en autobús privado hacia Nimes. Duración: aprox. 5 
+  batch-> "Desayuno y salida del convento de La Tourette, recogida de equipaje. Salida en autobús hacia Roncha

@@ -1,0 +1,57 @@
+C:\Users\HP\Documents\GitHub\https-artchitectourstravel.com-architecture-travel-services-\.venv\Lib\site-packages\requests\__init__.py:109: RequestsDependencyWarning: urllib3 (2.7.0) or chardet (7.6.0)/charset_normalizer (3.5.1) doesn't match a supported version!
+  warnings.warn(
+ok    A journey through Moroccan architecture, Cas  a-journey-through-moroccan-architecture-rabat-casablanca-marrakech
+ok    Architectural Trip to Andalusia: Seville, Ca  architecture-trip-andalusia
+ok    Architectural Trip to Argentina + Uruguay: T  architecture-trip-to-argentinauruguay
+ok    Architectural Trip to Brazil - Special Inhot  architectural-trip-to-brazil
+ok    Architectural trip to Oslo, Norway            architecture-trip-to-oslo-norway
+ok    Architectural trip to Qatar and the Emirates  architecture-trip-to-dubai-and-abu-dhabi
+ok    Architectural trip to Seattle & Vancouver     architectural-trip-to-seattle-and-vancouver
+ok    Architectural trip to South of France: Marse  trip-architecture-south-of-france
+ok    Architecture of France and Switzerland throu  architecture-of-france
+ok    Architecture trip to Andalusia, an architect  architecture-trip-to-andalusia-an-architecture-of-the-senses
+ok    Architecture trip to Chicago: Frank Lloyd Wr  architecture-trip-to-chicago
+ok    Architecture trip to Finland: Aino, Alvar an  architecture-trip-to-helsinki-alvar-aalto
+ok    Architecture trip to Japan: Tradition + Cont  architecture-trip-to-japan-2
+ok    Argentina                                     argentina
+ok    Basel architecture: visit Ronchamp through L  basel-architecture-ronchamp-le-corbusier
+ok    Brazilian architecture: Brasilia, São Paulo   brazilian-architecture-niemeyer
+ok    Chile: the landscape architecture             chile-architecture-landscape
+ok    Chinese architecture: Beijing and Shanghai    chinese-architecture
+ok    Cultural activities                           cultural-activities
+ok    Danish architecture / Swedish Architecture    swedish-danish-architecture
+ok    Dubai and Abu Dhabi architecture              dubai-abu-dhabi-architecture-buildings
+ok    Dutch architecture                            dutch-architecture
+ok    French architecture through Le Corbusier, Je  french-architecture-firminy-le-corbusier-jean-nouvel
+ok    German architecture, trip through the Bauhau  german-architecture-mies-van-der-rohe-bauhaus
+ok    Glasgow and Edinburgh: Mackintosh's Modernis  glasgow
+ok    Indian architecture                           ancient-indian-architecture-chandigarh-le-corbusier
+ok    Italian architecture: visit Milan, Venice, F  italian-architecture
+ok    Jakarta: The Old City of Batavia              jakarta-the-old-city-of-batavia
+ok    Japanese architecture                         modern-japanese-architecture-metabolism-tadao-ando-toyoo-ito
+ok    Mexican architecture: Luis Barragan           mexican-architecture-luis-barragan
+ok    Milan & Salone del Mobile 2026                milan-salone-del-mobile
+ok    Milan, Architecture and Design 2024           trip-of-architecture-and-design-milan
+ok    Portuguese architecture: Alvaro Siza and the  portuguese-architecture-of-light-alvaro-siza
+ok    Professional architectural trip to Barcelona  professional-architectural-trip-to-barcelona-uia-congress-special-architectural-tours
+ok    Spanish architecture                          spanish-architecture-catalan-modernism
+ok    Study Trip to Copenhagen                      study-trip-to-copenhagen-2023
+ok    Swiss architecture through Peter Zumthor      switzerland-architecture-peter-zumthor
+ok    The architecture of New York & Chicago        new-york-architecture
+ok    The architecture of Peru                      peru-architecture
+ok    The contemporary architecture of London at t  contemporary-architecture-london-olympics
+ok    The greek architecture: visit Athens, the Te  greek-architecture
+ok    Urban Workshop Venice 2023                    workshop-for-architectours-in-venice-2023
+ok    Venice & Biennale Arte 2024                   venice-art-biennale-architecture-2024
+ok    Venice Architecture Biennale 2025             venice-biennale-architecture-2025
+
+-- archived trips: must be hidden on all sites --
+  ok    7-Day Architectural Tour of Tokyo             detail_http=404  in_any_list=False
+  ok    7-Day Recorrido arquitectónico por Tokyo      detail_http=404  in_any_list=False
+  ok    A journey through Moroccan architecture, Cas  detail_http=404  in_any_list=False
+  ok    Abu Dhabi - Abu Dhabi City Tour               detail_http=404  in_any_list=False
+  ok    Ahmedabad - The Old City                      detail_http=404  in_any_list=False
+
+======================================================================
+public trips: 44   fully OK: 44   with problems: 0
+======================================================================

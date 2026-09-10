@@ -373,6 +373,7 @@ class TripUpdate(BaseModel):
 class TripResponse(TripBase):
     id: str
     trip_ref: Optional[str] = None
+    translations_ready: Optional[bool] = False
     created_at: datetime
     updated_at: Optional[datetime] = None
     packages: List[TripPackageResponse] = []

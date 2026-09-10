@@ -904,6 +904,7 @@ class TripCRUD:
         db.query(models.TripPublishNotification).filter(models.TripPublishNotification.trip_id == trip.id).delete()
         db.query(models.TripReview).filter(models.TripReview.trip_id == trip.id).delete()
         db.query(models.Resource).filter(models.Resource.trip_id == trip.id).delete()
+        db.query(models.TripTranslation).filter(models.TripTranslation.trip_id == trip.id).delete()
 
         tour_ids = [
             row[0] for row in
