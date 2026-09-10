@@ -1028,7 +1028,8 @@ def upsert_cms_section(page_slug: str, section_key: str, data_in: schemas.CmsSec
         "subtitle": trans.subtitle if trans else sec.subtitle,
         "body": trans.body if trans else sec.body,
         "image_url": trans.image_url if (trans and trans.image_url is not None) else sec.image_url,
-        "sort_order": sec.sort_order,
+        "media_json": getattr(sec, "media_json", None),
+        "sort_order": sec.sort_order if sec.sort_order is not None else 0,
         "items": []
     }
     res["image_url"] = sanitize_url(res["image_url"], request)

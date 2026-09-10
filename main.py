@@ -132,6 +132,7 @@ async def lifespan(app: FastAPI):
                 for tours_tbl in ("testimonials", "event_offers", "event_categories", "event_process_steps"):
                     conn.execute(tours_text(f"ALTER TABLE tours.{tours_tbl} ADD COLUMN IF NOT EXISTS language VARCHAR(10) NOT NULL DEFAULT 'ENG'"))
                 conn.execute(tours_text("ALTER TABLE tours.inquiries ADD COLUMN IF NOT EXISTS brevo_contact_id VARCHAR(64)"))
+                conn.execute(tours_text("ALTER TABLE tours.cms_sections ADD COLUMN IF NOT EXISTS media_json TEXT"))
         except Exception as migration_error:
             print(f"[Warning] Migration for tours.*.language failed: {migration_error}")
         ToursBase.metadata.create_all(bind=tours_engine)
@@ -466,6 +467,9 @@ async def lifespan(app: FastAPI):
             with wetravel_engine.begin() as conn:
                 conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS customizable BOOLEAN DEFAULT FALSE"))
                 conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS duration VARCHAR"))
+                # Set true once the trip's ES/FR versions (we_travel.trip_translations)
+                # have been generated; the publish flow refuses to go live without it.
+                conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS translations_ready BOOLEAN DEFAULT FALSE"))
 
                 # Trip ID (display) + waitlist-when-sold-out toggle, set from the
                 # Create Trip wizard's Trip Basics step
@@ -497,6 +501,7 @@ async def lifespan(app: FastAPI):
                 conn.execute(text("ALTER TABLE we_travel.discounts ADD COLUMN IF NOT EXISTS valid_before_days_from_trip_start INTEGER"))
                 conn.execute(text("ALTER TABLE we_travel.discounts ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT now()"))
                 conn.execute(text("ALTER TABLE we_travel.bookings ADD COLUMN IF NOT EXISTS discount_id VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.cms_sections ADD COLUMN IF NOT EXISTS media_json TEXT"))
 
                 # Base backfill updates
                 conn.execute(text("UPDATE we_travel.trips SET customizable = TRUE WHERE customizable IS NULL OR customizable = FALSE"))

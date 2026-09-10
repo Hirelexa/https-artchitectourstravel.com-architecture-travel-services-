@@ -36,7 +36,18 @@ def list_public_tours(
     ]
     if lang:
         from ...utils.translator import translate_trip_list_item
-        data = [translate_trip_list_item(db, item, lang) for item in data]
+        from ...utils.trip_translation import get_ready_overlay
+        translated = []
+        for t, item in zip(trips, data):
+            # Prefer the version translated once at publish time; fall back to the
+            # on-the-fly translator for trips with no stored translation yet.
+            overlay = get_ready_overlay(db, t.id, lang, list_only=True)
+            if overlay:
+                item = {**item, **overlay}
+            else:
+                item = translate_trip_list_item(db, item, lang)
+            translated.append(item)
+        data = translated
     return {"data": data, "meta": {"total": total, "page": page, "limit": limit}}
 
 
@@ -51,7 +62,14 @@ def get_public_tour(slug: str, site: Optional[str] = None, lang: Optional[str] =
         return JSONResponse(status_code=404, content={"error": "Tour not found"})
     detail = trip_to_public_detail(trip, PublicTourCRUD.related_slugs(db, trip), db)
     if lang:
-        from ...utils.translator import translate_trip_detail
-        detail = translate_trip_detail(db, detail, lang)
+        from ...utils.trip_translation import get_ready_overlay
+        overlay = get_ready_overlay(db, trip.id, lang)
+        if overlay:
+            # Stored translation (generated once at publish); non-translatable
+            # fields stay live from the trip row.
+            detail = {**detail, **overlay}
+        else:
+            from ...utils.translator import translate_trip_detail
+            detail = translate_trip_detail(db, detail, lang)
     return detail
 

@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -10,6 +12,8 @@ from ...services import TripService, EmailService
 from ...middleware.auth import get_current_user
 from ...models import User, UserRole
 from ...realtime.publisher import enqueue_and_broadcast
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -83,6 +87,7 @@ def get_trip(trip_id: str, lang: Optional[str] = None, db: Session = Depends(get
 def update_trip(
     trip_id: str,
     data: schemas.TripUpdate,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -90,6 +95,14 @@ def update_trip(
     if not trip:
         raise HTTPException(status_code=404, detail="Trip not found")
     trip = TripService.update_trip(db, trip, data.model_dump(exclude_none=True))
+    # If the English translatable content changed, flag the stored ES/FR versions
+    # stale and refresh them in the background — the last good version keeps
+    # serving meanwhile. No-op for trips with no stored translations.
+    try:
+        from ...utils.trip_translation import mark_stale_if_source_changed
+        mark_stale_if_source_changed(db, trip, background_tasks)
+    except Exception:  # noqa: BLE001
+        logger.exception("trip %s translation staleness check failed", trip_id)
     enqueue_and_broadcast(db, "trip.updated", _trip_event_payload(trip))
     return trip
 
@@ -115,11 +128,64 @@ def publish_trip(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    trip = TripCRUD.get_by_id(db, trip_id)
+    if not trip:
+        raise HTTPException(status_code=404, detail="Trip not found")
+
+    # Generate + store the Spanish / French versions BEFORE the trip goes live.
+    # The trip is NOT published if a required language version cannot be produced.
+    from ...utils.trip_translation import regenerate_trip_translations
+    results = regenerate_trip_translations(db, trip)
+    if not all(results.values()):
+        failed = [lang for lang, ok in results.items() if not ok]
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": (
+                    f"Trip not published — translation failed for: {', '.join(failed)}. "
+                    f"Retry with POST /api/v1/trips/{trip_id}/translations, then publish again."
+                ),
+                "translations": results,
+            },
+        )
+
     trip, should_notify = TripService.publish_trip(db, trip_id)
+    TripCRUD.update(db, trip, {"translations_ready": True})
     enqueue_and_broadcast(db, "trip.updated", _trip_event_payload(trip))
     if should_notify:
         background_tasks.add_task(EmailService.notify_new_trip_background, trip.id)
     return trip
+
+
+@router.get("/{trip_id}/translations")
+def get_trip_translations(
+    trip_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Stored ES/FR versions + per-language status (ready | failed | stale | pending)."""
+    if not TripCRUD.get_by_id(db, trip_id):
+        raise HTTPException(status_code=404, detail="Trip not found")
+    from ...utils.trip_translation import list_trip_translations
+    return {"trip_id": trip_id, "translations": list_trip_translations(db, trip_id)}
+
+
+@router.post("/{trip_id}/translations")
+def generate_trip_translations(
+    trip_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """(Re)generate and store the ES/FR versions now — used to retry a failed
+    publish or to backfill an already-published trip. Does not change trip status."""
+    trip = TripCRUD.get_by_id(db, trip_id)
+    if not trip:
+        raise HTTPException(status_code=404, detail="Trip not found")
+    from ...utils.trip_translation import regenerate_trip_translations
+    results = regenerate_trip_translations(db, trip)
+    if all(results.values()):
+        TripCRUD.update(db, trip, {"translations_ready": True})
+    return {"trip_id": trip_id, "results": results}
 
 
 @router.post("/{trip_id}/packages", response_model=schemas.TripPackageResponse, status_code=201)

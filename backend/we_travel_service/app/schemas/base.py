@@ -373,6 +373,7 @@ class TripUpdate(BaseModel):
 class TripResponse(TripBase):
     id: str
     trip_ref: Optional[str] = None
+    translations_ready: Optional[bool] = False
     created_at: datetime
     updated_at: Optional[datetime] = None
     packages: List[TripPackageResponse] = []
@@ -1372,8 +1373,8 @@ class CmsSectionResponse(BaseModel):
     body: Optional[str] = None
     image_url: Optional[str] = None
     media_json: Optional[str] = None
-    sort_order: int
-    updated_at: datetime
+    sort_order: Optional[int] = 0
+    updated_at: Optional[datetime] = None
     items: List[CmsSectionItemResponse] = []
 
     class Config:
