@@ -46,10 +46,16 @@ def optional_customer_login(authorization: str | None = Header(None)) -> str | N
 
 
 def _cfg_by_slug(db: Session, slug: str, *, published_only: bool = False) -> models.MOTTripConfig:
-    q = db.query(models.MOTTripConfig).filter(models.MOTTripConfig.slug == slug)
+    q = db.query(models.MOTTripConfig).filter(
+        models.MOTTripConfig.slug == slug,
+        models.MOTTripConfig.trip_id == None,
+    )
     cfg = q.first()
     if not cfg:
-        cfg = db.query(models.MOTTripConfig).filter(models.MOTTripConfig.id == slug).first()
+        cfg = db.query(models.MOTTripConfig).filter(
+            models.MOTTripConfig.id == slug,
+            models.MOTTripConfig.trip_id == None,
+        ).first()
     if not cfg:
         raise HTTPException(status_code=404, detail="MOT trip not found")
     if published_only and (
