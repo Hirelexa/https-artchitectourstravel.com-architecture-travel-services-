@@ -11,6 +11,7 @@ import json
 import logging
 import os
 from datetime import date, datetime
+from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy.orm import Session
