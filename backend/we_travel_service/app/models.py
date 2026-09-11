@@ -1404,6 +1404,27 @@ class MOTTripConfig(Base):
                               order_by="MOTItineraryDay.day_number")
     highlights = relationship("MOTHighlight", back_populates="config", cascade="all, delete-orphan",
                               order_by="MOTHighlight.sort_order")
+    translations = relationship("MOTTripTranslation", back_populates="config", cascade="all, delete-orphan")
+
+
+class MOTTripTranslation(Base):
+    """Pre-generated Spanish / French version of an MOT trip's translatable text,
+    produced once at publish/save time so the public ES/FR sites read a stored
+    translation instead of calling the translation API on every request."""
+    __tablename__ = "mot_trip_translations"
+    __table_args__ = (UniqueConstraint("config_id", "language", name="uq_mot_trip_translation_config_lang"),)
+
+    id           = Column(String, primary_key=True, default=generate_uuid)
+    config_id    = Column(String, ForeignKey("mot_trip_configs.id", ondelete="CASCADE"), nullable=False, index=True)
+    language     = Column(String(10), nullable=False)          # ESP, FRA
+    content_json = Column(Text, nullable=True)                 # {field: translated value}
+    source_hash  = Column(String(64), nullable=True)           # sha256 of English translatable fields
+    status       = Column(String(16), nullable=False, default="pending")  # ready | failed | stale | pending
+    error        = Column(Text, nullable=True)
+    created_at   = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at   = Column(DateTime(timezone=True), onupdate=func.now())
+
+    config = relationship("MOTTripConfig", back_populates="translations")
 
 
 class MOTItineraryDay(Base):

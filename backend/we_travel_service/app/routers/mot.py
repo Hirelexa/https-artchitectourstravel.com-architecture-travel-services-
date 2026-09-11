@@ -114,18 +114,37 @@ def _apply_write(db: Session, cfg: models.MOTTripConfig, body: S.MOTTripWriteBas
 #  PUBLIC — storefront + booking (unauthenticated)
 # ════════════════════════════════════════════════════════════════════════
 @router.get("/public/trips", response_model=list[S.MOTTripListItem])
-def public_list_trips(db: Session = Depends(get_db)):
-    # Published MOT trips + eligible regular trips (price + dates) as
-    # "make your own" starting points.
-    return [S.MOTTripListItem(**item) for item in svc.list_public_trips(db)]
+def public_list_trips(lang: Optional[str] = Query(None), db: Session = Depends(get_db)):
+    # Published MOT trips
+    items = svc.list_public_trips(db)
+    if lang:
+        from ..utils.mot_translation import get_ready_mot_overlay, translate_mot_trip_list_item
+        translated = []
+        for item in items:
+            overlay = get_ready_mot_overlay(db, item["id"], lang, list_only=True)
+            if overlay:
+                item = {**item, **overlay}
+            else:
+                item = translate_mot_trip_list_item(db, item, lang)
+            translated.append(item)
+        items = translated
+    return [S.MOTTripListItem(**item) for item in items]
 
 
 @router.get("/public/trips/{slug}", response_model=S.MOTTripPublicOut)
-def public_get_trip(slug: str, db: Session = Depends(get_db)):
+def public_get_trip(slug: str, lang: Optional[str] = Query(None), db: Session = Depends(get_db)):
     cfg = svc.get_or_materialise_config(db, slug)
     if not cfg or cfg.status != models.MOTTripStatus.PUBLISHED or not cfg.is_mot_enabled:
         raise HTTPException(status_code=404, detail="MOT trip not found")
-    return S.MOTTripPublicOut(**svc.serialize_trip(cfg))
+    data = svc.serialize_trip(cfg)
+    if lang:
+        from ..utils.mot_translation import get_ready_mot_overlay, translate_mot_trip_detail
+        overlay = get_ready_mot_overlay(db, cfg.id, lang)
+        if overlay:
+            data = {**data, **overlay}
+        else:
+            data = translate_mot_trip_detail(db, data, lang)
+    return S.MOTTripPublicOut(**data)
 
 
 @router.get("/public/trips/{slug}/available-dates", response_model=S.MOTAvailableDatesOut)
@@ -217,6 +236,11 @@ def admin_create_trip(body: S.MOTTripCreate, db: Session = Depends(get_db)):
     db.add(cfg)
     db.commit()
     db.refresh(cfg)
+    try:
+        from ..utils.mot_translation import regenerate_mot_trip_translations
+        regenerate_mot_trip_translations(db, cfg)
+    except Exception as exc:
+        logger.warning("Auto-translation on create MOT trip %s failed: %s", cfg.id, exc)
     return S.MOTTripAdminOut(**svc.serialize_trip(cfg))
 
 
@@ -235,6 +259,11 @@ def admin_update_trip(trip_id: str, body: S.MOTTripUpdate, db: Session = Depends
     _apply_write(db, cfg, body)
     db.commit()
     db.refresh(cfg)
+    try:
+        from ..utils.mot_translation import regenerate_mot_trip_translations
+        regenerate_mot_trip_translations(db, cfg)
+    except Exception as exc:
+        logger.warning("Auto-translation on update MOT trip %s failed: %s", cfg.id, exc)
     return S.MOTTripAdminOut(**svc.serialize_trip(cfg))
 
 
@@ -261,7 +290,27 @@ def admin_publish_trip(trip_id: str, publish: bool = True, db: Session = Depends
         cfg.is_mot_enabled = True
     db.commit()
     db.refresh(cfg)
+    try:
+        from ..utils.mot_translation import regenerate_mot_trip_translations
+        regenerate_mot_trip_translations(db, cfg)
+    except Exception as exc:
+        logger.warning("Auto-translation on publish MOT trip %s failed: %s", cfg.id, exc)
     return S.MOTTripAdminOut(**svc.serialize_trip(cfg))
+
+
+@router.get("/admin/trips/{trip_id}/translations", dependencies=[Depends(require_admin)])
+def get_mot_trip_translations(trip_id: str, db: Session = Depends(get_db)):
+    cfg = _cfg_by_id(db, trip_id)
+    from ..utils.mot_translation import list_mot_trip_translations
+    return {"config_id": cfg.id, "translations": list_mot_trip_translations(db, cfg.id)}
+
+
+@router.post("/admin/trips/{trip_id}/translations", dependencies=[Depends(require_admin)])
+def generate_mot_trip_translations(trip_id: str, db: Session = Depends(get_db)):
+    cfg = _cfg_by_id(db, trip_id)
+    from ..utils.mot_translation import regenerate_mot_trip_translations
+    results = regenerate_mot_trip_translations(db, cfg)
+    return {"config_id": cfg.id, "results": results}
 
 
 @router.put("/admin/trips/{trip_id}/addons", response_model=list[S.MOTAddonOut],
@@ -286,6 +335,11 @@ def admin_put_addons(trip_id: str, rows: list[S.MOTAddonIn], db: Session = Depen
         target.sort_order = r.sort_order or i
     db.commit()
     db.refresh(cfg)
+    try:
+        from ..utils.mot_translation import regenerate_mot_trip_translations
+        regenerate_mot_trip_translations(db, cfg)
+    except Exception:
+        pass
     return [S.MOTAddonOut(**svc._addon(a)) for a in sorted(cfg.addons, key=lambda x: x.sort_order or 0)]
 
 
@@ -309,6 +363,11 @@ def admin_put_itinerary(trip_id: str, rows: list[S.MOTItineraryDayIn], db: Sessi
         target.image_url = r.image_url
     db.commit()
     db.refresh(cfg)
+    try:
+        from ..utils.mot_translation import regenerate_mot_trip_translations
+        regenerate_mot_trip_translations(db, cfg)
+    except Exception:
+        pass
     return [S.MOTItineraryDayOut(**svc._day(d)) for d in sorted(cfg.itinerary, key=lambda x: x.day_number or 0)]
 
 
@@ -332,6 +391,11 @@ def admin_put_highlights(trip_id: str, rows: list[S.MOTHighlightIn], db: Session
         target.image_url = r.image_url
     db.commit()
     db.refresh(cfg)
+    try:
+        from ..utils.mot_translation import regenerate_mot_trip_translations
+        regenerate_mot_trip_translations(db, cfg)
+    except Exception:
+        pass
     return [S.MOTHighlightOut(**svc._hl(h)) for h in sorted(cfg.highlights, key=lambda x: x.sort_order or 0)]
 
 
