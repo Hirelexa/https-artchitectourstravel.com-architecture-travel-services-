@@ -37,12 +37,21 @@ async def search_booking_hotels(
                     "x-rapidapi-host": RAPIDAPI_BOOKING_HOST
                 }
                 dest_res = await client.get(dest_url, params={"query": city}, headers=headers)
+                if dest_res.status_code != 200:
+                    logger.warning(
+                        f"[Booking.com API] searchDestination failed for city={city}: "
+                        f"HTTP {dest_res.status_code} {dest_res.text[:300]}. Using structured fallbacks."
+                    )
                 if dest_res.status_code == 200:
                     dest_data = dest_res.json()
                     dest_id = None
                     if isinstance(dest_data, dict) and dest_data.get("data"):
                         dest_id = dest_data["data"][0].get("dest_id")
-                    
+                    else:
+                        logger.warning(
+                            f"[Booking.com API] searchDestination returned no data for city={city}: {dest_data}"
+                        )
+
                     if dest_id:
                         # 2. Search hotels using dest_id
                         search_url = f"https://{RAPIDAPI_BOOKING_HOST}/api/v1/hotels/searchHotels"
@@ -60,6 +69,11 @@ async def search_booking_hotels(
                             "currency_code": "EUR"
                         }
                         hotel_res = await client.get(search_url, params=search_params, headers=headers)
+                        if hotel_res.status_code != 200:
+                            logger.warning(
+                                f"[Booking.com API] searchHotels failed for city={city}: "
+                                f"HTTP {hotel_res.status_code} {hotel_res.text[:300]}. Using structured fallbacks."
+                            )
                         if hotel_res.status_code == 200:
                             hotel_data = hotel_res.json()
                             results = []
