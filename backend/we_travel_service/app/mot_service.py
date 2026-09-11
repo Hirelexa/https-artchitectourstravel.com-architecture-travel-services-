@@ -331,79 +331,21 @@ def _find_trip(db: Session, slug: str):
 
 
 def get_or_materialise_config(db: Session, slug: str) -> Optional[models.MOTTripConfig]:
-    """Real config if one exists for this slug; otherwise derive it from the
-    regular trip and persist it (published) so bookings have a concrete row."""
-    cfg = db.query(models.MOTTripConfig).filter(models.MOTTripConfig.slug == slug).first()
-    if cfg:
-        return cfg
-    trip = _find_trip(db, slug)
-    if not trip or not _trip_is_eligible(trip):
-        return None
-    existing = db.query(models.MOTTripConfig).filter(models.MOTTripConfig.trip_id == trip.id).first()
-    if existing:
-        return existing
-    derived = derive_config_from_trip(db, trip)
-    row = models.MOTTripConfig(
-        trip_id=trip.id, slug=unique_slug(db, derived.slug), title=derived.title,
-        destination=derived.destination, country=derived.country, summary=derived.summary,
-        hero_image=derived.hero_image, gallery_json=derived.gallery_json, currency=derived.currency,
-        status=models.MOTTripStatus.PUBLISHED, min_days=derived.min_days,
-        starting_price=derived.starting_price, season_months_json=derived.season_months_json,
-        start_weekdays_json=derived.start_weekdays_json, booking_lead_days=derived.booking_lead_days,
-        min_pax=derived.min_pax, max_pax=derived.max_pax, activity_level=derived.activity_level,
-        city_nights_json=derived.city_nights_json, deposit_per_person=derived.deposit_per_person,
-        pre_night_price_per_person=derived.pre_night_price_per_person,
-        booking_conditions_json=derived.booking_conditions_json,
-        cancellation_terms_json=derived.cancellation_terms_json,
-        payment_schedule_template_json=derived.payment_schedule_template_json,
-        packages_json=derived.packages_json,
-        duration_flex_days=derived.duration_flex_days,
-        extra_night_land_price_per_person=derived.extra_night_land_price_per_person,
-        flight_service_fee=derived.flight_service_fee,
-        flight_card_fee_percent=derived.flight_card_fee_percent,
-        is_mot_enabled=True,
-    )
-    db.add(row)
-    db.flush()
-    for i, d in enumerate(derived.itinerary):
-        db.add(models.MOTItineraryDay(config_id=row.id, day_number=d.day_number, title=d.title,
-                                      body=d.body, image_url=d.image_url))
-    for h in derived.highlights:
-        db.add(models.MOTHighlight(config_id=row.id, sort_order=h.sort_order, title=h.title,
-                                   description=h.description, image_url=h.image_url))
-    for a in derived.addons:
-        db.add(models.MOTTripAddon(config_id=row.id, title=a.title, description=a.description,
-                                   image_url=a.image_url, price=a.price, currency="EUR",
-                                   pricing_type=a.pricing_type, category=a.category,
-                                   is_default=False, max_quantity=a.max_quantity,
-                                   sort_order=a.sort_order, is_active=True))
-    db.commit()
-    db.refresh(row)
-    return row
+    """Real config if one exists for this slug (explicit MOT product)."""
+    return db.query(models.MOTTripConfig).filter(
+        models.MOTTripConfig.slug == slug,
+        models.MOTTripConfig.trip_id == None,  # noqa: E711
+    ).first()
 
 
 def list_public_trips(db: Session) -> list:
-    """Published MOT trips + every eligible regular trip that doesn't already
-    have its own MOT config (shown as a "make your own" starting point)."""
+    """Published MOT trips created in the MOT admin portal."""
     real = db.query(models.MOTTripConfig).filter(
         models.MOTTripConfig.status == models.MOTTripStatus.PUBLISHED,
         models.MOTTripConfig.is_mot_enabled == True,  # noqa: E712
+        models.MOTTripConfig.trip_id == None,  # noqa: E711
     ).all()
-    items = [list_item(c) for c in real]
-    have_trip_ids = {c.trip_id for c in real if c.trip_id}
-    have_slugs = {c.slug for c in real}
-
-    trips = db.query(models.Trip).order_by(models.Trip.created_at.desc().nullslast()).limit(300).all()
-    for trip in trips:
-        if trip.id in have_trip_ids or trip.slug in have_slugs:
-            continue
-        if not _trip_is_eligible(trip):
-            continue
-        try:
-            items.append(list_item(derive_config_from_trip(db, trip)))
-        except Exception as exc:  # noqa: BLE001 — one bad trip must not empty the catalogue
-            logger.warning("MOT derive skipped for trip %s: %s", trip.id, exc)
-    return items
+    return [list_item(c) for c in real]
 
 
 # ── available start dates ───────────────────────────────────────────────────
