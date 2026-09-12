@@ -41,6 +41,7 @@ MOT_DDL = [
     "ALTER TABLE we_travel.mot_trip_configs ADD COLUMN IF NOT EXISTS extra_night_land_price_per_person DOUBLE PRECISION DEFAULT 0.0",
     "ALTER TABLE we_travel.mot_trip_configs ADD COLUMN IF NOT EXISTS flight_service_fee DOUBLE PRECISION DEFAULT 80.0",
     "ALTER TABLE we_travel.mot_trip_configs ADD COLUMN IF NOT EXISTS flight_card_fee_percent DOUBLE PRECISION DEFAULT 2.5",
+    "ALTER TABLE we_travel.mot_trip_configs ADD COLUMN IF NOT EXISTS hotels_json TEXT",
     "ALTER TABLE we_travel.mot_trip_configs ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT now()",
     "ALTER TABLE we_travel.mot_trip_configs ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ",
     "ALTER TABLE we_travel.mot_trip_configs ALTER COLUMN trip_id DROP NOT NULL",

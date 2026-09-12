@@ -1394,6 +1394,11 @@ class MOTTripConfig(Base):
     flight_service_fee      = Column(Float, default=80.0)          # flat processing fee per booking (EUR)
     flight_card_fee_percent = Column(Float, default=2.5)           # % card commission on the selected flight price
 
+    # ── admin-curated hotel options, replacing the old live Booking.com search.
+    #    The admin picks the exact hotels offered per city; the wizard's hotel
+    #    step just filters this list by city instead of calling an external API.
+    hotels_json             = Column(Text, nullable=True)          # [{"id","city","name","location","price_per_night","currency","rating","image_url"}]
+
     is_mot_enabled          = Column(Boolean, default=True)
     created_at              = Column(DateTime(timezone=True), server_default=func.now())
     updated_at              = Column(DateTime(timezone=True), onupdate=func.now())
