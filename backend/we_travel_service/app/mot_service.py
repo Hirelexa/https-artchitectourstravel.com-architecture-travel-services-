@@ -108,6 +108,7 @@ def serialize_trip(cfg: models.MOTTripConfig) -> dict:
         "extra_night_land_price_per_person": float(getattr(cfg, "extra_night_land_price_per_person", 0.0) or 0.0),
         "flight_service_fee": float(getattr(cfg, "flight_service_fee", 80.0) or 0.0),
         "flight_card_fee_percent": float(getattr(cfg, "flight_card_fee_percent", 2.5) or 0.0),
+        "hotels": _hotels(cfg),
         "is_mot_enabled": bool(cfg.is_mot_enabled),
         "addons": [_addon(a) for a in sorted(cfg.addons, key=lambda x: x.sort_order or 0) if a.is_active],
         "itinerary": [_day(d) for d in sorted(cfg.itinerary, key=lambda x: x.day_number or 0)],
@@ -162,6 +163,38 @@ def _packages(cfg: models.MOTTripConfig) -> List[dict]:
             "max_pax": int(p["max_pax"]) if p.get("max_pax") else None,
         })
     return out
+
+
+def _hotels(cfg: models.MOTTripConfig) -> List[dict]:
+    """Normalise the admin-curated hotels blob, giving every row a stable id
+    so the wizard's hotel-search response can reference it as a hotel_id."""
+    raw = _loads(getattr(cfg, "hotels_json", None), [])
+    if isinstance(raw, dict):
+        raw = raw.get("items") or raw.get("hotels") or []
+    out: List[dict] = []
+    for i, h in enumerate(raw if isinstance(raw, list) else []):
+        if not isinstance(h, dict):
+            continue
+        city = str(h.get("city") or "").strip()
+        name = str(h.get("name") or "").strip()
+        if not city or not name:
+            continue
+        out.append({
+            "id": str(h.get("id") or f"hotel{i}"),
+            "city": city,
+            "name": name,
+            "location": h.get("location") or None,
+            "price_per_night": round(float(h.get("price_per_night") or 0.0), 2),
+            "currency": h.get("currency") or cfg.currency or "EUR",
+            "rating": round(float(h.get("rating") or 4.5), 1),
+            "image_url": h.get("image_url") or None,
+        })
+    return out
+
+
+def hotels_for_city(cfg: models.MOTTripConfig, city: str) -> List[dict]:
+    target = (city or "").strip().lower()
+    return [h for h in _hotels(cfg) if h["city"].strip().lower() == target]
 
 
 def resolve_package(cfg: models.MOTTripConfig, package_id: Optional[str]) -> Optional[dict]:

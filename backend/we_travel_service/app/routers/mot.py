@@ -21,7 +21,6 @@ from ..middleware.auth import require_admin
 from .. import models
 from ..schemas import mot_schemas as S
 from .. import mot_service as svc
-from ..integrations.booking_com_client import search_booking_hotels
 from ..integrations.servivuelo_client import search_servivuelo_flights
 
 logger = logging.getLogger(__name__)
@@ -107,6 +106,11 @@ def _apply_write(db: Session, cfg: models.MOTTripConfig, body: S.MOTTripWriteBas
         cfg.booking_conditions_json = json.dumps({"lines": data["booking_conditions"]})
     if "cancellation_terms" in data:
         cfg.cancellation_terms_json = json.dumps({"policy_lines": data["cancellation_terms"]})
+    if "hotels" in data:
+        cfg.hotels_json = json.dumps([
+            h.model_dump(mode="json") if hasattr(h, "model_dump") else h
+            for h in data["hotels"]
+        ])
     if "payment_schedule_template" in data:
         cfg.payment_schedule_template_json = json.dumps(data["payment_schedule_template"])
 
@@ -160,12 +164,32 @@ def public_available_dates(
     return svc.available_dates(cfg, year or date.today().year + 1)
 
 
+_DEFAULT_HOTEL_IMAGE = "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=800&q=80"
+
+
 @router.post("/public/hotels/search")
-async def public_search_hotels(req: S.MOTHotelSearchRequest):
-    hotels = await search_booking_hotels(
-        city=req.city, checkin=req.checkin, checkout=req.checkout,
-        guests=req.guests, rooms=req.rooms,
-    )
+def public_search_hotels(req: S.MOTHotelSearchRequest, db: Session = Depends(get_db)):
+    """Returns the admin-curated hotel options for this trip's city (Make Your
+    Own Trip -> Hotels in the admin portal) instead of a live Booking.com
+    search -- the admin picks the exact hotels offered, not a third-party API."""
+    cfg = _cfg_by_slug(db, req.slug, published_only=True)
+    nights = max(1, (req.checkout - req.checkin).days)
+    hotels = [
+        {
+            "hotel_id": h["id"],
+            "name": h["name"],
+            "rating": h["rating"],
+            "stars": 0,
+            "address": h["location"] or h["city"],
+            "image_url": h["image_url"] or _DEFAULT_HOTEL_IMAGE,
+            "room_type": "Standard Room",
+            "price_per_night": h["price_per_night"],
+            "total_price": round(h["price_per_night"] * nights * req.rooms, 2),
+            "currency": h["currency"],
+            "cancellation_policy": "As per hotel policy",
+        }
+        for h in svc.hotels_for_city(cfg, req.city)
+    ]
     return {"city": req.city, "hotels": hotels}
 
 

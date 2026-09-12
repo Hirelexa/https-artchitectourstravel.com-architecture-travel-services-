@@ -49,6 +49,18 @@ class MOTPackageRow(BaseModel):
     max_pax: Optional[int] = Field(None, ge=1, le=100)
 
 
+# ── admin-curated hotels (replaces the old live Booking.com search) ───────────
+class MOTHotelRow(BaseModel):
+    id: Optional[str] = None
+    city: str = Field(..., min_length=1, max_length=100)
+    name: str = Field(..., min_length=1, max_length=200)
+    location: Optional[str] = Field(None, max_length=200)
+    price_per_night: float = Field(0.0, ge=0.0)
+    currency: str = Field("EUR", min_length=3, max_length=3)
+    rating: float = Field(4.5, ge=0.0, le=10.0)
+    image_url: Optional[str] = None
+
+
 # ── add-ons ────────────────────────────────────────────────────────────────────
 class MOTAddonIn(BaseModel):
     id: Optional[str] = None
@@ -137,6 +149,7 @@ class MOTTripWriteBase(BaseModel):
     extra_night_land_price_per_person: float = Field(0.0, ge=0.0)
     flight_service_fee: float = Field(80.0, ge=0.0)
     flight_card_fee_percent: float = Field(2.5, ge=0.0, le=100)
+    hotels: List[MOTHotelRow] = []
     is_mot_enabled: bool = True
 
     @field_validator("season_months")
@@ -200,6 +213,7 @@ class MOTTripAdminOut(BaseModel):
     extra_night_land_price_per_person: float = 0.0
     flight_service_fee: float = 80.0
     flight_card_fee_percent: float = 2.5
+    hotels: List[MOTHotelRow] = []
     is_mot_enabled: bool = True
     addons: List[MOTAddonOut] = []
     itinerary: List[MOTItineraryDayOut] = []
@@ -252,6 +266,7 @@ class MOTTripPublicOut(BaseModel):
     extra_night_land_price_per_person: float = 0.0
     flight_service_fee: float = 80.0
     flight_card_fee_percent: float = 2.5
+    hotels: List[MOTHotelRow] = []
     addons: List[MOTAddonOut] = []
     itinerary: List[MOTItineraryDayOut] = []
     highlights: List[MOTHighlightOut] = []
@@ -266,8 +281,9 @@ class MOTAvailableDatesOut(BaseModel):
     available_dates: List[str]
 
 
-# ── hotel / flight live search (kept as built) ────────────────────────────────
+# ── hotel search (filters the admin-curated hotels_json by city) ──────────────
 class MOTHotelSearchRequest(BaseModel):
+    slug: str = Field(..., min_length=1, max_length=200)
     city: str = Field(..., min_length=2, max_length=100)
     checkin: date
     checkout: date

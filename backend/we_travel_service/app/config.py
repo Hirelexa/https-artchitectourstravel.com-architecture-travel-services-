@@ -97,10 +97,6 @@ class Settings(BaseSettings):
     ARAMIX_TIMEOUT_SECONDS: int = 45
     ARAMIX_SOAP_LOG: bool = True
 
-    # ─── Booking.com hotel search (RapidAPI) — MOT wizard "hotels per city" ───
-    BOOKING_COM_API_KEY: Optional[str] = None
-    RAPIDAPI_BOOKING_HOST: str = "booking-com15.p.rapidapi.com"
-
     # ─── Cloudinary — persistent off-box storage for CMS image/video uploads ───
     # When all three are set, uploads go to Cloudinary and the DB stores a
     # cloudinary URL that survives container redeploys. Unset → local-disk
