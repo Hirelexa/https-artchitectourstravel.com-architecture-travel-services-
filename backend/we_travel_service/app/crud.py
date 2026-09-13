@@ -2693,7 +2693,21 @@ def _wizard_addons_detailed(metadata: dict) -> List[dict]:
     flattens into a display string."""
     out = []
     for addon in metadata.get("addons") or []:
-        addon = addon or {}
+        if isinstance(addon, str):
+            if addon.strip():
+                out.append({
+                    "id": f"addon-{len(out)}",
+                    "name": addon.strip(),
+                    "price": 0.0,
+                    "currency": "EUR",
+                    "description": None,
+                    "depositAmount": None,
+                    "installmentCount": None,
+                    "limit": None,
+                })
+            continue
+        if not isinstance(addon, dict):
+            continue
         if addon.get("enabled") is False:
             continue
         name = addon.get("name")
