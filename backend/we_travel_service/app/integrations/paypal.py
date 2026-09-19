@@ -1,36 +1,119 @@
+import logging
+import threading
+import time
+import uuid
+
+import httpx
+
 from ..config import settings
+
+logger = logging.getLogger(__name__)
+
+
+class PayPalInstrumentDeclinedError(Exception):
+    """PayPal declined the buyer's chosen funding source (card/balance/bank)
+    for this specific attempt — not a config/integration bug. PayPal's own
+    guidance is to send the buyer back into checkout to pick another funding
+    source rather than treat it as a hard failure."""
+
+
+class PayPalUnavailableError(Exception):
+    """PayPal could not be reached / kept failing after retries (timeouts, network
+    errors, 5xx, rate limiting). Distinct from a request PayPal actively rejected."""
 
 
 class PayPalClient:
     BASE_URL_SANDBOX = "https://api-m.sandbox.paypal.com"
     BASE_URL_LIVE = "https://api-m.paypal.com"
 
+    # PayPal's sandbox regularly takes 2-4s per call, so httpx's 5s default is too tight.
+    _TIMEOUT = httpx.Timeout(30.0, connect=10.0)
+    _MAX_ATTEMPTS = 3
+    _RETRY_STATUSES = {429, 500, 502, 503, 504}
+
+    _client: httpx.Client | None = None
+    _client_lock = threading.Lock()
+    _token: str | None = None
+    _token_expires_at: float = 0.0
+    _token_lock = threading.Lock()
+
     @classmethod
     def _base_url(cls) -> str:
         return cls.BASE_URL_SANDBOX if settings.PAYPAL_MODE == "sandbox" else cls.BASE_URL_LIVE
 
     @classmethod
-    def _get_access_token(cls) -> str:
-        import httpx
-        resp = httpx.post(
-            f"{cls._base_url()}/v1/oauth2/token",
-            data={"grant_type": "client_credentials"},
-            auth=(settings.PAYPAL_CLIENT_ID, settings.PAYPAL_CLIENT_SECRET),
-        )
-        resp.raise_for_status()
-        return resp.json()["access_token"]
+    def _http(cls) -> httpx.Client:
+        # One shared client: keeps the TLS connection to PayPal alive between calls
+        # instead of paying a fresh handshake for every request.
+        if cls._client is None:
+            with cls._client_lock:
+                if cls._client is None:
+                    cls._client = httpx.Client(timeout=cls._TIMEOUT)
+        return cls._client
+
+    @classmethod
+    def _get_access_token(cls, force_refresh: bool = False) -> str:
+        # Access tokens live ~9h; reuse one until shortly before it expires rather
+        # than making an extra OAuth round trip for every payment call.
+        with cls._token_lock:
+            if not force_refresh and cls._token and time.time() < cls._token_expires_at:
+                return cls._token
+            resp = cls._http().post(
+                f"{cls._base_url()}/v1/oauth2/token",
+                data={"grant_type": "client_credentials"},
+                auth=(settings.PAYPAL_CLIENT_ID, settings.PAYPAL_CLIENT_SECRET),
+            )
+            resp.raise_for_status()
+            body = resp.json()
+            cls._token = body["access_token"]
+            cls._token_expires_at = time.time() + max(60, int(body.get("expires_in", 300)) - 120)
+            return cls._token
+
+    @classmethod
+    def _request(cls, method: str, path: str, *, request_id: str | None = None, **kwargs) -> httpx.Response:
+        """Authenticated PayPal API call with retries on transient failures.
+
+        `request_id` is sent as PayPal-Request-Id so retries of the same call are
+        idempotent on PayPal's side (a retry can never create a second order or
+        capture/refund twice). A new logical call must pass a new id.
+        """
+        url = f"{cls._base_url()}{path}"
+        headers = {"Content-Type": "application/json"}
+        if request_id:
+            headers["PayPal-Request-Id"] = request_id
+        last_error: Exception | None = None
+        refreshed_token = False
+        for attempt in range(1, cls._MAX_ATTEMPTS + 1):
+            try:
+                headers["Authorization"] = f"Bearer {cls._get_access_token()}"
+                resp = cls._http().request(method, url, headers=headers, **kwargs)
+                if resp.status_code == 401 and not refreshed_token:
+                    # Cached token was revoked/expired early — get a fresh one and retry.
+                    refreshed_token = True
+                    cls._get_access_token(force_refresh=True)
+                    continue
+                if resp.status_code in cls._RETRY_STATUSES and attempt < cls._MAX_ATTEMPTS:
+                    logger.warning("PayPal %s %s -> HTTP %s (attempt %d/%d), retrying", method, path, resp.status_code, attempt, cls._MAX_ATTEMPTS)
+                    time.sleep(0.5 * attempt)
+                    continue
+                return resp
+            except (httpx.TimeoutException, httpx.TransportError) as exc:
+                last_error = exc
+                logger.warning("PayPal %s %s failed (attempt %d/%d): %s: %s", method, path, attempt, cls._MAX_ATTEMPTS, type(exc).__name__, exc)
+                if attempt < cls._MAX_ATTEMPTS:
+                    time.sleep(0.5 * attempt)
+        logger.error("PayPal %s %s unavailable after %d attempts: %s", method, path, cls._MAX_ATTEMPTS, last_error)
+        raise PayPalUnavailableError(f"PayPal did not respond ({type(last_error).__name__})") from last_error
 
     @classmethod
     def create_order(cls, amount: float, currency: str = "USD") -> dict:
-        import httpx
-        token = cls._get_access_token()
-        resp = httpx.post(
-            f"{cls._base_url()}/v2/checkout/orders",
+        resp = cls._request(
+            "POST", "/v2/checkout/orders",
+            request_id=uuid.uuid4().hex,
             json={
                 "intent": "CAPTURE",
                 "purchase_units": [{"amount": {"currency_code": currency, "value": f"{amount:.2f}"}}],
             },
-            headers={"Authorization": f"Bearer {token}"},
         )
         resp.raise_for_status()
         data = resp.json()
@@ -38,12 +121,45 @@ class PayPalClient:
 
     @classmethod
     def capture_order(cls, order_id: str) -> dict:
-        import httpx
-        token = cls._get_access_token()
-        resp = httpx.post(
-            f"{cls._base_url()}/v2/checkout/orders/{order_id}/capture",
-            headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
-        )
+        resp = cls._request("POST", f"/v2/checkout/orders/{order_id}/capture", request_id=uuid.uuid4().hex)
+        if resp.status_code == 422:
+            try:
+                issues = {d.get("issue") for d in resp.json().get("details", [])}
+            except Exception:
+                issues = set()
+            if "INSTRUMENT_DECLINED" in issues:
+                raise PayPalInstrumentDeclinedError()
         resp.raise_for_status()
         data = resp.json()
-        return {"order_id": data["id"], "status": data["status"]}
+        capture_id = None
+        try:
+            capture_id = data["purchase_units"][0]["payments"]["captures"][0]["id"]
+        except (KeyError, IndexError):
+            pass
+        return {"order_id": data["id"], "status": data["status"], "capture_id": capture_id}
+
+    @classmethod
+    def refund_capture(cls, capture_id: str, amount: float | None = None, currency: str = "USD") -> dict:
+        body = {}
+        if amount is not None:
+            body = {"amount": {"value": f"{amount:.2f}", "currency_code": currency}}
+        resp = cls._request("POST", f"/v2/payments/captures/{capture_id}/refund", request_id=uuid.uuid4().hex, json=body)
+        resp.raise_for_status()
+        data = resp.json()
+        return {"refund_id": data["id"], "status": data["status"]}
+
+    @classmethod
+    def verify_webhook_signature(cls, headers: dict, body: bytes, webhook_id: str) -> bool:
+        import json
+        payload = {
+            "auth_algo": headers.get("paypal-auth-algo"),
+            "cert_url": headers.get("paypal-cert-url"),
+            "transmission_id": headers.get("paypal-transmission-id"),
+            "transmission_sig": headers.get("paypal-transmission-sig"),
+            "transmission_time": headers.get("paypal-transmission-time"),
+            "webhook_id": webhook_id,
+            "webhook_event": json.loads(body),
+        }
+        resp = cls._request("POST", "/v1/notifications/verify-webhook-signature", json=payload)
+        resp.raise_for_status()
+        return resp.json().get("verification_status") == "SUCCESS"

@@ -1,4 +1,6 @@
+import logging
 import os
+import re
 import secrets
 from datetime import datetime, timedelta
 
@@ -17,6 +19,7 @@ from ...crud import TourCRUD, BookingCRUD, PaymentCRUD, InvoiceCRUD
 from ...services import PaymentService, PDFService
 from ...utils.security import hash_password
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -76,6 +79,18 @@ class PublicBookingCreate(BaseModel):
     # id of one of PublicTourDetail.packages, selected on the "Select Package" step.
     packageId: str | None = None
     discountCode: str | None = None
+    # Language of the public site the customer booked from ("en", "es", "fr", ...) —
+    # each site frontend sends its own. Shown in the admin Payments page.
+    language: str | None = None
+
+
+_LANG_CODE_RE = re.compile(r"^[a-z]{2,3}(-[a-z0-9]{2,8})?$")
+
+
+def _normalize_language(value: str | None) -> str | None:
+    """Lower-cased ISO-style language code, or None if it doesn't look like one."""
+    code = (value or "").strip().lower()
+    return code if _LANG_CODE_RE.match(code) else None
 
 
 class PublicBookingResponse(BaseModel):
@@ -84,10 +99,12 @@ class PublicBookingResponse(BaseModel):
     message: str
     clientSecret: str | None = None
     paymentIntentId: str | None = None
+    paypalOrderId: str | None = None
 
 
 class PublicPaymentConfirm(BaseModel):
-    paymentIntentId: str
+    paymentIntentId: str | None = None
+    orderId: str | None = None
 
 
 def _get_or_create_tour(db: Session, trip: models.Trip, travelers: int, tour_id: str | None, departure_date: str | None) -> models.Tour:
@@ -164,8 +181,6 @@ def create_public_booking(
     if (tour.available_slots - tour.booked_slots) < data.travelers:
         raise HTTPException(status_code=400, detail="Not enough slots available for this departure")
 
-    guest = _get_or_create_guest(db, data.name, data.email)
-
     # Resolve the selected package (from Trip.trip_metadata.packages, or a legacy
     # real TripPackage row) — drives per-traveler price and the deposit schedule
     # instead of the trip-wide min() price / hardcoded €500 deposit.
@@ -214,6 +229,24 @@ def create_public_booking(
     if data.paymentAmountType == "deposit":
         amount_to_pay = deposit_required
 
+    # PayPal: create the order BEFORE saving anything. If PayPal can't be reached the
+    # customer gets a clear, retryable error and nothing is left behind — no orphan
+    # booking, no departure slot consumed, no duplicate on retry.
+    paypal_order_id = None
+    if data.paymentMethod == "paypal" and amount_to_pay > 0:
+        if not settings.PAYPAL_CLIENT_ID:
+            raise HTTPException(status_code=503, detail="PayPal payments are not available right now. Please choose another payment method.")
+        from ...integrations.paypal import PayPalClient, PayPalUnavailableError
+        try:
+            paypal_order_id = PayPalClient.create_order(amount=amount_to_pay, currency="EUR")["order_id"]
+        except PayPalUnavailableError:
+            raise HTTPException(status_code=503, detail="We could not reach PayPal. Please try again in a moment.")
+        except Exception as paypal_err:
+            logger.exception("PayPal order creation was rejected for trip %s: %s", trip.slug, paypal_err)
+            raise HTTPException(status_code=502, detail="We could not start the PayPal payment. Please try again or choose another payment method.")
+
+    guest = _get_or_create_guest(db, data.name, data.email)
+
     booking_notes = f"Public site booking · {data.phone} · {data.travelers} traveler(s)"
     if data.customAnswers:
         answers_str = "\n".join(f"- {k}: {v}" for k, v in data.customAnswers.items() if v)
@@ -229,6 +262,7 @@ def create_public_booking(
         "balance_due": total_price,
         "notes": booking_notes,
         "discount_id": discount.id if discount else None,
+        "source_language": _normalize_language(data.language),
     })
     if discount:
         crud_module.DiscountCRUD.increment_usage(db, discount)
@@ -262,7 +296,7 @@ def create_public_booking(
         "currency": "EUR",
         "method": data.paymentMethod,
         "status": "pending",
-        "provider_ref": data.paymentToken,
+        "provider_ref": paypal_order_id or data.paymentToken,
         "customer_name": data.name,
         "customer_email": data.email,
     })
@@ -404,12 +438,17 @@ def create_public_booking(
         "message": "Booking request received.",
         "clientSecret": client_secret,
         "paymentIntentId": payment_intent_id,
+        "paypalOrderId": paypal_order_id,
     }
 
 
 @router.post("/confirm-payment")
 def confirm_public_booking_payment(data: PublicPaymentConfirm, db: Session = Depends(get_db)):
-    return PaymentService.confirm_payment_intent(db, data.paymentIntentId)
+    if data.orderId:
+        return PaymentService.capture_paypal_order(db, data.orderId)
+    if data.paymentIntentId:
+        return PaymentService.confirm_payment_intent(db, data.paymentIntentId)
+    raise HTTPException(status_code=400, detail="paymentIntentId or orderId is required")
 
 
 class PublicDiscountValidate(BaseModel):

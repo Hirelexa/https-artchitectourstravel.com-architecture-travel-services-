@@ -82,6 +82,7 @@ def _apply_write(db: Session, cfg: models.MOTTripConfig, body: S.MOTTripWriteBas
         "deposit_per_person", "pre_night_price_per_person", "is_mot_enabled",
         "duration_flex_days", "extra_night_land_price_per_person",
         "flight_service_fee", "flight_card_fee_percent",
+        "co2_min_amount", "co2_max_amount",
     }
     for key in simple & data.keys():
         setattr(cfg, key, data[key])
@@ -234,7 +235,11 @@ def public_checkout(
 @router.post("/public/checkout/confirm", response_model=S.MOTConfirmPaymentResponse)
 def public_confirm_payment(req: S.MOTConfirmPaymentRequest, db: Session = Depends(get_db)):
     try:
-        return svc.confirm_payment(db, req.booking_id, req.payment_intent_id)
+        if req.order_id:
+            return svc.confirm_paypal_payment(db, req.order_id, req.booking_id)
+        if req.payment_intent_id:
+            return svc.confirm_payment(db, req.booking_id, req.payment_intent_id)
+        raise HTTPException(status_code=422, detail="payment_intent_id or order_id is required")
     except svc.PricingError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 

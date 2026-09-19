@@ -22,6 +22,10 @@ from .integrations.stripe import StripeClient
 logger = logging.getLogger(__name__)
 
 QUOTE_TTL_MINUTES = 45
+# Voluntary "Save Carbon CO2" contribution bounds (trip currency). Mirrored in the
+# wizard's src/lib/co2Offset.ts — keep the two in sync.
+CO2_OFFSET_MIN = 1.0
+CO2_OFFSET_MAX = 10000.0
 _MONTHS = ["January", "February", "March", "April", "May", "June", "July",
            "August", "September", "October", "November", "December"]
 _DEFAULT_SEASON = ["April", "May", "June", "July", "August", "September", "October"]
@@ -442,6 +446,14 @@ def _validate_selection(cfg: models.MOTTripConfig, req: S.MOTQuoteRequest) -> Li
             raise PricingError("The selected rooms do not have enough beds for the group.")
         if beds and beds - req.num_pax > 1:
             warnings.append("The selected rooms have more beds than travellers.")
+    co2 = getattr(req, "co2_offset_amount", None)
+    if co2:
+        co2_min = float(getattr(cfg, "co2_min_amount", None) if getattr(cfg, "co2_min_amount", None) is not None else CO2_OFFSET_MIN)
+        co2_max = float(getattr(cfg, "co2_max_amount", None) if getattr(cfg, "co2_max_amount", None) is not None else CO2_OFFSET_MAX)
+        if co2 < co2_min or co2 > co2_max:
+            raise PricingError(
+                f"The carbon contribution must be between {co2_min:g} and {co2_max:,.0f}."
+            )
     return warnings
 
 
@@ -605,12 +617,18 @@ def compute_quote(db: Session, cfg: models.MOTTripConfig,
         addons_total += _addon_line_total(a, qty, req.num_pax, nights, rooms)
     addons_total = round(addons_total, 2)
 
+    # Voluntary "Save Carbon CO2" contribution: charged with the trip, but a donation is
+    # not discountable (kept out of the discount base) and is settled through the normal
+    # schedule (it lands in the final balance, or is paid in full under "full payment").
+    co2_offset = round(float(getattr(req, "co2_offset_amount", None) or 0.0), 2)
+
     discount = _apply_discount(db, cfg, req.discount_code,
                                max(0.0, land + duration_adjust) + addons_total, warnings)
 
     grand_total = round(max(
         0.0,
-        land + duration_adjust + hotels + flights + flight_fees + pre_night + addons_total - discount,
+        land + duration_adjust + hotels + flights + flight_fees + pre_night + addons_total
+        + co2_offset - discount,
     ), 2)
     deposit_pp = (pkg["deposit_amount"] if pkg and pkg.get("deposit_amount") is not None
                   else (cfg.deposit_per_person or 0.0))
@@ -637,6 +655,7 @@ def compute_quote(db: Session, cfg: models.MOTTripConfig,
     breakdown = S.MOTQuoteBreakdown(
         currency=currency, land=land, hotels=hotels, flights=flights, flight_fees=flight_fees,
         addons=addons_total, pre_night=pre_night, duration_adjust=duration_adjust,
+        co2_offset=co2_offset,
         discount=discount, deposit=deposit, grand_total=grand_total,
         due_now=due_now, pending_balance=pending,
     )
@@ -721,6 +740,7 @@ def checkout(db: Session, req: S.MOTCheckoutRequest,
         flight_fees_amount=b.get("flight_fees", 0.0),
         addons_price=b["addons"], pre_night_price=b["pre_night"], deposit_amount=b["deposit"],
         duration_adjust_nights=adjust, duration_adjust_amount=b.get("duration_adjust", 0.0),
+        co2_offset_amount=b.get("co2_offset", 0.0),
         selected_package_json=json.dumps(sel_pkg) if sel_pkg else None,
         discount_code=q_req.discount_code, discount_amount=b["discount"],
         grand_total=b["grand_total"], due_now=b["due_now"], pending_balance=b["pending_balance"],
@@ -764,42 +784,22 @@ def checkout(db: Session, req: S.MOTCheckoutRequest,
             status=status,
         ))
 
-    # Auto-charge the remaining installments? Only for a card + deposit plan with
-    # an actual balance left, and only if the customer explicitly consented.
-    wants_auto_charge = bool(
-        req.payment_method == "card"
-        and getattr(req, "agree_auto_charge", False)
-        and booking.payment_plan == "deposit"
-        and (booking.pending_balance or 0.0) > 0.01
-    )
-
-    client_secret = None
-    payment_intent_id = None
-    if req.payment_method == "card" and booking.due_now > 0:
+    # PayPal one-time payment for the amount due now. MOT no longer offers
+    # auto-charge of remaining installments (that required Stripe's saved-card
+    # off-session charging, which has no simple PayPal equivalent — PayPal
+    # Reference Transactions/Vault needs separate merchant approval). Any
+    # remaining balance on a deposit plan is collected manually later.
+    paypal_order_id = None
+    if req.payment_method == "paypal" and booking.due_now > 0:
         try:
-            customer_id = None
-            if req.buyer_email:
-                customer_id = StripeClient.get_or_create_customer(req.buyer_email, req.buyer_name)
-            intent = StripeClient.create_payment_intent(
-                amount_cents=int(round(booking.due_now * 100)),
-                currency=currency,
-                metadata={"mot_booking_id": booking.id, "reference": booking.reference,
-                          "kind": "mot_due_now"},
-                idempotency_key=f"mot-{booking.id}",
-                receipt_email=req.buyer_email,
-                customer=customer_id,
-                # Saving the card for later off-session installment charges.
-                setup_future_usage="off_session" if wants_auto_charge else None,
-            )
-            client_secret = intent.get("client_secret")
-            payment_intent_id = intent.get("payment_intent_id")
-            booking.stripe_payment_intent_id = payment_intent_id
-            booking.stripe_customer_id = customer_id or intent.get("customer")
-            if wants_auto_charge:
-                booking.auto_charge_enabled = True
-                booking.auto_charge_consent_at = datetime.now(timezone.utc)
+            from .integrations.paypal import PayPalClient
+            result = PayPalClient.create_order(amount=booking.due_now, currency=currency)
+            paypal_order_id = result["order_id"]
+            # Reusing this column as a generic "payment provider reference" —
+            # it held the Stripe payment_intent_id before PayPal replaced Stripe.
+            booking.stripe_payment_intent_id = paypal_order_id
         except Exception as exc:  # noqa: BLE001
-            logger.error("MOT Stripe PaymentIntent failed for %s: %s", booking.id, exc)
+            logger.error("MOT PayPal order creation failed for %s: %s", booking.id, exc)
             db.rollback()
             raise PricingError("We could not start the payment. Please try again.")
 
@@ -813,7 +813,7 @@ def checkout(db: Session, req: S.MOTCheckoutRequest,
         payment_status=booking.payment_status, currency=currency,
         grand_total=booking.grand_total, due_now=booking.due_now,
         pending_balance=booking.pending_balance,
-        client_secret=client_secret, payment_intent_id=payment_intent_id,
+        paypal_order_id=paypal_order_id,
         schedule=[_schedule_out(s) for s in booking.schedule],
     )
 
@@ -856,47 +856,21 @@ def _maybe_create_flight_booking(db: Session, q_req: S.MOTQuoteRequest,
 
 
 # ── confirm payment ────────────────────────────────────────────────────────
-def confirm_payment(db: Session, booking_id: str, payment_intent_id: str) -> S.MOTConfirmPaymentResponse:
-    booking = db.query(models.MOTBooking).filter(models.MOTBooking.id == booking_id).first()
-    if not booking:
-        raise PricingError("Booking not found.")
-    if booking.stripe_payment_intent_id and booking.stripe_payment_intent_id != payment_intent_id:
-        raise PricingError("Payment reference mismatch.")
+def _confirm_resp(booking: models.MOTBooking) -> S.MOTConfirmPaymentResponse:
+    return S.MOTConfirmPaymentResponse(
+        id=booking.id, reference=booking.reference,
+        status=_enum_val(booking.status, "RESERVED"),
+        payment_status=booking.payment_status, currency=booking.currency or "EUR",
+        grand_total=booking.grand_total or 0.0, due_now=booking.due_now or 0.0,
+        paid_amount=booking.paid_amount or 0.0,
+        pending_balance=booking.pending_balance or 0.0,
+        schedule=[_schedule_out(s) for s in booking.schedule],
+    )
 
-    succeeded = False
-    try:
-        stripe = StripeClient._get_stripe()
-        intent = stripe.PaymentIntent.retrieve(payment_intent_id)
-        succeeded = getattr(intent, "status", None) == "succeeded"
-        # Persist the saved card so the remaining installments can be charged
-        # off-session later (see run_auto_charges).
-        pm = getattr(intent, "payment_method", None)
-        cust = getattr(intent, "customer", None)
-        if pm and not booking.stripe_payment_method_id:
-            booking.stripe_payment_method_id = pm
-        if cust and not booking.stripe_customer_id:
-            booking.stripe_customer_id = cust
-        if booking.auto_charge_enabled and not booking.stripe_payment_method_id:
-            # No reusable card ended up attached — fall back to reminders.
-            booking.auto_charge_enabled = False
-    except Exception as exc:  # noqa: BLE001
-        logger.error("MOT confirm_payment retrieve failed (%s): %s", booking_id, exc)
-        raise PricingError("Could not verify the payment. Please contact support.")
 
-    def _resp() -> S.MOTConfirmPaymentResponse:
-        return S.MOTConfirmPaymentResponse(
-            id=booking.id, reference=booking.reference,
-            status=_enum_val(booking.status, "RESERVED"),
-            payment_status=booking.payment_status, currency=booking.currency or "EUR",
-            grand_total=booking.grand_total or 0.0, due_now=booking.due_now or 0.0,
-            paid_amount=booking.paid_amount or 0.0,
-            pending_balance=booking.pending_balance or 0.0,
-            schedule=[_schedule_out(s) for s in booking.schedule],
-        )
-
-    if not succeeded:
-        return _resp()
-
+def _mark_due_schedule_paid(db: Session, booking: models.MOTBooking, provider_ref: str) -> S.MOTConfirmPaymentResponse:
+    """Marks the deposit/at-reservation/overdue schedule rows paid and rolls the
+    booking totals + status forward. Shared by the Stripe and PayPal confirm paths."""
     paid_now = 0.0
     today = date.today()
     for s in booking.schedule:
@@ -905,7 +879,7 @@ def confirm_payment(db: Session, booking_id: str, payment_intent_id: str) -> S.M
         if s.kind in ("deposit", "at_reservation") or (s.due_date and s.due_date <= today):
             s.status = models.MOTScheduleStatus.PAID
             s.paid_at = datetime.now(timezone.utc)
-            s.stripe_payment_intent_id = payment_intent_id
+            s.stripe_payment_intent_id = provider_ref
             paid_now += s.amount or 0.0
 
     booking.paid_amount = round((booking.paid_amount or 0.0) + paid_now, 2)
@@ -918,7 +892,65 @@ def confirm_payment(db: Session, booking_id: str, payment_intent_id: str) -> S.M
         booking.payment_status = "deposit_paid"
     db.commit()
     db.refresh(booking)
-    return _resp()
+    return _confirm_resp(booking)
+
+
+def confirm_payment(db: Session, booking_id: str, payment_intent_id: str) -> S.MOTConfirmPaymentResponse:
+    """Legacy Stripe confirm path — kept only for bookings started before the
+    PayPal switch. New checkouts use confirm_paypal_payment below."""
+    booking = db.query(models.MOTBooking).filter(models.MOTBooking.id == booking_id).first()
+    if not booking:
+        raise PricingError("Booking not found.")
+    if booking.stripe_payment_intent_id and booking.stripe_payment_intent_id != payment_intent_id:
+        raise PricingError("Payment reference mismatch.")
+
+    succeeded = False
+    try:
+        stripe = StripeClient._get_stripe()
+        intent = stripe.PaymentIntent.retrieve(payment_intent_id)
+        succeeded = getattr(intent, "status", None) == "succeeded"
+    except Exception as exc:  # noqa: BLE001
+        logger.error("MOT confirm_payment retrieve failed (%s): %s", booking_id, exc)
+        raise PricingError("Could not verify the payment. Please contact support.")
+
+    if not succeeded:
+        return _confirm_resp(booking)
+    return _mark_due_schedule_paid(db, booking, payment_intent_id)
+
+
+def confirm_paypal_payment(db: Session, order_id: str, booking_id: Optional[str] = None) -> S.MOTConfirmPaymentResponse:
+    if booking_id:
+        booking = db.query(models.MOTBooking).filter(models.MOTBooking.id == booking_id).first()
+    else:
+        booking = None
+    if not booking:
+        # Falls back to the order id alone — this is the normal path: the
+        # frontend's PayPalButtons onApprove callback only ever gets
+        # data.orderID from the SDK, not the booking id, so it shouldn't
+        # need to keep the original booking around in memory to confirm.
+        booking = db.query(models.MOTBooking).filter(models.MOTBooking.stripe_payment_intent_id == order_id).first()
+    if not booking:
+        raise PricingError("Booking not found.")
+
+    try:
+        from .integrations.paypal import PayPalClient, PayPalInstrumentDeclinedError
+        result = PayPalClient.capture_order(order_id)
+    except PayPalInstrumentDeclinedError:
+        # PayPal declined this specific funding source (card/balance/bank) —
+        # not a config bug. Prefixed so the frontend can detect it and send
+        # the buyer back into PayPal to pick a different payment method,
+        # instead of showing a hard "contact support" failure.
+        raise PricingError("INSTRUMENT_DECLINED: Your payment method was declined. Please try a different card or payment method.")
+    except Exception as exc:  # noqa: BLE001
+        logger.error("MOT PayPal capture failed (%s): %s", booking_id, exc)
+        raise PricingError("Could not verify the payment. Please contact support.")
+
+    if result.get("status") != "COMPLETED":
+        return _confirm_resp(booking)
+
+    provider_ref = result.get("capture_id") or order_id
+    booking.stripe_payment_intent_id = provider_ref
+    return _mark_due_schedule_paid(db, booking, provider_ref)
 
 
 # ── admin booking view ─────────────────────────────────────────────────────
@@ -935,6 +967,7 @@ def booking_admin_out(db: Session, b: models.MOTBooking) -> S.MOTBookingAdminOut
         pre_night_price=b.pre_night_price or 0.0, deposit_amount=b.deposit_amount or 0.0,
         duration_adjust_nights=getattr(b, "duration_adjust_nights", 0) or 0,
         duration_adjust_amount=getattr(b, "duration_adjust_amount", 0.0) or 0.0,
+        co2_offset_amount=getattr(b, "co2_offset_amount", 0.0) or 0.0,
         discount_amount=b.discount_amount or 0.0, grand_total=b.grand_total or 0.0,
         due_now=b.due_now or 0.0, paid_amount=b.paid_amount or 0.0,
         pending_balance=b.pending_balance or 0.0,

@@ -9,7 +9,7 @@ from ...db_config import get_db
 from ... import schemas
 from ... import models
 from ...crud import DiscountCRUD, PaymentCRUD
-from ...services import PaymentService, RefundService, PDFService, PayPalWebhookService
+from ...services import PaymentService, RefundService, PDFService, PayPalWebhookService, PaymentAdminView
 from ...middleware.auth import get_current_user, require_admin
 from ...models import User
 
@@ -17,14 +17,23 @@ router = APIRouter()
 
 
 # ─── Payments list (admin) ───────────────────────────────
-@router.get("", response_model=List[schemas.PaymentResponse])
+@router.get("", response_model=List[schemas.PaymentAdminResponse])
 def list_payments(
     skip: int = 0,
     limit: int = 100,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
-    return PaymentCRUD.get_all(db, skip=skip, limit=limit)
+    return PaymentAdminView.list_view(db, skip=skip, limit=limit)
+
+
+@router.get("/{payment_id}/details", response_model=schemas.PaymentDetailResponse)
+def get_payment_details(
+    payment_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    return PaymentAdminView.detail_view(db, payment_id)
 
 
 @router.post("/manual", response_model=schemas.PaymentResponse, status_code=201)
@@ -322,8 +331,23 @@ def paypal_capture(
 
 @router.post("/paypal/webhook")
 async def paypal_webhook(request: Request, db: Session = Depends(get_db)):
+    raw_body = await request.body()
     payload = await request.json()
-    return PayPalWebhookService.handle(db, payload)
+    return PayPalWebhookService.handle(db, payload, headers=dict(request.headers), raw_body=raw_body)
+
+
+@router.post("/paypal/refund", response_model=schemas.RefundResponse)
+def paypal_refund(
+    data: schemas.PayPalRefundRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    return RefundService.create_paypal_refund(
+        db,
+        payment_id=data.payment_id,
+        amount=data.amount,
+        reason=data.reason,
+    )
 
 
 # ─── Invoice PDF ─────────────────────────────────────────

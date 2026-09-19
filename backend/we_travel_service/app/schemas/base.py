@@ -629,6 +629,40 @@ class PaymentResponse(BaseModel):
         from_attributes = True
 
 
+class PaymentAdminResponse(PaymentResponse):
+    """PaymentResponse plus the booking/trip/customer data the admin Payments page shows.
+    Everything here is read from the stored booking — nothing is derived from mock values."""
+    booking_kind: Optional[str] = None          # "trip" | "tour" (from the trip's tripType metadata)
+    booking_language: Optional[str] = None      # site language the booking was made from, e.g. "es"
+    booking_status: Optional[str] = None
+    booking_date: Optional[datetime] = None
+    trip_title: Optional[str] = None
+    trip_slug: Optional[str] = None
+    trip_destination: Optional[str] = None
+    trip_ref: Optional[str] = None
+    departure_date: Optional[datetime] = None
+    return_date: Optional[datetime] = None
+    travelers: Optional[int] = None
+    customer_phone: Optional[str] = None
+
+
+class PaymentDetailResponse(PaymentAdminResponse):
+    package_name: Optional[str] = None
+    package_price: Optional[float] = None
+    discount_code: Optional[str] = None
+    discount_type: Optional[str] = None
+    discount_value: Optional[float] = None
+    total_price: Optional[float] = None
+    balance_due: Optional[float] = None
+    amount_paid: Optional[float] = None
+    total_refunded: Optional[float] = None
+    invoice_number: Optional[str] = None
+    booking_notes: Optional[str] = None
+    participants: List[dict] = []
+    booking_payments: List[dict] = []
+    refunds: List[dict] = []
+
+
 class RefundResponse(BaseModel):
     id: str
     payment_id: str
@@ -712,6 +746,11 @@ class PayPalOrderRequest(BaseModel):
 
 class PayPalCaptureRequest(BaseModel):
     order_id: str
+
+class PayPalRefundRequest(BaseModel):
+    payment_id: str
+    amount: float
+    reason: Optional[str] = None
 
 
 # ── Submodule Admin Schemas ──

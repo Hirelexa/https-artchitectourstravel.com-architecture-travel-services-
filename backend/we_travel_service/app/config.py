@@ -26,15 +26,17 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
-    # Stripe
-    STRIPE_PUBLISHABLE_KEY: Optional[str] = "pk_test_51PrEHfP2HFbEuYg0jBzH6EVrrt23f6XnqNxIuDlE2GgGRowegTbveyqReAvWLiPKCJn0XgQ14EXOpiUSLZBQcrSK00tpfU4UWU"
-    STRIPE_SECRET_KEY: Optional[str] = "sk_test_51PrEHfP2HFbEuYg0ccIu1DjEAJ8A9mcMKoye7nILwyRpqI5xMQY1ecIyVErKVDedHCihZJ4sGORBMICThTfwjKxr008WVio2qs"
+    # Stripe (unused — PayPal is the active payment integration; kept only so the
+    # existing Stripe-backed MOT/admin code paths don't crash while still wired in)
+    STRIPE_PUBLISHABLE_KEY: Optional[str] = None
+    STRIPE_SECRET_KEY: Optional[str] = None
     STRIPE_WEBHOOK_SECRET: Optional[str] = None
 
     # PayPal
     PAYPAL_CLIENT_ID: Optional[str] = None
     PAYPAL_CLIENT_SECRET: Optional[str] = None
     PAYPAL_MODE: str = "sandbox"
+    PAYPAL_WEBHOOK_ID: Optional[str] = None
 
     # Brevo
     BREVO_API_KEY: Optional[str] = None
