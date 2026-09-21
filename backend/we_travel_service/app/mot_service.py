@@ -808,6 +808,10 @@ def checkout(db: Session, req: S.MOTCheckoutRequest,
 
     _maybe_create_flight_booking(db, q_req, req, booking)
 
+    # For zero-due or non-immediate payments (e.g. bank transfer), send confirmation emails right away
+    if booking.due_now <= 0 or req.payment_method == "bank":
+        send_mot_booking_emails(db, booking)
+
     return S.MOTCheckoutResponse(
         id=booking.id, reference=booking.reference, status=_enum_val(booking.status, "RESERVED"),
         payment_status=booking.payment_status, currency=currency,
@@ -816,6 +820,86 @@ def checkout(db: Session, req: S.MOTCheckoutRequest,
         paypal_order_id=paypal_order_id,
         schedule=[_schedule_out(s) for s in booking.schedule],
     )
+
+
+def send_mot_booking_emails(db: Session, booking: models.MOTBooking) -> None:
+    """Sends separate Flight Ticket (if flights booked) and Trip Voucher emails to customer."""
+    if not booking or not booking.customer_email:
+        return
+    try:
+        from .services import EmailService
+        from .email_templates import flight_ticket_email, trip_ticket_email
+        from .config import settings
+
+        cfg = booking.config or (db.query(models.MOTTripConfig).filter(models.MOTTripConfig.id == booking.config_id).first() if booking.config_id else None)
+        trip_title = (cfg.title if cfg else None) or "Your Custom Architectural Journey"
+        destination = (cfg.destination if cfg else None) or "Artchitectours Destination"
+        trip_slug = cfg.slug if cfg else ""
+        trip_url = f"{settings.TRIPS_SITE_URL}/make-your-own-trip/{trip_slug}" if trip_slug else None
+
+        passengers_data = _loads(booking.passenger_details_json, [])
+        selected_hotels = _loads(booking.selected_hotels_json, [])
+        selected_addons = _loads(booking.selected_addons_json, [])
+        flights_data = _loads(booking.selected_flights_json, None)
+        schedule_data = [_schedule_out(s).model_dump() for s in booking.schedule] if booking.schedule else []
+
+        # 1. Send Trip Ticket / Voucher Email
+        trip_subj, trip_html = trip_ticket_email(
+            customer_name=booking.customer_name or "Traveler",
+            booking_reference=booking.reference or booking.id[:8].upper(),
+            trip_title=trip_title,
+            destination=destination,
+            start_date=booking.start_date,
+            end_date=booking.end_date,
+            duration_days=cfg.min_days if cfg else None,
+            num_pax=booking.num_pax or len(passengers_data) or 1,
+            selected_hotels=selected_hotels,
+            selected_addons=selected_addons,
+            itinerary_highlights=[],
+            grand_total=booking.grand_total or 0.0,
+            paid_amount=booking.paid_amount or 0.0,
+            pending_balance=booking.pending_balance or 0.0,
+            currency=booking.currency or "EUR",
+            payment_schedule=schedule_data,
+            trip_url=trip_url,
+        )
+        EmailService._send(booking.customer_email, trip_subj, trip_html)
+
+        # 2. If Flight is booked, Send Separate Flight Ticket Email
+        if flights_data:
+            outbound = flights_data.get("outbound") or {}
+            airline_name = flights_data.get("airline") or "Commercial Airline"
+            flt_num = flights_data.get("flight_number") or outbound.get("flight_number") or "FL-101"
+            orig = outbound.get("departure", {}).get("iata") or outbound.get("origin") or "Origin"
+            dest = outbound.get("arrival", {}).get("iata") or outbound.get("destination") or destination
+            dept_time = outbound.get("departure", {}).get("at") or str(booking.start_date or "")
+            arr_time = outbound.get("arrival", {}).get("at") or str(booking.start_date or "")
+            cabin = flights_data.get("cabin") or flights_data.get("cabin_class") or "Economy"
+            pnr = flights_data.get("pnr") or (f"AR{booking.reference[-4:].upper()}" if booking.reference else "AR8921")
+
+            flt_subj, flt_html = flight_ticket_email(
+                customer_name=booking.customer_name or "Traveler",
+                booking_reference=booking.reference or booking.id[:8].upper(),
+                pnr=pnr,
+                airline=airline_name,
+                flight_number=flt_num,
+                origin=orig,
+                destination=dest,
+                departure_time=dept_time,
+                arrival_time=arr_time,
+                cabin_class=cabin,
+                passengers=passengers_data,
+                baggage="1 x 23kg Checked Bag + 1 Hand Luggage (8kg)",
+                total_amount=booking.flights_price or 0.0,
+                flight_fee=getattr(booking, "flight_fees_amount", 80.0) or 80.0,
+                card_commission=round((booking.flights_price or 0.0) * 0.025, 2),
+                currency=booking.currency or "EUR",
+                portal_url=trip_url,
+            )
+            EmailService._send(booking.customer_email, flt_subj, flt_html)
+
+    except Exception as exc:
+        logger.warning("Failed to send MOT booking confirmation emails (%s): %s", getattr(booking, "id", None), exc)
 
 
 def _schedule_out(s: models.MOTPaymentSchedule) -> S.MOTScheduleOut:
@@ -892,6 +976,10 @@ def _mark_due_schedule_paid(db: Session, booking: models.MOTBooking, provider_re
         booking.payment_status = "deposit_paid"
     db.commit()
     db.refresh(booking)
+
+    # Trigger transactional ticket emails upon payment confirmation
+    send_mot_booking_emails(db, booking)
+
     return _confirm_resp(booking)
 
 

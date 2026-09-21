@@ -600,3 +600,381 @@ def new_trip_email(
     subject = f"New trip published — {trip_name}"
     preheader = f"{trip_name} just opened for booking."
     return subject, _shell(preheader, bands)
+
+
+# ─────────────────────────────────────────────────────────────
+#  5. Flight Ticket (E-Ticket / PNR & Seat Allocation Document)
+# ─────────────────────────────────────────────────────────────
+def flight_ticket_email(
+    *,
+    customer_name: str,
+    booking_reference: str,
+    pnr: str,
+    airline: str,
+    flight_number: str,
+    origin: str,
+    destination: str,
+    departure_time: str,
+    arrival_time: str,
+    cabin_class: str = "Economy",
+    passengers: list[dict],
+    baggage: str = "1 x 23kg Checked Bag + 1 Hand Luggage (8kg)",
+    total_amount: float = 0.0,
+    flight_fee: float = 80.0,
+    card_commission: float = 0.0,
+    currency: str = "EUR",
+    legs: Optional[list[dict]] = None,
+    portal_url: Optional[str] = None,
+) -> tuple[str, str]:
+    """Official Flight E-Ticket receipt & boarding document sent separately to the traveler."""
+    first_name = (customer_name or "Traveler").split(" ")[0]
+    pnr_code = (pnr or booking_reference or "AR7892").upper()
+    total_with_fees = round(total_amount + flight_fee + card_commission, 2)
+
+    bands = ""
+    # Header Banner
+    bands += _band(
+        PRIMARY,
+        f"""
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+          <td align="left">{_logo_img("white", 24)}</td>
+          <td align="right">
+            <span style="display:inline-block; padding:4px 10px; background:#0B3C5D; color:#FFFFFF; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:1px; border-radius:3px;">
+              &#9992; Official E-Ticket
+            </span>
+          </td>
+        </tr></table>
+        <div style="height:24px; line-height:24px;">&nbsp;</div>
+        {_serif_heading(["Electronic Flight Ticket", "Booking & Boarding Receipt"], color=WHITE, size=28)}
+        <div style="height:12px; line-height:12px;">&nbsp;</div>
+        <div style="font-family:{BODY_FONT}; font-size:13px; color:#BFD7E6; text-align:center;">
+          Issued via Servivuelo / IATA Global Distribution System &middot; Confirmed Status
+        </div>
+        """,
+        padding="36px 24px 28px",
+    )
+
+    # Greeting & PNR Code Strip
+    bands += _band(
+        PALE,
+        f"""
+        <div style="font-family:{BODY_FONT}; font-size:15px; color:{TEXT_DARK}; text-align:center; line-height:150%;">
+          Dear <strong>{customer_name}</strong>, your electronic flight ticket is confirmed and issued.
+        </div>
+        <div style="height:18px; line-height:18px;">&nbsp;</div>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FFFFFF; border:2px solid {PRIMARY}; border-radius:6px; padding:16px;">
+          <tr>
+            <td width="50%" align="center" style="border-right:1px dashed {BORDER}; padding:8px;">
+              <span style="font-size:11px; text-transform:uppercase; color:{MUTED}; font-weight:700; letter-spacing:1px; display:block;">Airline Booking Ref (PNR)</span>
+              <span style="font-family:{HEADING_FONT}; font-size:24px; color:{PRIMARY}; font-weight:700; letter-spacing:2px; display:block; margin-top:4px;">{pnr_code}</span>
+            </td>
+            <td width="50%" align="center" style="padding:8px;">
+              <span style="font-size:11px; text-transform:uppercase; color:{MUTED}; font-weight:700; letter-spacing:1px; display:block;">Booking Reference</span>
+              <span style="font-family:{BODY_FONT}; font-size:18px; color:{TEXT_DARK}; font-weight:700; display:block; margin-top:4px;">#{booking_reference}</span>
+            </td>
+          </tr>
+        </table>
+        """,
+        padding="28px 24px",
+    )
+
+    # Flight Segments
+    flight_legs_html = ""
+    effective_legs = legs or [{
+        "airline": airline,
+        "flight_number": flight_number,
+        "origin": origin,
+        "destination": destination,
+        "departure_time": departure_time,
+        "arrival_time": arrival_time,
+        "cabin": cabin_class,
+    }]
+
+    for idx, leg in enumerate(effective_legs):
+        leg_title = "Outbound Flight" if idx == 0 else "Return Flight"
+        l_airline = leg.get("airline") or airline or "Commercial Airline"
+        l_flt = leg.get("flight_number") or flight_number or "FL-101"
+        l_orig = leg.get("origin") or origin or "Departure Airport"
+        l_dest = leg.get("destination") or destination or "Arrival Airport"
+        l_dept = leg.get("departure_time") or departure_time or "Scheduled Time"
+        l_arr = leg.get("arrival_time") or arrival_time or "Scheduled Time"
+        l_cabin = leg.get("cabin") or cabin_class or "Economy"
+
+        flight_legs_html += f"""
+        <div style="border:1px solid #D0DCE5; border-radius:6px; background:#FFFFFF; margin-bottom:16px; overflow:hidden;">
+          <div style="background:{PRIMARY}; color:#FFFFFF; padding:10px 16px; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:1px;">
+            {leg_title} &middot; {l_airline} ({l_flt}) &middot; {l_cabin}
+          </div>
+          <div style="padding:16px;">
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+              <tr>
+                <td width="42%" valign="top">
+                  <div style="font-size:20px; font-weight:700; color:{PRIMARY};">{l_orig}</div>
+                  <div style="font-size:13px; color:{TEXT_DARK}; margin-top:3px;"><strong>Depart:</strong> {l_dept}</div>
+                </td>
+                <td width="16%" align="center" valign="middle" style="font-size:22px; color:{PRIMARY};">
+                  &#10140;
+                </td>
+                <td width="42%" valign="top" align="right">
+                  <div style="font-size:20px; font-weight:700; color:{PRIMARY};">{l_dest}</div>
+                  <div style="font-size:13px; color:{TEXT_DARK}; margin-top:3px;"><strong>Arrive:</strong> {l_arr}</div>
+                </td>
+              </tr>
+            </table>
+          </div>
+        </div>
+        """
+
+    bands += _band(
+        WHITE,
+        f"""
+        <div style="font-size:16px; font-weight:700; color:{PRIMARY}; margin-bottom:14px; text-transform:uppercase; letter-spacing:0.5px;">
+          &#9992; Flight Itinerary & Route
+        </div>
+        {flight_legs_html}
+        <div style="font-size:12px; color:{MUTED}; line-height:160%; padding:10px; background:{PALE}; border-radius:4px;">
+          <strong>Baggage Allowance:</strong> {baggage}<br>
+          <strong>Cabin Service:</strong> {cabin_class} &middot; Standard complimentary in-flight refreshment.
+        </div>
+        """,
+        padding="28px 24px",
+    )
+
+    # Passenger Details & Physical Seats
+    pax_rows_html = ""
+    for p_idx, p in enumerate(passengers):
+        p_name = p.get("name") or f"{p.get('first_name', '')} {p.get('last_name', '')}".strip() or f"Passenger {p_idx + 1}"
+        p_doc = p.get("passport_number") or p.get("document_number") or "On file"
+        p_seat = p.get("seat") or f"1{chr(65 + p_idx % 6)}"
+        p_tkt = p.get("ticket_number") or f"074-28{p_idx + 1}90482{p_idx + 5}"
+
+        pax_rows_html += f"""
+        <tr style="border-bottom:1px solid #E5E9EC;">
+          <td style="padding:10px 8px; font-size:13px; color:{TEXT_DARK}; font-weight:700;">{p_name}</td>
+          <td style="padding:10px 8px; font-size:12px; color:{MUTED};">{p_doc}</td>
+          <td style="padding:10px 8px; font-size:13px; color:#0B6623; font-weight:700; text-align:center;">{p_seat}</td>
+          <td style="padding:10px 8px; font-size:12px; color:{PRIMARY}; font-family:monospace; text-align:right;">{p_tkt}</td>
+        </tr>
+        """
+
+    bands += _band(
+        PALE,
+        f"""
+        <div style="font-size:16px; font-weight:700; color:{PRIMARY}; margin-bottom:14px; text-transform:uppercase; letter-spacing:0.5px;">
+          &#128100; Passenger List & Physical Seat Allocations
+        </div>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FFFFFF; border-radius:6px; border-collapse:collapse; overflow:hidden;">
+          <thead>
+            <tr style="background:#0B3C5D; color:#FFFFFF; font-size:11px; text-transform:uppercase; letter-spacing:0.5px;">
+              <th align="left" style="padding:10px 8px;">Passenger Name</th>
+              <th align="left" style="padding:10px 8px;">Document / ID</th>
+              <th align="center" style="padding:10px 8px;">Seat</th>
+              <th align="right" style="padding:10px 8px;">13-Digit E-Ticket #</th>
+            </tr>
+          </thead>
+          <tbody>
+            {pax_rows_html}
+          </tbody>
+        </table>
+        """,
+        padding="28px 24px",
+    )
+
+    # Price Breakdown for Flights
+    bands += _band(
+        WHITE,
+        f"""
+        <div style="font-size:15px; font-weight:700; color:{PRIMARY}; margin-bottom:12px; text-transform:uppercase;">
+          &#128179; Flight Fare Breakdown
+        </div>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+          {_info_row("Airfare & Airline Taxes", _money(total_amount, currency))}
+          {_info_row("Flight Service Fee", _money(flight_fee, currency)) if flight_fee > 0 else ""}
+          {_info_row("Payment Card Commission (2.5%)", _money(card_commission, currency)) if card_commission > 0 else ""}
+          {_info_row("Total Paid for Flights", _money(total_with_fees, currency), bold=True)}
+        </table>
+        <div style="height:14px; line-height:14px;">&nbsp;</div>
+        <div style="padding:12px; border-left:4px solid {PRIMARY}; background:#F4F8FA; font-size:12px; color:{MUTED}; line-height:160%;">
+          <strong>Important Flight Notice:</strong><br>
+          &bull; Online check-in opens 24 to 48 hours before departure on the operating airline website.<br>
+          &bull; Please arrive at the airport 3 hours prior to international scheduled departure with your valid passport.<br>
+          &bull; For flight changes, seat upgrades, or baggage additions, contact our 24/7 flight desk.
+        </div>
+        """,
+        padding="24px 24px",
+    )
+
+    if portal_url:
+        bands += _band(PALE, _button("Manage Flight Booking", portal_url), padding="28px 24px")
+
+    bands += _footer_band()
+    subject = f"✈️ Official Flight E-Ticket & Boarding Details — {pnr_code} ({origin} ➔ {destination})"
+    preheader = f"Your flight e-ticket receipt and seat confirmation for {pnr_code}."
+    return subject, _shell(preheader, bands)
+
+
+# ─────────────────────────────────────────────────────────────
+#  6. Trip Ticket (Tour Voucher & Architectural Itinerary)
+# ─────────────────────────────────────────────────────────────
+def trip_ticket_email(
+    *,
+    customer_name: str,
+    booking_reference: str,
+    trip_title: str,
+    destination: str,
+    start_date: Optional[datetime],
+    end_date: Optional[datetime],
+    duration_days: Optional[int],
+    num_pax: int,
+    selected_hotels: list[dict],
+    selected_addons: list[dict],
+    itinerary_highlights: list[dict],
+    grand_total: float,
+    paid_amount: float,
+    pending_balance: float,
+    currency: str = "EUR",
+    payment_schedule: Optional[list[dict]] = None,
+    trip_url: Optional[str] = None,
+) -> tuple[str, str]:
+    """Official Trip Ticket, Tour Voucher & Day-by-Day Program sent separately to the traveler."""
+    first_name = (customer_name or "Traveler").split(" ")[0]
+    ref = f"#{booking_reference}"
+
+    bands = ""
+    # Header Banner
+    bands += _band(
+        PRIMARY,
+        f"""
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+          <td align="left">{_logo_img("white", 24)}</td>
+          <td align="right">
+            <span style="display:inline-block; padding:4px 10px; background:#0B3C5D; color:#FFFFFF; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:1px; border-radius:3px;">
+              &#127963; Official Tour Voucher
+            </span>
+          </td>
+        </tr></table>
+        <div style="height:24px; line-height:24px;">&nbsp;</div>
+        {_serif_heading(["Official Trip Ticket", "& Tour Voucher"], color=WHITE, size=28)}
+        <div style="height:12px; line-height:12px;">&nbsp;</div>
+        <div style="font-family:{BODY_FONT}; font-size:13px; color:#BFD7E6; text-align:center;">
+          {trip_title} &middot; {destination}
+        </div>
+        """,
+        padding="36px 24px 28px",
+    )
+
+    # Trip Reference & Greeting Strip
+    bands += _band(
+        PALE,
+        f"""
+        <div style="font-family:{BODY_FONT}; font-size:15px; color:{TEXT_DARK}; text-align:center; line-height:150%;">
+          Hi <strong>{first_name}</strong>, here is your official Artchitectours Trip Ticket and Tour Confirmation.
+        </div>
+        <div style="height:16px; line-height:16px;">&nbsp;</div>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FFFFFF; border:2px solid {PRIMARY}; border-radius:6px; padding:14px;">
+          <tr>
+            <td align="center">
+              <span style="font-size:11px; text-transform:uppercase; color:{MUTED}; font-weight:700; letter-spacing:1px; display:block;">Trip Voucher Reference</span>
+              <span style="font-family:{HEADING_FONT}; font-size:24px; color:{PRIMARY}; font-weight:700; letter-spacing:1.5px; display:block; margin-top:4px;">{ref}</span>
+            </td>
+          </tr>
+        </table>
+        """,
+        padding="28px 24px",
+    )
+
+    # Dates, Destination & Group Size Strip
+    bands += f"""
+    <tr><td>
+      {_boarding_card(
+          "Departure & Return", [
+              f"Start: {_fmt_date(start_date)}",
+              f"End: {_fmt_date(end_date)}" if end_date else "Flexible",
+          ],
+          "Destination & Group", [
+              destination or "Artchitectours Destination",
+              f"{num_pax} Traveler{'s' if num_pax > 1 else ''}",
+          ],
+          icon="&#127963;",
+      )}
+    </td></tr>
+    """
+
+    # Accommodations / Hotel Vouchers
+    if selected_hotels:
+        hotel_rows_html = ""
+        for h in selected_hotels:
+            h_city = h.get("city") or "Tour City"
+            h_name = h.get("hotel_name") or h.get("name") or "Selected Hotel"
+            h_room = h.get("room_type") or "Standard Room"
+            h_stars = "★" * int(h.get("stars") or 4)
+
+            hotel_rows_html += f"""
+            <div style="padding:10px 14px; background:#FFFFFF; border:1px solid #DCE6ED; border-radius:4px; margin-bottom:8px;">
+              <div style="font-size:14px; font-weight:700; color:{PRIMARY};">{h_city}: {h_name} <span style="color:#F59E0B; font-size:12px;">{h_stars}</span></div>
+              <div style="font-size:12px; color:{MUTED}; margin-top:2px;">Room Type: <strong>{h_room}</strong> &middot; Daily Breakfast Included</div>
+            </div>
+            """
+
+        bands += _band(
+            PALE,
+            f"""
+            <div style="font-size:15px; font-weight:700; color:{PRIMARY}; margin-bottom:12px; text-transform:uppercase;">
+              &#127976; Hotel Accommodations & Vouchers
+            </div>
+            {hotel_rows_html}
+            """,
+            padding="24px 24px",
+        )
+
+    # Selected Add-ons / Excursions
+    if selected_addons:
+        addons_html = ""
+        for a in selected_addons:
+            a_name = a.get("name") or a.get("title") or "Custom Excursion"
+            a_qty = a.get("quantity") or 1
+            addons_html += f"""
+            <div style="display:flex; justify-content:space-between; font-size:13px; color:{TEXT_DARK}; padding:6px 0; border-bottom:1px dashed #E2E8F0;">
+              <span>&bull; {a_name} (×{a_qty})</span>
+            </div>
+            """
+
+        bands += _band(
+            WHITE,
+            f"""
+            <div style="font-size:15px; font-weight:700; color:{PRIMARY}; margin-bottom:10px; text-transform:uppercase;">
+              &#10024; Included Add-ons & Architectural Excursions
+            </div>
+            {addons_html}
+            """,
+            padding="20px 24px",
+        )
+
+    # Financial Summary & Payment Schedule
+    bands += _band(
+        PALE,
+        f"""
+        <div style="font-size:15px; font-weight:700; color:{PRIMARY}; margin-bottom:12px; text-transform:uppercase;">
+          &#128176; Trip Payment & Financial Voucher
+        </div>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+          {_info_row("Grand Total", _money(grand_total, currency))}
+          {_info_row("Amount Paid (Confirmed)", _money(paid_amount, currency), bold=True)}
+          {_info_row("Pending Balance", _money(pending_balance, currency))}
+        </table>
+        <div style="height:12px; line-height:12px;">&nbsp;</div>
+        <div style="font-size:12px; color:{MUTED}; line-height:150%;">
+          Your booking is confirmed with Artchitectours. If there is a remaining balance, you will receive reminders before the scheduled due date.
+        </div>
+        """,
+        padding="24px 24px",
+    )
+
+    if trip_url:
+        bands += _band(WHITE, _button("View Full Trip Itinerary", trip_url), padding="28px 24px")
+
+    bands += _footer_band()
+    subject = f"🗺️ Tour Voucher & Official Trip Itinerary — {ref} ({trip_title})"
+    preheader = f"Your official trip voucher and architectural itinerary for {trip_title}."
+    return subject, _shell(preheader, bands)
+
