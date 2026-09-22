@@ -695,6 +695,8 @@ class DiscountCreate(BaseModel):
     validity_type: str = "always"  # "always" | "dates" | "trip_start"
     valid_from: Optional[datetime] = None
     valid_before_days_from_trip_start: Optional[int] = None
+    category: Optional[str] = "discount"  # "discount" | "promotion_password"
+    description: Optional[str] = None
 
 class DiscountUpdate(BaseModel):
     type: Optional[str] = None
@@ -704,6 +706,8 @@ class DiscountUpdate(BaseModel):
     validity_type: Optional[str] = None
     valid_from: Optional[datetime] = None
     valid_before_days_from_trip_start: Optional[int] = None
+    category: Optional[str] = None
+    description: Optional[str] = None
 
 class DiscountValidate(BaseModel):
     code: str
@@ -721,6 +725,8 @@ class DiscountResponse(BaseModel):
     validity_type: Optional[str] = "always"
     valid_from: Optional[datetime] = None
     valid_before_days_from_trip_start: Optional[int] = None
+    category: Optional[str] = "discount"
+    description: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -1480,6 +1486,8 @@ class PortalDiscountCreate(BaseModel):
     value: float
     max_uses: Optional[int] = None
     expires_at: Optional[datetime] = None
+    category: Optional[str] = "discount"  # "discount" | "promotion_password"
+    description: Optional[str] = None
 
 
 # ════════════════════════════════════════

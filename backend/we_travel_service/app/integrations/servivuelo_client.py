@@ -53,10 +53,56 @@ def _bag_summary(offer) -> str:
     return "See fare rules"
 
 
-def _offers_to_cards(search_id: str, rows, pax_count: int) -> List[Dict[str, Any]]:
+def _get_booked_seats_map(db) -> Dict[str, int]:
+    """Returns a dict mapping offer_id and flight_key to total seats booked across active bookings."""
+    booked_map: Dict[str, int] = {}
+    if not db:
+        return booked_map
+    try:
+        from ..models import MOTBooking, MOTBookingStatus, FlightBooking, FlightBookingStateEnum
+        # 1. MOT bookings (any active state)
+        mot_bookings = db.query(MOTBooking).filter(
+            MOTBooking.selected_flights_json.isnot(None),
+            MOTBooking.status != MOTBookingStatus.CANCELLED
+        ).all()
+        for b in mot_bookings:
+            try:
+                f_data = json.loads(b.selected_flights_json) if isinstance(b.selected_flights_json, str) else (b.selected_flights_json or {})
+                pax = int(b.num_pax or 1)
+                if isinstance(f_data, dict):
+                    off_id = f_data.get("offer_id")
+                    if off_id:
+                        booked_map[str(off_id)] = booked_map.get(str(off_id), 0) + pax
+                    f_num = f_data.get("flight_number") or f_data.get("airline")
+                    dep = f_data.get("departure_time")
+                    if f_num and dep:
+                        key = f"{str(f_num).strip().upper()}_{str(dep).strip()}"
+                        booked_map[key] = booked_map.get(key, 0) + pax
+            except Exception:
+                pass
+
+        # 2. Direct FlightBookings (active)
+        f_bookings = db.query(FlightBooking).filter(
+            FlightBooking.state.notin_([FlightBookingStateEnum.CANCELLED, FlightBookingStateEnum.FAILED])
+        ).all()
+        for fb in f_bookings:
+            try:
+                if fb.offer_id and str(fb.offer_id) not in booked_map:
+                    pax_cnt = len(fb.travelers) if fb.travelers else 1
+                    booked_map[str(fb.offer_id)] = booked_map.get(str(fb.offer_id), 0) + pax_cnt
+            except Exception:
+                pass
+    except Exception as exc:
+        logger.warning("Could not fetch booked seats map: %s", exc)
+    return booked_map
+
+
+def _offers_to_cards(search_id: str, rows, pax_count: int, db=None) -> List[Dict[str, Any]]:
     rows = sorted(rows, key=lambda o: (o.total_amount is None, o.total_amount or 0.0))
     cards: List[Dict[str, Any]] = []
     seen: set = set()
+    booked_map = _get_booked_seats_map(db) if db else {}
+
     for o in rows:
         provider = o.provider.value if hasattr(o.provider, "value") else str(o.provider)
         total = float(o.total_amount or 0.0)
@@ -70,13 +116,28 @@ def _offers_to_cards(search_id: str, rows, pax_count: int) -> List[Dict[str, Any
         if key in seen:
             continue
         seen.add(key)
+
+        flight_num = _seg_at(o, 0, "flight_number") or carrier
+        raw_avail = _seg_at(o, 0, "available_seats") or getattr(o, "available_seats", None)
+        try:
+            raw_avail_int = int(raw_avail) if raw_avail is not None else 9
+        except (ValueError, TypeError):
+            raw_avail_int = 9
+
+        flight_key = f"{str(flight_num).strip().upper()}_{str(out_dep).strip()}" if flight_num and out_dep else None
+        booked_seats = booked_map.get(str(o.id), 0)
+        if flight_key and flight_key in booked_map and str(o.id) not in booked_map:
+            booked_seats = max(booked_seats, booked_map.get(flight_key, 0))
+
+        remaining_seats = max(0, raw_avail_int - booked_seats)
+
         cards.append({
             "flight_ref": o.id,
             "offer_id": o.id,
             "search_id": search_id,
             "provider": provider,
             "airline": carrier,
-            "flight_number": _seg_at(o, 0, "flight_number") or carrier,
+            "flight_number": flight_num,
             "origin": _seg_at(o, 0, "origin"),
             "destination": _seg_at(o, 0, "destination"),
             "departure_time": out_dep,
@@ -92,6 +153,9 @@ def _offers_to_cards(search_id: str, rows, pax_count: int) -> List[Dict[str, Any
             "currency": o.currency or "EUR",
             "baggage_included": _bag_summary(o),
             "is_fare_families": bool(o.is_fare_families),
+            "available_seats": remaining_seats,
+            "booked_seats": booked_seats,
+            "is_sold_out": remaining_seats <= 0,
             "ticket_issue_date_limit": (
                 o.ticket_issue_date_limit.isoformat() if o.ticket_issue_date_limit else None
             ),
@@ -152,7 +216,7 @@ async def search_servivuelo_flights(
         db = SessionLocal()
         try:
             primary = FlightSearchService.search(db, _build(seg_list, direct_only))
-            flights = _offers_to_cards(primary["search_id"], primary["offers"], pax_count)
+            flights = _offers_to_cards(primary["search_id"], primary["offers"], pax_count, db)
 
             alternatives: List[Dict[str, Any]] = []
             message: Optional[str] = None
@@ -160,7 +224,7 @@ async def search_servivuelo_flights(
 
             if not flights and direct_only:
                 alt = FlightSearchService.search(db, _build(seg_list, False))
-                alternatives = _offers_to_cards(alt["search_id"], alt["offers"], pax_count)
+                alternatives = _offers_to_cards(alt["search_id"], alt["offers"], pax_count, db)
                 search_id = alt["search_id"]
 
             if not flights and not alternatives:

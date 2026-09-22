@@ -500,6 +500,8 @@ async def lifespan(app: FastAPI):
                 conn.execute(text("ALTER TABLE we_travel.discounts ADD COLUMN IF NOT EXISTS validity_type VARCHAR DEFAULT 'always'"))
                 conn.execute(text("ALTER TABLE we_travel.discounts ADD COLUMN IF NOT EXISTS valid_from TIMESTAMPTZ"))
                 conn.execute(text("ALTER TABLE we_travel.discounts ADD COLUMN IF NOT EXISTS valid_before_days_from_trip_start INTEGER"))
+                conn.execute(text("ALTER TABLE we_travel.discounts ADD COLUMN IF NOT EXISTS category VARCHAR DEFAULT 'discount'"))
+                conn.execute(text("ALTER TABLE we_travel.discounts ADD COLUMN IF NOT EXISTS description VARCHAR"))
                 conn.execute(text("ALTER TABLE we_travel.discounts ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT now()"))
                 conn.execute(text("ALTER TABLE we_travel.bookings ADD COLUMN IF NOT EXISTS discount_id VARCHAR"))
                 conn.execute(text("ALTER TABLE we_travel.cms_sections ADD COLUMN IF NOT EXISTS media_json TEXT"))

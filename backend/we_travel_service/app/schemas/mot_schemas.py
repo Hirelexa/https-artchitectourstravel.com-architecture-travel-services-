@@ -448,6 +448,7 @@ class MOTQuoteRequest(BaseModel):
     # "deposit" = pay the deposit now, balance on the schedule; "full" = pay 100% now.
     payment_plan: str = Field("deposit", pattern="^(full|deposit)$")
     discount_code: Optional[str] = None
+    promotion_password: Optional[str] = None
     # Optional voluntary "Save Carbon CO2" contribution in the trip currency. Bounds
     # (min/max) are enforced in mot_service._validate_selection with a friendly message.
     co2_offset_amount: Optional[float] = Field(None, ge=0, le=100000, allow_inf_nan=False)
@@ -484,6 +485,10 @@ class MOTQuoteResponse(BaseModel):
     breakdown: MOTQuoteBreakdown
     schedule: List[MOTScheduleRow] = []
     warnings: List[str] = []
+    discount_code_valid: Optional[bool] = None
+    discount_code_message: Optional[str] = None
+    promotion_password_valid: Optional[bool] = None
+    promotion_password_message: Optional[str] = None
 
 
 # ── checkout ─────────────────────────────────────────────────────────────────
@@ -507,6 +512,8 @@ class MOTCheckoutRequest(BaseModel):
     flight_notes: Optional[str] = None
     flight_mode: Optional[str] = Field(None, pattern="^(own|recommended|arrange)$")
     payment_method: str = Field("paypal", pattern="^(paypal|bank)$")
+    discount_code: Optional[str] = None
+    promotion_password: Optional[str] = None
 
     @field_validator("passengers")
     def _non_empty(cls, v):

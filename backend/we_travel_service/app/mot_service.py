@@ -13,9 +13,11 @@ import secrets
 from datetime import datetime, timedelta, date, timezone
 from typing import List, Optional, Tuple
 
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from . import models
+from .crud import DiscountCRUD
 from .schemas import mot_schemas as S
 from .integrations.stripe import StripeClient
 
@@ -493,24 +495,50 @@ def _addon_line_total(addon: models.MOTTripAddon, qty: int, num_pax: int, nights
     return round(unit * qty * mult, 2)
 
 
-def _apply_discount(db: Session, cfg: models.MOTTripConfig, code: Optional[str],
-                    base: float, warnings: List[str]) -> float:
-    if not code:
-        return 0.0
-    disc = db.query(models.Discount).filter(models.Discount.code == code).first()
+def _apply_discount(db: Optional[Session], cfg: models.MOTTripConfig, code: Optional[str],
+                    base: float, warnings: List[str], expected_category: str = "discount",
+                    label: str = "Discount code") -> Tuple[float, bool, Optional[str]]:
+    if not db or not code or not str(code).strip():
+        return 0.0, False, None
+    clean = str(code).strip()
+    disc = db.query(models.Discount).filter(func.lower(models.Discount.code) == clean.lower()).first()
     if not disc:
-        warnings.append(f"Discount code '{code}' is not valid.")
-        return 0.0
-    try:
-        if getattr(disc, "expires_at", None) and disc.expires_at < datetime.now(timezone.utc):
-            warnings.append(f"Discount code '{code}' has expired.")
-            return 0.0
-        dtype = getattr(disc, "type", "percent")
-        val = float(getattr(disc, "value", 0) or 0)
-        amount = base * val / 100.0 if dtype == "percent" else val
-        return round(min(amount, base), 2)
-    except Exception:
-        return 0.0
+        msg = f"{label} '{clean}' is not valid."
+        warnings.append(msg)
+        return 0.0, False, msg
+
+    disc_cat = (getattr(disc, "category", None) or "discount").strip().lower()
+    if expected_category == "promotion_password":
+        if disc_cat != "promotion_password":
+            msg = f"'{clean}' is a discount code, not a Promotion Password. Please enter it in the Discount Code field."
+            warnings.append(msg)
+            return 0.0, False, msg
+    else:  # expected_category == "discount"
+        if disc_cat == "promotion_password":
+            msg = f"'{clean}' is an institutional Promotion Password. Please enter it in the Promotion Password field."
+            warnings.append(msg)
+            return 0.0, False, msg
+
+    if disc.trip_id and getattr(cfg, "trip_id", None) and disc.trip_id != cfg.trip_id:
+        msg = f"{label} '{clean}' is not valid for this trip."
+        warnings.append(msg)
+        return 0.0, False, msg
+
+    val_err = DiscountCRUD.check_validity(disc)
+    if val_err:
+        msg = f"{label} '{clean}': {val_err}."
+        warnings.append(msg)
+        return 0.0, False, msg
+
+    dtype = getattr(disc, "type", "percent")
+    val = float(getattr(disc, "value", 0) or 0)
+    amount = base * val / 100.0 if dtype == "percent" else val
+    amount = round(min(amount, base), 2)
+    if expected_category == "promotion_password":
+        msg = f"Promotion password verified for private / institutional access: {disc.code}"
+    else:
+        msg = f"Discount code verified and applied: {disc.code}"
+    return amount, True, msg
 
 
 def _template(cfg: models.MOTTripConfig) -> List[dict]:
@@ -622,8 +650,34 @@ def compute_quote(db: Session, cfg: models.MOTTripConfig,
     # schedule (it lands in the final balance, or is paid in full under "full payment").
     co2_offset = round(float(getattr(req, "co2_offset_amount", None) or 0.0), 2)
 
-    discount = _apply_discount(db, cfg, req.discount_code,
-                               max(0.0, land + duration_adjust) + addons_total, warnings)
+    disc_amount, disc_valid, disc_msg = _apply_discount(
+        db, cfg, req.discount_code,
+        max(0.0, land + duration_adjust) + addons_total,
+        warnings,
+        expected_category="discount",
+        label="Discount code",
+    )
+    promo_pw = getattr(req, "promotion_password", None)
+    promo_discount = 0.0
+    promo_valid = False
+    promo_msg = None
+    if promo_pw and promo_pw.strip():
+        promo_discount, promo_valid, promo_msg = _apply_discount(
+            db, cfg, promo_pw.strip(),
+            max(0.0, land + duration_adjust) + addons_total - disc_amount,
+            warnings,
+            expected_category="promotion_password",
+            label="Promotion password",
+        )
+
+    discount = disc_amount + promo_discount
+
+    disc_info = {
+        "discount_code_valid": disc_valid if (req.discount_code and req.discount_code.strip()) else None,
+        "discount_code_message": disc_msg if (req.discount_code and req.discount_code.strip()) else None,
+        "promotion_password_valid": promo_valid if (promo_pw and promo_pw.strip()) else None,
+        "promotion_password_message": promo_msg if (promo_pw and promo_pw.strip()) else None,
+    }
 
     grand_total = round(max(
         0.0,
@@ -659,12 +713,12 @@ def compute_quote(db: Session, cfg: models.MOTTripConfig,
         discount=discount, deposit=deposit, grand_total=grand_total,
         due_now=due_now, pending_balance=pending,
     )
-    return breakdown, schedule, warnings
+    return breakdown, schedule, warnings, disc_info
 
 
 def create_quote(db: Session, cfg: models.MOTTripConfig,
                  req: S.MOTQuoteRequest) -> S.MOTQuoteResponse:
-    breakdown, schedule, warnings = compute_quote(db, cfg, req)
+    breakdown, schedule, warnings, disc_info = compute_quote(db, cfg, req)
     expires = datetime.now(timezone.utc) + timedelta(minutes=QUOTE_TTL_MINUTES)
     payload = {
         "request": json.loads(req.model_dump_json()),
@@ -683,6 +737,10 @@ def create_quote(db: Session, cfg: models.MOTTripConfig,
         schedule=[S.MOTScheduleRow(**{**r, "due_date": r["due_date"] if r.get("due_date") else None})
                   for r in schedule],
         warnings=warnings,
+        discount_code_valid=disc_info.get("discount_code_valid"),
+        discount_code_message=disc_info.get("discount_code_message"),
+        promotion_password_valid=disc_info.get("promotion_password_valid"),
+        promotion_password_message=disc_info.get("promotion_password_message"),
     )
 
 
@@ -713,6 +771,24 @@ def checkout(db: Session, req: S.MOTCheckoutRequest,
     sel_pkg = resolve_package(cfg, getattr(q_req, "selected_package_id", None))
     flight_mode = req.flight_mode or getattr(q_req, "flight_mode", None)
 
+    # Re-verify flight seat availability prior to creating booking (prevent double booking)
+    if q_req.selected_flight and getattr(q_req.selected_flight, "offer_id", None):
+        try:
+            from .integrations.servivuelo_client import _get_booked_seats_map
+            from .models import FlightOffer
+            off = db.query(FlightOffer).filter(FlightOffer.id == q_req.selected_flight.offer_id).first()
+            if off:
+                booked_map = _get_booked_seats_map(db)
+                raw_avail = getattr(off, "available_seats", 9) or 9
+                booked_seats = booked_map.get(str(off.id), 0)
+                remaining_seats = max(0, int(raw_avail) - int(booked_seats))
+                if q_req.num_pax > remaining_seats:
+                    raise PricingError(f"The selected flight no longer has enough seats available ({remaining_seats} remaining). Please select an alternative flight.")
+        except PricingError:
+            raise
+        except Exception as _seat_chk_err:
+            logger.warning("Flight seat capacity re-check ignored: %s", _seat_chk_err)
+
     booking = models.MOTBooking(
         reference=_gen_reference(),
         config_id=cfg.id,
@@ -742,7 +818,9 @@ def checkout(db: Session, req: S.MOTCheckoutRequest,
         duration_adjust_nights=adjust, duration_adjust_amount=b.get("duration_adjust", 0.0),
         co2_offset_amount=b.get("co2_offset", 0.0),
         selected_package_json=json.dumps(sel_pkg) if sel_pkg else None,
-        discount_code=q_req.discount_code, discount_amount=b["discount"],
+        discount_code=q_req.discount_code or getattr(req, "discount_code", None),
+        promotion_password=getattr(q_req, "promotion_password", None) or getattr(req, "promotion_password", None),
+        discount_amount=b["discount"],
         grand_total=b["grand_total"], due_now=b["due_now"], pending_balance=b["pending_balance"],
         currency=currency,
         flight_needed=bool(q_req.flight_needed) or flight_mode in ("recommended", "arrange"),
@@ -934,7 +1012,12 @@ def _maybe_create_flight_booking(db: Session, q_req: S.MOTQuoteRequest,
                 for i, p in enumerate(req.passengers)
             ],
         )
-        FlightBookingService.create(db, fb_req)
+        from .integrations.aramix.faults import AramixError
+        fb = FlightBookingService.create(db, fb_req)
+        if fb and fb.booking_reference:
+            logger.info("MOT flight seat reservation held with GDS: PNR=%s for MOT booking %s", fb.booking_reference, booking.id)
+    except AramixError as exc:
+        logger.warning("GDS flight seat lock/hold failed for MOT booking %s (%s): %s", booking.id, exc.code, exc.message)
     except Exception as exc:  # noqa: BLE001 — never fail the trip reservation
         logger.warning("MOT flight booking deferred to ops (%s): %s", booking.id, exc)
 

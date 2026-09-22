@@ -534,6 +534,8 @@ class Discount(Base):
     validity_type      = Column(String, default="always")
     valid_from         = Column(DateTime(timezone=True), nullable=True)
     valid_before_days_from_trip_start = Column(Integer, nullable=True)
+    category           = Column(String, default="discount", nullable=True)  # "discount" | "promotion_password"
+    description        = Column(String, nullable=True)  # e.g. "COAM College of Architects Member Pass"
     created_at         = Column(DateTime(timezone=True), server_default=func.now())
 
     bookings = relationship("Booking", back_populates="discount")
@@ -1537,6 +1539,7 @@ class MOTBooking(Base):
     co2_offset_amount      = Column(Float, default=0.0)          # voluntary "Save Carbon CO2" contribution (in grand_total)
     deposit_amount         = Column(Float, default=0.0)
     discount_code          = Column(String, nullable=True)
+    promotion_password     = Column(String, nullable=True)
     discount_amount        = Column(Float, default=0.0)
     grand_total            = Column(Float, default=0.0)
     due_now                = Column(Float, nullable=False, default=0.0)

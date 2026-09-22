@@ -71,6 +71,7 @@ MOT_DDL = [
     "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS pre_night_price DOUBLE PRECISION DEFAULT 0.0",
     "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS deposit_amount DOUBLE PRECISION DEFAULT 0.0",
     "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS discount_code VARCHAR",
+    "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS promotion_password VARCHAR",
     "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS discount_amount DOUBLE PRECISION DEFAULT 0.0",
     "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS grand_total DOUBLE PRECISION DEFAULT 0.0",
     "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS paid_amount DOUBLE PRECISION DEFAULT 0.0",
