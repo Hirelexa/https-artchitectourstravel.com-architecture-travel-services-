@@ -1,7 +1,10 @@
 import json
 
 from .app.db_config import SessionLocal
-from .app.models import User, UserRole, CmsPage, CmsSection, CmsSectionItem, CmsForm, CmsFormField
+from .app.models import (
+    User, UserRole, CmsPage, CmsSection, CmsSectionItem, CmsSectionTranslation,
+    CmsSectionItemTranslation, CmsForm, CmsFormField,
+)
 from .app.utils.security import hash_password
 
 ADMIN_EMAIL = "admin@artchitectourstravel.com"
@@ -52,6 +55,81 @@ def _seed_item_rows_if_empty(db, section, rows):
         db.add(CmsSectionItem(section_id=section.id, sort_order=i, **row))
     db.commit()
     return True
+
+
+# Homepage "Build Your Trip" block (sits under Scheduled Open Travel Packages).
+# ESP/FRA rows are written up-front so the public sites show reviewed copy
+# instead of a first-fetch machine translation.
+_BUILD_YOUR_TRIP = {
+    "ENG": {
+        "title": "Build Your Trip",
+        "subtitle": "Your dates, your hotels, your architecture route",
+        "body": "Can't find a scheduled departure that fits? Start from one of our routes and tailor it.",
+        "cta": "Build Your Trip",
+        "steps": [
+            ("Choose your route", "Start from one of our architecture itineraries and pick your travel dates."),
+            ("Select your hotels", "Pick the hotel tier and room setup that suits you and your group."),
+            ("Add extras", "Tailor the trip with optional add-ons and set the number of travellers."),
+            ("Book online", "Confirm your custom trip online with a deposit — no back-and-forth."),
+        ],
+    },
+    "ESP": {
+        "title": "Crea Tu Viaje",
+        "subtitle": "Tus fechas, tus hoteles, tu ruta de arquitectura",
+        "body": "¿No encuentras una salida programada que te encaje? Parte de una de nuestras rutas y adáptala.",
+        "cta": "Crea Tu Viaje",
+        "steps": [
+            ("Elige tu ruta", "Parte de uno de nuestros itinerarios de arquitectura y elige tus fechas de viaje."),
+            ("Selecciona tus hoteles", "Elige la categoría de hotel y las habitaciones que mejor se adapten a ti y a tu grupo."),
+            ("Añade extras", "Personaliza el viaje con extras opcionales e indica el número de viajeros."),
+            ("Reserva en línea", "Confirma tu viaje personalizado en línea con un depósito."),
+        ],
+    },
+    "FRA": {
+        "title": "Composez Votre Voyage",
+        "subtitle": "Vos dates, vos hôtels, votre itinéraire d'architecture",
+        "body": "Aucun départ programmé ne vous convient ? Partez de l'un de nos itinéraires et personnalisez-le.",
+        "cta": "Composez Votre Voyage",
+        "steps": [
+            ("Choisissez votre itinéraire", "Partez de l'un de nos itinéraires d'architecture et choisissez vos dates de voyage."),
+            ("Sélectionnez vos hôtels", "Choisissez la catégorie d'hôtel et les chambres adaptées à vous et à votre groupe."),
+            ("Ajoutez des options", "Personnalisez le voyage avec des options et indiquez le nombre de voyageurs."),
+            ("Réservez en ligne", "Confirmez votre voyage sur mesure en ligne avec un acompte."),
+        ],
+    },
+}
+
+
+def _seed_build_your_trip(db, home):
+    """Create the `build_your_trip` (+ `build_your_trip_cta`) home sections with
+    ENG/ESP/FRA content. Only runs when the section is missing, so it never
+    overwrites what an admin has edited or deleted since."""
+    eng = _BUILD_YOUR_TRIP["ENG"]
+    if not _seed_section_if_missing(
+        db, home, "build_your_trip",
+        title=eng["title"], subtitle=eng["subtitle"], body=eng["body"], sort_order=5,
+    ):
+        return
+    section = _get_or_create_section(db, home, "build_your_trip")
+    for lang, c in _BUILD_YOUR_TRIP.items():
+        db.add(CmsSectionTranslation(
+            section_id=section.id, language=lang, title=c["title"], subtitle=c["subtitle"], body=c["body"],
+        ))
+    for i, (title, body) in enumerate(eng["steps"]):
+        item = CmsSectionItem(section_id=section.id, title=title, body=body, sort_order=i)
+        db.add(item)
+        db.flush()
+        for lang, c in _BUILD_YOUR_TRIP.items():
+            step_title, step_body = c["steps"][i]
+            db.add(CmsSectionItemTranslation(item_id=item.id, language=lang, title=step_title, body=step_body))
+    db.commit()
+
+    if _seed_section_if_missing(db, home, "build_your_trip_cta", title=eng["cta"], sort_order=6):
+        cta = _get_or_create_section(db, home, "build_your_trip_cta")
+        for lang, c in _BUILD_YOUR_TRIP.items():
+            db.add(CmsSectionTranslation(section_id=cta.id, language=lang, title=c["cta"]))
+        db.commit()
+    print("Seeded Trips homepage 'Build Your Trip' CMS section.")
 
 
 def _seed_form_if_missing(db, form_key, title, field_defs):
@@ -115,6 +193,7 @@ def seed_cms_pages():
         _seed_item_rows_if_empty(db, proposed_trips_section, [
             {"title": "Link 1"}, {"title": "Link 2"}, {"title": "Link 3"}, {"title": "Link 4"},
         ])
+        _seed_build_your_trip(db, home)
 
         header = _get_or_create_page(db, "global-header", "Global Header")
         if _seed_section_if_missing(

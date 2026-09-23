@@ -376,6 +376,9 @@ class Booking(Base):
     notes        = Column(Text, nullable=True)
     discount_id  = Column(String, ForeignKey("discounts.id"), nullable=True)
     package_id   = Column(String, ForeignKey("trip_packages.id"), nullable=True)
+    # Language of the public site the booking was made from ("en", "es", "fr", ...),
+    # sent by that site's frontend. NULL for bookings made before this was recorded.
+    source_language = Column(String(16), nullable=True)
     created_at   = Column(DateTime(timezone=True), server_default=func.now())
 
     tour         = relationship("Tour", back_populates="bookings")
@@ -531,6 +534,8 @@ class Discount(Base):
     validity_type      = Column(String, default="always")
     valid_from         = Column(DateTime(timezone=True), nullable=True)
     valid_before_days_from_trip_start = Column(Integer, nullable=True)
+    category           = Column(String, default="discount", nullable=True)  # "discount" | "promotion_password"
+    description        = Column(String, nullable=True)  # e.g. "COAM College of Architects Member Pass"
     created_at         = Column(DateTime(timezone=True), server_default=func.now())
 
     bookings = relationship("Booking", back_populates="discount")
@@ -1394,10 +1399,10 @@ class MOTTripConfig(Base):
     flight_service_fee      = Column(Float, default=80.0)          # flat processing fee per booking (EUR)
     flight_card_fee_percent = Column(Float, default=2.5)           # % card commission on the selected flight price
 
-    # ── admin-curated hotel options, replacing the old live Booking.com search.
-    #    The admin picks the exact hotels offered per city; the wizard's hotel
-    #    step just filters this list by city instead of calling an external API.
     hotels_json             = Column(Text, nullable=True)          # [{"id","city","name","location","price_per_night","currency","rating","image_url"}]
+    # ── optional voluntary "Save Carbon CO2" contribution bounds (trip currency):
+    co2_min_amount          = Column(Float, default=1.0)
+    co2_max_amount          = Column(Float, default=10000.0)
 
     is_mot_enabled          = Column(Boolean, default=True)
     created_at              = Column(DateTime(timezone=True), server_default=func.now())
@@ -1531,8 +1536,10 @@ class MOTBooking(Base):
     pre_night_price        = Column(Float, default=0.0)
     duration_adjust_nights = Column(Integer, default=0)          # +/- nights the customer flexed
     duration_adjust_amount = Column(Float, default=0.0)          # land price delta from the flex
+    co2_offset_amount      = Column(Float, default=0.0)          # voluntary "Save Carbon CO2" contribution (in grand_total)
     deposit_amount         = Column(Float, default=0.0)
     discount_code          = Column(String, nullable=True)
+    promotion_password     = Column(String, nullable=True)
     discount_amount        = Column(Float, default=0.0)
     grand_total            = Column(Float, default=0.0)
     due_now                = Column(Float, nullable=False, default=0.0)

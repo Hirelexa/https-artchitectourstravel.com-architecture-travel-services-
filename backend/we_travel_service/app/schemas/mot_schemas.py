@@ -150,6 +150,8 @@ class MOTTripWriteBase(BaseModel):
     flight_service_fee: float = Field(80.0, ge=0.0)
     flight_card_fee_percent: float = Field(2.5, ge=0.0, le=100)
     hotels: List[MOTHotelRow] = []
+    co2_min_amount: float = Field(1.0, ge=0.0)
+    co2_max_amount: float = Field(10000.0, ge=0.0)
     is_mot_enabled: bool = True
 
     @field_validator("season_months")
@@ -171,6 +173,13 @@ class MOTTripWriteBase(BaseModel):
         lo = info.data.get("min_pax") or 1
         if v < lo:
             raise ValueError("max_pax must be >= min_pax")
+        return v
+
+    @field_validator("co2_max_amount")
+    def _co2_order(cls, v, info):
+        lo = info.data.get("co2_min_amount") or 0.0
+        if v < lo:
+            raise ValueError("co2_max_amount must be >= co2_min_amount")
         return v
 
 
@@ -214,6 +223,8 @@ class MOTTripAdminOut(BaseModel):
     flight_service_fee: float = 80.0
     flight_card_fee_percent: float = 2.5
     hotels: List[MOTHotelRow] = []
+    co2_min_amount: float = 1.0
+    co2_max_amount: float = 10000.0
     is_mot_enabled: bool = True
     addons: List[MOTAddonOut] = []
     itinerary: List[MOTItineraryDayOut] = []
@@ -267,6 +278,8 @@ class MOTTripPublicOut(BaseModel):
     flight_service_fee: float = 80.0
     flight_card_fee_percent: float = 2.5
     hotels: List[MOTHotelRow] = []
+    co2_min_amount: float = 1.0
+    co2_max_amount: float = 10000.0
     addons: List[MOTAddonOut] = []
     itinerary: List[MOTItineraryDayOut] = []
     highlights: List[MOTHighlightOut] = []
@@ -435,6 +448,10 @@ class MOTQuoteRequest(BaseModel):
     # "deposit" = pay the deposit now, balance on the schedule; "full" = pay 100% now.
     payment_plan: str = Field("deposit", pattern="^(full|deposit)$")
     discount_code: Optional[str] = None
+    promotion_password: Optional[str] = None
+    # Optional voluntary "Save Carbon CO2" contribution in the trip currency. Bounds
+    # (min/max) are enforced in mot_service._validate_selection with a friendly message.
+    co2_offset_amount: Optional[float] = Field(None, ge=0, le=100000, allow_inf_nan=False)
 
 
 class MOTScheduleRow(BaseModel):
@@ -454,6 +471,7 @@ class MOTQuoteBreakdown(BaseModel):
     addons: float = 0.0
     pre_night: float = 0.0
     duration_adjust: float = 0.0    # land delta from extending / reducing the trip
+    co2_offset: float = 0.0         # voluntary "Save Carbon CO2" contribution (not discountable)
     discount: float = 0.0
     deposit: float = 0.0
     grand_total: float = 0.0
@@ -467,6 +485,10 @@ class MOTQuoteResponse(BaseModel):
     breakdown: MOTQuoteBreakdown
     schedule: List[MOTScheduleRow] = []
     warnings: List[str] = []
+    discount_code_valid: Optional[bool] = None
+    discount_code_message: Optional[str] = None
+    promotion_password_valid: Optional[bool] = None
+    promotion_password_message: Optional[str] = None
 
 
 # ── checkout ─────────────────────────────────────────────────────────────────
@@ -489,10 +511,9 @@ class MOTCheckoutRequest(BaseModel):
     passengers: List[PassengerDetail]
     flight_notes: Optional[str] = None
     flight_mode: Optional[str] = Field(None, pattern="^(own|recommended|arrange)$")
-    payment_method: str = Field("card", pattern="^(card|bank)$")
-    # Customer consent to have the card charged automatically for the scheduled
-    # installments (card + deposit plan only). Required by Stripe for off-session.
-    agree_auto_charge: bool = False
+    payment_method: str = Field("paypal", pattern="^(paypal|bank)$")
+    discount_code: Optional[str] = None
+    promotion_password: Optional[str] = None
 
     @field_validator("passengers")
     def _non_empty(cls, v):
@@ -524,12 +545,22 @@ class MOTCheckoutResponse(BaseModel):
     pending_balance: float
     client_secret: Optional[str] = None
     payment_intent_id: Optional[str] = None
+    paypal_order_id: Optional[str] = None
     schedule: List[MOTScheduleOut] = []
 
 
+class MOTRetryPaymentResponse(BaseModel):
+    paypal_order_id: str
+
+
 class MOTConfirmPaymentRequest(BaseModel):
-    booking_id: str
-    payment_intent_id: str
+    # Optional for the PayPal path — the booking can be found from order_id
+    # alone (see confirm_paypal_payment), so the frontend's PayPalButtons
+    # onApprove callback doesn't need to keep the booking around in memory
+    # across the popup's async round-trip just to send this along.
+    booking_id: Optional[str] = None
+    payment_intent_id: Optional[str] = None
+    order_id: Optional[str] = None
 
 
 class MOTConfirmPaymentResponse(BaseModel):
@@ -569,6 +600,7 @@ class MOTBookingAdminOut(BaseModel):
     discount_amount: float = 0.0
     duration_adjust_nights: int = 0
     duration_adjust_amount: float = 0.0
+    co2_offset_amount: float = 0.0
     grand_total: float = 0.0
     due_now: float = 0.0
     paid_amount: float = 0.0
