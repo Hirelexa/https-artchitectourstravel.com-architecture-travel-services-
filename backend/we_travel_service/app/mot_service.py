@@ -900,6 +900,31 @@ def checkout(db: Session, req: S.MOTCheckoutRequest,
     )
 
 
+def create_paypal_order_for_booking(db: Session, booking_id: str) -> str:
+    """Issues a fresh PayPal order for a booking that already exists (e.g. the
+    buyer's funding source was declined and PayPal's SDK restarted the button).
+    Reuses the existing reservation instead of `checkout()` creating a whole new
+    MOTBooking row per retry, which was piling up duplicate pending bookings."""
+    booking = db.query(models.MOTBooking).filter(models.MOTBooking.id == booking_id).first()
+    if not booking:
+        raise PricingError("Booking not found.")
+    if booking.payment_status in ("paid", "deposit_paid"):
+        raise PricingError("This booking has already been paid.")
+    if not booking.due_now or booking.due_now <= 0:
+        raise PricingError("Nothing is due for this booking.")
+
+    from .integrations.paypal import PayPalClient
+    try:
+        result = PayPalClient.create_order(amount=booking.due_now, currency=booking.currency or "EUR")
+    except Exception as exc:  # noqa: BLE001
+        logger.error("MOT PayPal retry order creation failed (%s): %s", booking_id, exc)
+        raise PricingError("We could not start the payment. Please try again.")
+
+    booking.stripe_payment_intent_id = result["order_id"]
+    db.commit()
+    return result["order_id"]
+
+
 def send_mot_booking_emails(db: Session, booking: models.MOTBooking) -> None:
     """Sends separate Flight Ticket (if flights booked) and Trip Voucher emails to customer."""
     if not booking or not booking.customer_email:
@@ -1103,6 +1128,14 @@ def confirm_paypal_payment(db: Session, order_id: str, booking_id: Optional[str]
     if not booking:
         raise PricingError("Booking not found.")
 
+    # Idempotent short-circuit: a duplicate onApprove (double click, the PayPal
+    # SDK re-firing the callback, or a PayPalButtons remount) can call this
+    # twice for the same order. If we've already recorded it as paid, return
+    # the current state instead of hitting PayPal's capture endpoint again —
+    # avoids turning an already-successful payment into a visible error.
+    if booking.payment_status in ("paid", "deposit_paid"):
+        return _confirm_resp(booking)
+
     try:
         from .integrations.paypal import PayPalClient, PayPalInstrumentDeclinedError
         result = PayPalClient.capture_order(order_id)
@@ -1120,7 +1153,10 @@ def confirm_paypal_payment(db: Session, order_id: str, booking_id: Optional[str]
         return _confirm_resp(booking)
 
     provider_ref = result.get("capture_id") or order_id
-    booking.stripe_payment_intent_id = provider_ref
+    # Deliberately NOT overwriting booking.stripe_payment_intent_id here — it
+    # still holds the PayPal order_id, which is the only thing a duplicate
+    # confirm call (see fallback lookup above) can use to find this booking
+    # again. The capture reference is recorded per schedule row instead.
     return _mark_due_schedule_paid(db, booking, provider_ref)
 
 

@@ -232,6 +232,18 @@ def public_checkout(
         raise HTTPException(status_code=422, detail=str(exc))
 
 
+@router.post("/public/checkout/{booking_id}/retry-payment", response_model=S.MOTRetryPaymentResponse)
+def public_retry_payment(booking_id: str, db: Session = Depends(get_db)):
+    """Issues a new PayPal order for an existing unpaid booking — used when the
+    buyer's funding source is declined and PayPal restarts the button, so the
+    retry doesn't create a second full booking via /checkout."""
+    try:
+        order_id = svc.create_paypal_order_for_booking(db, booking_id)
+        return S.MOTRetryPaymentResponse(paypal_order_id=order_id)
+    except svc.PricingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
 @router.post("/public/checkout/confirm", response_model=S.MOTConfirmPaymentResponse)
 def public_confirm_payment(req: S.MOTConfirmPaymentRequest, db: Session = Depends(get_db)):
     try:

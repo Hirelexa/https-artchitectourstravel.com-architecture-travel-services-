@@ -121,7 +121,12 @@ class PayPalClient:
 
     @classmethod
     def capture_order(cls, order_id: str) -> dict:
-        resp = cls._request("POST", f"/v2/checkout/orders/{order_id}/capture", request_id=uuid.uuid4().hex)
+        # Keyed by order_id (not a fresh uuid per call) so a genuine duplicate
+        # capture attempt for the same order — a double-clicked button, the
+        # PayPal SDK re-firing onApprove, or our own frontend retrying after a
+        # slow/timed-out response — is recognized by PayPal as a retry of the
+        # same logical call instead of a second, conflicting one.
+        resp = cls._request("POST", f"/v2/checkout/orders/{order_id}/capture", request_id=f"capture-{order_id}")
         if resp.status_code == 422:
             try:
                 issues = {d.get("issue") for d in resp.json().get("details", [])}
@@ -129,6 +134,30 @@ class PayPalClient:
                 issues = set()
             if "INSTRUMENT_DECLINED" in issues:
                 raise PayPalInstrumentDeclinedError()
+            if "ORDER_ALREADY_CAPTURED" in issues:
+                # PayPal's idempotency window already passed, or the retry hit a
+                # different app instance — either way the order was genuinely
+                # captured already. Look up its existing capture instead of
+                # surfacing this as a payment failure to a customer who already paid.
+                return cls._get_order(order_id)
+        if not resp.is_success:
+            # Logged here (not just re-raised) because raise_for_status()'s
+            # HTTPStatusError only carries the status line — the caller's
+            # generic except block would otherwise lose PayPal's actual issue
+            # code (e.g. why a non-instrument-declined capture failed).
+            logger.error("PayPal capture failed for order %s: HTTP %s %s", order_id, resp.status_code, resp.text[:1000])
+        resp.raise_for_status()
+        data = resp.json()
+        capture_id = None
+        try:
+            capture_id = data["purchase_units"][0]["payments"]["captures"][0]["id"]
+        except (KeyError, IndexError):
+            pass
+        return {"order_id": data["id"], "status": data["status"], "capture_id": capture_id}
+
+    @classmethod
+    def _get_order(cls, order_id: str) -> dict:
+        resp = cls._request("GET", f"/v2/checkout/orders/{order_id}")
         resp.raise_for_status()
         data = resp.json()
         capture_id = None

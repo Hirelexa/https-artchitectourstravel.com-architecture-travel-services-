@@ -549,6 +549,10 @@ class MOTCheckoutResponse(BaseModel):
     schedule: List[MOTScheduleOut] = []
 
 
+class MOTRetryPaymentResponse(BaseModel):
+    paypal_order_id: str
+
+
 class MOTConfirmPaymentRequest(BaseModel):
     # Optional for the PayPal path — the booking can be found from order_id
     # alone (see confirm_paypal_payment), so the frontend's PayPalButtons
