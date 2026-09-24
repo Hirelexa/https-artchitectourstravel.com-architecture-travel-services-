@@ -376,6 +376,9 @@ class Booking(Base):
     notes        = Column(Text, nullable=True)
     discount_id  = Column(String, ForeignKey("discounts.id"), nullable=True)
     package_id   = Column(String, ForeignKey("trip_packages.id"), nullable=True)
+    # Language of the public site the booking was made from ("en", "es", "fr", ...),
+    # sent by that site's frontend. NULL for bookings made before this was recorded.
+    source_language = Column(String(16), nullable=True)
     created_at   = Column(DateTime(timezone=True), server_default=func.now())
 
     tour         = relationship("Tour", back_populates="bookings")
@@ -531,6 +534,8 @@ class Discount(Base):
     validity_type      = Column(String, default="always")
     valid_from         = Column(DateTime(timezone=True), nullable=True)
     valid_before_days_from_trip_start = Column(Integer, nullable=True)
+    category           = Column(String, default="discount", nullable=True)  # "discount" | "promotion_password"
+    description        = Column(String, nullable=True)  # e.g. "COAM College of Architects Member Pass"
     created_at         = Column(DateTime(timezone=True), server_default=func.now())
 
     bookings = relationship("Booking", back_populates="discount")
@@ -1394,6 +1399,11 @@ class MOTTripConfig(Base):
     flight_service_fee      = Column(Float, default=80.0)          # flat processing fee per booking (EUR)
     flight_card_fee_percent = Column(Float, default=2.5)           # % card commission on the selected flight price
 
+    hotels_json             = Column(Text, nullable=True)          # [{"id","city","name","location","price_per_night","currency","rating","image_url"}]
+    # ── optional voluntary "Save Carbon CO2" contribution bounds (trip currency):
+    co2_min_amount          = Column(Float, default=1.0)
+    co2_max_amount          = Column(Float, default=10000.0)
+
     is_mot_enabled          = Column(Boolean, default=True)
     created_at              = Column(DateTime(timezone=True), server_default=func.now())
     updated_at              = Column(DateTime(timezone=True), onupdate=func.now())
@@ -1404,6 +1414,27 @@ class MOTTripConfig(Base):
                               order_by="MOTItineraryDay.day_number")
     highlights = relationship("MOTHighlight", back_populates="config", cascade="all, delete-orphan",
                               order_by="MOTHighlight.sort_order")
+    translations = relationship("MOTTripTranslation", back_populates="config", cascade="all, delete-orphan")
+
+
+class MOTTripTranslation(Base):
+    """Pre-generated Spanish / French version of an MOT trip's translatable text,
+    produced once at publish/save time so the public ES/FR sites read a stored
+    translation instead of calling the translation API on every request."""
+    __tablename__ = "mot_trip_translations"
+    __table_args__ = (UniqueConstraint("config_id", "language", name="uq_mot_trip_translation_config_lang"),)
+
+    id           = Column(String, primary_key=True, default=generate_uuid)
+    config_id    = Column(String, ForeignKey("mot_trip_configs.id", ondelete="CASCADE"), nullable=False, index=True)
+    language     = Column(String(10), nullable=False)          # ESP, FRA
+    content_json = Column(Text, nullable=True)                 # {field: translated value}
+    source_hash  = Column(String(64), nullable=True)           # sha256 of English translatable fields
+    status       = Column(String(16), nullable=False, default="pending")  # ready | failed | stale | pending
+    error        = Column(Text, nullable=True)
+    created_at   = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at   = Column(DateTime(timezone=True), onupdate=func.now())
+
+    config = relationship("MOTTripConfig", back_populates="translations")
 
 
 class MOTItineraryDay(Base):
@@ -1505,8 +1536,10 @@ class MOTBooking(Base):
     pre_night_price        = Column(Float, default=0.0)
     duration_adjust_nights = Column(Integer, default=0)          # +/- nights the customer flexed
     duration_adjust_amount = Column(Float, default=0.0)          # land price delta from the flex
+    co2_offset_amount      = Column(Float, default=0.0)          # voluntary "Save Carbon CO2" contribution (in grand_total)
     deposit_amount         = Column(Float, default=0.0)
     discount_code          = Column(String, nullable=True)
+    promotion_password     = Column(String, nullable=True)
     discount_amount        = Column(Float, default=0.0)
     grand_total            = Column(Float, default=0.0)
     due_now                = Column(Float, nullable=False, default=0.0)

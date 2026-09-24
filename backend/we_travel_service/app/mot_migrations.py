@@ -41,6 +41,9 @@ MOT_DDL = [
     "ALTER TABLE we_travel.mot_trip_configs ADD COLUMN IF NOT EXISTS extra_night_land_price_per_person DOUBLE PRECISION DEFAULT 0.0",
     "ALTER TABLE we_travel.mot_trip_configs ADD COLUMN IF NOT EXISTS flight_service_fee DOUBLE PRECISION DEFAULT 80.0",
     "ALTER TABLE we_travel.mot_trip_configs ADD COLUMN IF NOT EXISTS flight_card_fee_percent DOUBLE PRECISION DEFAULT 2.5",
+    "ALTER TABLE we_travel.mot_trip_configs ADD COLUMN IF NOT EXISTS hotels_json TEXT",
+    "ALTER TABLE we_travel.mot_trip_configs ADD COLUMN IF NOT EXISTS co2_min_amount DOUBLE PRECISION DEFAULT 1.0",
+    "ALTER TABLE we_travel.mot_trip_configs ADD COLUMN IF NOT EXISTS co2_max_amount DOUBLE PRECISION DEFAULT 10000.0",
     "ALTER TABLE we_travel.mot_trip_configs ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT now()",
     "ALTER TABLE we_travel.mot_trip_configs ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ",
     "ALTER TABLE we_travel.mot_trip_configs ALTER COLUMN trip_id DROP NOT NULL",
@@ -68,6 +71,7 @@ MOT_DDL = [
     "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS pre_night_price DOUBLE PRECISION DEFAULT 0.0",
     "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS deposit_amount DOUBLE PRECISION DEFAULT 0.0",
     "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS discount_code VARCHAR",
+    "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS promotion_password VARCHAR",
     "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS discount_amount DOUBLE PRECISION DEFAULT 0.0",
     "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS grand_total DOUBLE PRECISION DEFAULT 0.0",
     "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS paid_amount DOUBLE PRECISION DEFAULT 0.0",
@@ -78,6 +82,7 @@ MOT_DDL = [
     "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS flight_fees_amount DOUBLE PRECISION DEFAULT 0.0",
     "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS duration_adjust_nights INTEGER DEFAULT 0",
     "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS duration_adjust_amount DOUBLE PRECISION DEFAULT 0.0",
+    "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS co2_offset_amount DOUBLE PRECISION DEFAULT 0.0",
     "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS selected_package_json TEXT",
     "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS payment_status VARCHAR DEFAULT 'pending'",
     "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS approval_status VARCHAR DEFAULT 'pending'",
@@ -87,10 +92,21 @@ MOT_DDL = [
     "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS auto_charge_enabled BOOLEAN DEFAULT FALSE",
     "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS auto_charge_consent_at TIMESTAMPTZ",
     "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS stripe_customer_id VARCHAR",
-    "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS stripe_payment_method_id VARCHAR",
-    "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS stripe_payment_intent_id VARCHAR",
     "ALTER TABLE we_travel.mot_bookings ALTER COLUMN trip_id DROP NOT NULL",
     "DO $$ BEGIN ALTER TABLE we_travel.mot_bookings ADD CONSTRAINT mot_bookings_config_fk FOREIGN KEY (config_id) REFERENCES we_travel.mot_trip_configs(id) ON DELETE SET NULL; EXCEPTION WHEN duplicate_object THEN NULL; END $$;",
+    # mot_trip_translations
+    "CREATE TABLE IF NOT EXISTS we_travel.mot_trip_translations ("
+    "  id VARCHAR PRIMARY KEY, "
+    "  config_id VARCHAR NOT NULL REFERENCES we_travel.mot_trip_configs(id) ON DELETE CASCADE, "
+    "  language VARCHAR(10) NOT NULL, "
+    "  content_json TEXT, "
+    "  source_hash VARCHAR(64), "
+    "  status VARCHAR(16) NOT NULL DEFAULT 'pending', "
+    "  error TEXT, "
+    "  created_at TIMESTAMPTZ DEFAULT now(), "
+    "  updated_at TIMESTAMPTZ"
+    ")",
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_mot_trip_translation_config_lang ON we_travel.mot_trip_translations (config_id, language)",
 ]
 
 

@@ -227,6 +227,7 @@ def avail_rs_to_offers(rs) -> list[dict]:
                 "currency": "EUR",                 # AirAvailRS carries no currency; Servivuelo is EUR
                 "taxes": taxes,
                 "baggage": _baggage_from(priced),
+                "available_seats": _num(_first_leg_attr(priced, "AvailableSeats")),
                 "segments": _segments_from(priced, itineraries),
                 "ticket_issue_date_limit": _iso(deadline),
             })
@@ -331,6 +332,7 @@ def _segments_from(priced, itineraries):
             "cabin_class": _first_leg_attr([p], "CabinClass"),
             "cabin_type": _first_leg_attr([p], "CabinType"),
             "fare_code": _first_leg_attr([p], "FareCode"),
+            "available_seats": _num(_first_leg_attr([p], "AvailableSeats")),
             "legs": legs,
         })
     return out

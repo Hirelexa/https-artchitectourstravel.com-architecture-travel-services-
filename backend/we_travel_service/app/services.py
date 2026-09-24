@@ -665,21 +665,37 @@ class PaymentService:
         if not settings.PAYPAL_CLIENT_ID:
             raise HTTPException(status_code=503, detail="PayPal not configured")
         try:
-            from .integrations.paypal import PayPalClient
+            from .integrations.paypal import PayPalClient, PayPalInstrumentDeclinedError
             result = PayPalClient.capture_order(order_id)
             payment = (
                 db.query(models.Payment)
                 .filter(models.Payment.provider_ref == order_id)
                 .first()
             )
-            if payment:
+            # PayPal can return a capture in a non-final state (e.g. PENDING, for
+            # review holds) — only mark the booking paid/confirmed once PayPal
+            # itself reports the capture as COMPLETED.
+            if payment and result.get("status") == "COMPLETED":
+                if result.get("capture_id"):
+                    payment.provider_ref = result["capture_id"]
                 PaymentCRUD.update_status(db, payment, "completed")
                 booking = BookingCRUD.get_by_id(db, payment.booking_id)
                 if booking:
                     BookingCRUD.update_status(db, booking, models.BookingStatus.CONFIRMED)
                     EmailService.send_payment_receipt(db, payment.id)
                     EmailService.send_invoice(db, booking.id)
+            elif payment:
+                PaymentCRUD.update_status(db, payment, "pending")
             return result
+        except PayPalInstrumentDeclinedError:
+            # PayPal declined this specific funding source (card/balance/bank)
+            # — not a config bug. Prefixed so the frontend can detect it and
+            # send the buyer back into PayPal to pick a different payment
+            # method, instead of showing a hard failure.
+            raise HTTPException(
+                status_code=422,
+                detail="INSTRUMENT_DECLINED: Your payment method was declined. Please try a different card or payment method.",
+            )
         except Exception as e:
             raise HTTPException(status_code=400, detail=str(e))
 
@@ -1094,18 +1110,41 @@ class PasswordResetService:
 # ════════════════════════════════════════
 class PayPalWebhookService:
     @staticmethod
-    def handle(db: Session, payload: dict) -> dict:
+    def handle(db: Session, payload: dict, headers: Optional[dict] = None, raw_body: Optional[bytes] = None) -> dict:
+        if settings.PAYPAL_WEBHOOK_ID:
+            from .integrations.paypal import PayPalClient
+            try:
+                verified = PayPalClient.verify_webhook_signature(headers or {}, raw_body or b"{}", settings.PAYPAL_WEBHOOK_ID)
+            except Exception as e:
+                logger.error("PayPal webhook signature verification failed: %s", str(e), exc_info=True)
+                raise HTTPException(status_code=400, detail="Webhook signature verification failed")
+            if not verified:
+                raise HTTPException(status_code=400, detail="Invalid webhook signature")
+        else:
+            logger.warning("PAYPAL_WEBHOOK_ID not configured — PayPal webhook signature is NOT being verified")
+
         event_type = payload.get("event_type", "")
         if event_type in ("PAYMENT.CAPTURE.COMPLETED", "CHECKOUT.ORDER.APPROVED"):
             resource = payload.get("resource", {})
-            order_id = resource.get("id") or resource.get("supplementary_data", {}).get("related_ids", {}).get("order_id")
-            if order_id:
-                payment = (
-                    db.query(models.Payment)
-                    .filter(models.Payment.provider_ref == order_id)
-                    .first()
-                )
-                if payment:
+            # For PAYMENT.CAPTURE.COMPLETED, resource.id is the CAPTURE id, not the
+            # order id — the order id (which is what Payment.provider_ref holds
+            # before capture) lives under supplementary_data.related_ids.order_id.
+            # Using resource.id unconditionally as before meant these events never
+            # matched an existing Payment row.
+            capture_id = resource.get("id") if event_type == "PAYMENT.CAPTURE.COMPLETED" else None
+            order_id = (
+                resource.get("id") if event_type == "CHECKOUT.ORDER.APPROVED"
+                else resource.get("supplementary_data", {}).get("related_ids", {}).get("order_id")
+            )
+            payment = None
+            if capture_id:
+                payment = db.query(models.Payment).filter(models.Payment.provider_ref == capture_id).first()
+            if not payment and order_id:
+                payment = db.query(models.Payment).filter(models.Payment.provider_ref == order_id).first()
+            if payment:
+                if capture_id and payment.provider_ref != capture_id:
+                    payment.provider_ref = capture_id
+                if payment.status != "completed":
                     PaymentCRUD.update_status(db, payment, "completed")
                     booking = BookingCRUD.get_by_id(db, payment.booking_id)
                     if booking:
@@ -1115,6 +1154,7 @@ class PayPalWebhookService:
                     enqueue_and_broadcast(db, "payment.completed", {
                         "id": payment.id, "booking_id": payment.booking_id, "amount": payment.amount,
                     })
+                db.commit()
         return {"status": "processed", "event_type": event_type}
 
 
@@ -1122,6 +1162,37 @@ class PayPalWebhookService:
 #  REFUND SERVICE
 # ════════════════════════════════════════
 class RefundService:
+    @staticmethod
+    def create_paypal_refund(
+        db: Session, payment_id: str, amount: float, reason: Optional[str] = None
+    ) -> dict:
+        if not settings.PAYPAL_CLIENT_ID:
+            raise HTTPException(status_code=503, detail="PayPal not configured")
+        payment = PaymentCRUD.get_by_id(db, payment_id)
+        if not payment:
+            raise HTTPException(status_code=404, detail="Payment not found")
+        if payment.status not in ("completed", "partial"):
+            raise HTTPException(status_code=400, detail="Only completed or partially refunded payments can be refunded")
+        if not payment.provider_ref:
+            raise HTTPException(status_code=400, detail="Payment has no PayPal capture reference")
+        try:
+            from .integrations.paypal import PayPalClient
+            result = PayPalClient.refund_capture(
+                capture_id=payment.provider_ref, amount=amount, currency=payment.currency or "USD"
+            )
+            refund = RefundCRUD.create(db, payment_id=payment.id, amount=amount, reason=reason)
+            RefundCRUD.update_status(db, refund, "completed" if result["status"] == "COMPLETED" else result["status"].lower())
+
+            new_refunded = (payment.refunded_amount or 0.0) + amount
+            new_status = "refunded" if new_refunded >= payment.amount else "partial"
+            PaymentCRUD.update_refund_info(db, payment, new_status, new_refunded)
+
+            return {"refund_id": refund.id, "provider_refund_id": result["refund_id"], "status": result["status"]}
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(status_code=400, detail=str(e))
+
     @staticmethod
     def create_stripe_refund(
         db: Session, payment_id: str, amount: float, reason: Optional[str] = None, idempotency_key: Optional[str] = None
@@ -1178,6 +1249,181 @@ class PDFService:
             balance_due=booking.balance_due,
             issued_at=invoice.issued_at,
         )
+
+
+# ════════════════════════════════════════
+#  PAYMENT ADMIN VIEW  (admin portal → Payments page)
+# ════════════════════════════════════════
+class PaymentAdminView:
+    """Builds the admin Payments page rows/details from what is actually stored:
+    Payment → Booking → Tour → Trip, plus the customer and participants. No
+    placeholder values — anything not recorded is returned as None."""
+
+    _PAID_STATUSES = {"completed", "partial", "partially_refunded", "refunded"}
+
+    @staticmethod
+    def _enum_value(v):
+        return getattr(v, "value", v) if v is not None else None
+
+    @staticmethod
+    def _notes_phone(notes: Optional[str]) -> Optional[str]:
+        # Public bookings store "Public site booking · <phone> · N traveler(s)" in notes.
+        m = re.match(r"^Public site booking\s*·\s*(.*?)\s*·\s*\d+\s*traveler", notes or "")
+        return (m.group(1).strip() or None) if m else None
+
+    @classmethod
+    def _base(cls, payment: models.Payment) -> dict:
+        from .crud import _parse_trip_metadata
+
+        out = {
+            "id": payment.id,
+            "booking_id": payment.booking_id,
+            "amount": payment.amount or 0.0,
+            "currency": payment.currency or "EUR",
+            "method": payment.method or "",
+            "status": payment.status or "",
+            "provider_ref": payment.provider_ref,
+            "stripe_payment_intent_id": payment.stripe_payment_intent_id,
+            "stripe_checkout_session_id": payment.stripe_checkout_session_id,
+            "receipt_url": payment.receipt_url,
+            "refund_status": payment.refund_status or "none",
+            "refunded_amount": payment.refunded_amount or 0.0,
+            "idempotency_key": payment.idempotency_key,
+            "customer_name": payment.customer_name,
+            "customer_email": payment.customer_email,
+            "created_at": payment.created_at,
+            "booking_kind": None, "booking_language": None, "booking_status": None,
+            "booking_date": None, "trip_title": None, "trip_slug": None,
+            "trip_destination": None, "trip_ref": None, "departure_date": None,
+            "return_date": None, "travelers": None, "customer_phone": None,
+        }
+        booking = payment.booking
+        if not booking:
+            return out
+
+        tour = booking.tour
+        trip = tour.trip if tour else None
+        customer = booking.customer
+        if trip:
+            meta = _parse_trip_metadata(trip)
+            out["booking_kind"] = "tour" if str(meta.get("tripType") or "").lower() == "tour" else "trip"
+            out["trip_title"] = trip.title
+            out["trip_slug"] = trip.slug
+            out["trip_destination"] = trip.destination
+            out["trip_ref"] = trip.trip_ref
+        if tour:
+            out["departure_date"] = tour.departure_date
+            out["return_date"] = tour.return_date
+
+        participants = list(booking.participants or [])
+        if participants:
+            out["travelers"] = len(participants)
+        else:
+            m = re.search(r"(\d+)\s*traveler", booking.notes or "")
+            out["travelers"] = int(m.group(1)) if m else None
+
+        if not out["customer_name"] and customer:
+            out["customer_name"] = (
+                customer.full_name
+                or " ".join(x for x in (customer.first_name, customer.last_name) if x).strip()
+                or None
+            )
+        if not out["customer_email"] and customer:
+            out["customer_email"] = customer.email
+        out["customer_phone"] = (
+            (customer.phone if customer else None)
+            or next((p.phone for p in participants if p.phone), None)
+            or cls._notes_phone(booking.notes)
+        )
+        out["booking_language"] = booking.source_language
+        out["booking_status"] = cls._enum_value(booking.status)
+        out["booking_date"] = booking.created_at
+        return out
+
+    @classmethod
+    def list_view(cls, db: Session, skip: int = 0, limit: int = 100) -> List[dict]:
+        from sqlalchemy.orm import joinedload, selectinload
+
+        rows = (
+            db.query(models.Payment)
+            .options(
+                joinedload(models.Payment.booking).options(
+                    joinedload(models.Booking.tour).joinedload(models.Tour.trip),
+                    joinedload(models.Booking.customer),
+                    selectinload(models.Booking.participants),
+                )
+            )
+            .order_by(models.Payment.created_at.desc())
+            .offset(skip)
+            .limit(limit)
+            .all()
+        )
+        return [cls._base(p) for p in rows]
+
+    @classmethod
+    def detail_view(cls, db: Session, payment_id: str) -> dict:
+        payment = PaymentCRUD.get_by_id(db, payment_id)
+        if not payment:
+            raise HTTPException(status_code=404, detail="Payment not found")
+        out = cls._base(payment)
+        out.update({
+            "package_name": None, "package_price": None, "discount_code": None,
+            "discount_type": None, "discount_value": None, "total_price": None,
+            "balance_due": None, "amount_paid": None, "total_refunded": None,
+            "invoice_number": None, "booking_notes": None,
+            "participants": [], "booking_payments": [], "refunds": [],
+        })
+        booking = payment.booking
+        if not booking:
+            return out
+
+        pkg, disc, inv = booking.package, booking.discount, booking.invoice
+        if pkg:
+            out["package_name"], out["package_price"] = pkg.name, pkg.price
+        if disc:
+            out["discount_code"], out["discount_type"], out["discount_value"] = disc.code, disc.type, disc.value
+        out["total_price"] = booking.total_price
+        out["balance_due"] = booking.balance_due
+        out["invoice_number"] = inv.number if inv else None
+        out["booking_notes"] = booking.notes
+
+        for p in booking.participants or []:
+            addons = []
+            if p.extra_data:
+                try:
+                    addons = (json.loads(p.extra_data) or {}).get("addons") or []
+                except (ValueError, TypeError):
+                    addons = []
+            out["participants"].append({
+                "name": " ".join(x for x in (p.first_name, p.last_name) if x).strip() or None,
+                "email": p.email,
+                "phone": p.phone,
+                "passport_number": p.passport_number,
+                "dob": p.dob.isoformat() if p.dob else None,
+                "addons": addons,
+            })
+
+        siblings = sorted(booking.payments or [], key=lambda x: x.created_at or datetime.min.replace(tzinfo=timezone.utc))
+        paid = 0.0
+        refunded = 0.0
+        for s in siblings:
+            out["booking_payments"].append({
+                "id": s.id, "amount": s.amount, "currency": s.currency, "method": s.method,
+                "status": s.status, "provider_ref": s.provider_ref,
+                "refunded_amount": s.refunded_amount or 0.0,
+                "created_at": s.created_at.isoformat() if s.created_at else None,
+            })
+            if (s.status or "") in cls._PAID_STATUSES:
+                paid += s.amount or 0.0
+            refunded += s.refunded_amount or 0.0
+            for r in s.refunds or []:
+                out["refunds"].append({
+                    "id": r.id, "payment_id": r.payment_id, "amount": r.amount,
+                    "reason": r.reason, "status": r.status,
+                })
+        out["amount_paid"] = round(paid, 2)
+        out["total_refunded"] = round(refunded, 2)
+        return out
 
 
 _TRIP_MONTH_NAMES = {

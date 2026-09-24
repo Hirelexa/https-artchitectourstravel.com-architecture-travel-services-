@@ -11,6 +11,7 @@ import json
 import logging
 import os
 from datetime import date, datetime
+from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy.orm import Session
@@ -20,7 +21,6 @@ from ..middleware.auth import require_admin
 from .. import models
 from ..schemas import mot_schemas as S
 from .. import mot_service as svc
-from ..integrations.booking_com_client import search_booking_hotels
 from ..integrations.servivuelo_client import search_servivuelo_flights
 
 logger = logging.getLogger(__name__)
@@ -82,6 +82,7 @@ def _apply_write(db: Session, cfg: models.MOTTripConfig, body: S.MOTTripWriteBas
         "deposit_per_person", "pre_night_price_per_person", "is_mot_enabled",
         "duration_flex_days", "extra_night_land_price_per_person",
         "flight_service_fee", "flight_card_fee_percent",
+        "co2_min_amount", "co2_max_amount",
     }
     for key in simple & data.keys():
         setattr(cfg, key, data[key])
@@ -106,6 +107,11 @@ def _apply_write(db: Session, cfg: models.MOTTripConfig, body: S.MOTTripWriteBas
         cfg.booking_conditions_json = json.dumps({"lines": data["booking_conditions"]})
     if "cancellation_terms" in data:
         cfg.cancellation_terms_json = json.dumps({"policy_lines": data["cancellation_terms"]})
+    if "hotels" in data:
+        cfg.hotels_json = json.dumps([
+            h.model_dump(mode="json") if hasattr(h, "model_dump") else h
+            for h in data["hotels"]
+        ])
     if "payment_schedule_template" in data:
         cfg.payment_schedule_template_json = json.dumps(data["payment_schedule_template"])
 
@@ -114,18 +120,37 @@ def _apply_write(db: Session, cfg: models.MOTTripConfig, body: S.MOTTripWriteBas
 #  PUBLIC — storefront + booking (unauthenticated)
 # ════════════════════════════════════════════════════════════════════════
 @router.get("/public/trips", response_model=list[S.MOTTripListItem])
-def public_list_trips(db: Session = Depends(get_db)):
-    # Published MOT trips + eligible regular trips (price + dates) as
-    # "make your own" starting points.
-    return [S.MOTTripListItem(**item) for item in svc.list_public_trips(db)]
+def public_list_trips(lang: Optional[str] = Query(None), db: Session = Depends(get_db)):
+    # Published MOT trips
+    items = svc.list_public_trips(db)
+    if lang:
+        from ..utils.mot_translation import get_ready_mot_overlay, translate_mot_trip_list_item
+        translated = []
+        for item in items:
+            overlay = get_ready_mot_overlay(db, item["id"], lang, list_only=True)
+            if overlay:
+                item = {**item, **overlay}
+            else:
+                item = translate_mot_trip_list_item(db, item, lang)
+            translated.append(item)
+        items = translated
+    return [S.MOTTripListItem(**item) for item in items]
 
 
 @router.get("/public/trips/{slug}", response_model=S.MOTTripPublicOut)
-def public_get_trip(slug: str, db: Session = Depends(get_db)):
+def public_get_trip(slug: str, lang: Optional[str] = Query(None), db: Session = Depends(get_db)):
     cfg = svc.get_or_materialise_config(db, slug)
     if not cfg or cfg.status != models.MOTTripStatus.PUBLISHED or not cfg.is_mot_enabled:
         raise HTTPException(status_code=404, detail="MOT trip not found")
-    return S.MOTTripPublicOut(**svc.serialize_trip(cfg))
+    data = svc.serialize_trip(cfg)
+    if lang:
+        from ..utils.mot_translation import get_ready_mot_overlay, translate_mot_trip_detail
+        overlay = get_ready_mot_overlay(db, cfg.id, lang)
+        if overlay:
+            data = {**data, **overlay}
+        else:
+            data = translate_mot_trip_detail(db, data, lang)
+    return S.MOTTripPublicOut(**data)
 
 
 @router.get("/public/trips/{slug}/available-dates", response_model=S.MOTAvailableDatesOut)
@@ -140,12 +165,32 @@ def public_available_dates(
     return svc.available_dates(cfg, year or date.today().year + 1)
 
 
+_DEFAULT_HOTEL_IMAGE = "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&w=800&q=80"
+
+
 @router.post("/public/hotels/search")
-async def public_search_hotels(req: S.MOTHotelSearchRequest):
-    hotels = await search_booking_hotels(
-        city=req.city, checkin=req.checkin, checkout=req.checkout,
-        guests=req.guests, rooms=req.rooms,
-    )
+def public_search_hotels(req: S.MOTHotelSearchRequest, db: Session = Depends(get_db)):
+    """Returns the admin-curated hotel options for this trip's city (Make Your
+    Own Trip -> Hotels in the admin portal) instead of a live Booking.com
+    search -- the admin picks the exact hotels offered, not a third-party API."""
+    cfg = _cfg_by_slug(db, req.slug, published_only=True)
+    nights = max(1, (req.checkout - req.checkin).days)
+    hotels = [
+        {
+            "hotel_id": h["id"],
+            "name": h["name"],
+            "rating": h["rating"],
+            "stars": 0,
+            "address": h["location"] or h["city"],
+            "image_url": h["image_url"] or _DEFAULT_HOTEL_IMAGE,
+            "room_type": "Standard Room",
+            "price_per_night": h["price_per_night"],
+            "total_price": round(h["price_per_night"] * nights * req.rooms, 2),
+            "currency": h["currency"],
+            "cancellation_policy": "As per hotel policy",
+        }
+        for h in svc.hotels_for_city(cfg, req.city)
+    ]
     return {"city": req.city, "hotels": hotels}
 
 
@@ -187,10 +232,26 @@ def public_checkout(
         raise HTTPException(status_code=422, detail=str(exc))
 
 
+@router.post("/public/checkout/{booking_id}/retry-payment", response_model=S.MOTRetryPaymentResponse)
+def public_retry_payment(booking_id: str, db: Session = Depends(get_db)):
+    """Issues a new PayPal order for an existing unpaid booking — used when the
+    buyer's funding source is declined and PayPal restarts the button, so the
+    retry doesn't create a second full booking via /checkout."""
+    try:
+        order_id = svc.create_paypal_order_for_booking(db, booking_id)
+        return S.MOTRetryPaymentResponse(paypal_order_id=order_id)
+    except svc.PricingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
 @router.post("/public/checkout/confirm", response_model=S.MOTConfirmPaymentResponse)
 def public_confirm_payment(req: S.MOTConfirmPaymentRequest, db: Session = Depends(get_db)):
     try:
-        return svc.confirm_payment(db, req.booking_id, req.payment_intent_id)
+        if req.order_id:
+            return svc.confirm_paypal_payment(db, req.order_id, req.booking_id)
+        if req.payment_intent_id:
+            return svc.confirm_payment(db, req.booking_id, req.payment_intent_id)
+        raise HTTPException(status_code=422, detail="payment_intent_id or order_id is required")
     except svc.PricingError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
 
@@ -217,6 +278,11 @@ def admin_create_trip(body: S.MOTTripCreate, db: Session = Depends(get_db)):
     db.add(cfg)
     db.commit()
     db.refresh(cfg)
+    try:
+        from ..utils.mot_translation import regenerate_mot_trip_translations
+        regenerate_mot_trip_translations(db, cfg)
+    except Exception as exc:
+        logger.warning("Auto-translation on create MOT trip %s failed: %s", cfg.id, exc)
     return S.MOTTripAdminOut(**svc.serialize_trip(cfg))
 
 
@@ -235,6 +301,11 @@ def admin_update_trip(trip_id: str, body: S.MOTTripUpdate, db: Session = Depends
     _apply_write(db, cfg, body)
     db.commit()
     db.refresh(cfg)
+    try:
+        from ..utils.mot_translation import regenerate_mot_trip_translations
+        regenerate_mot_trip_translations(db, cfg)
+    except Exception as exc:
+        logger.warning("Auto-translation on update MOT trip %s failed: %s", cfg.id, exc)
     return S.MOTTripAdminOut(**svc.serialize_trip(cfg))
 
 
@@ -261,7 +332,27 @@ def admin_publish_trip(trip_id: str, publish: bool = True, db: Session = Depends
         cfg.is_mot_enabled = True
     db.commit()
     db.refresh(cfg)
+    try:
+        from ..utils.mot_translation import regenerate_mot_trip_translations
+        regenerate_mot_trip_translations(db, cfg)
+    except Exception as exc:
+        logger.warning("Auto-translation on publish MOT trip %s failed: %s", cfg.id, exc)
     return S.MOTTripAdminOut(**svc.serialize_trip(cfg))
+
+
+@router.get("/admin/trips/{trip_id}/translations", dependencies=[Depends(require_admin)])
+def get_mot_trip_translations(trip_id: str, db: Session = Depends(get_db)):
+    cfg = _cfg_by_id(db, trip_id)
+    from ..utils.mot_translation import list_mot_trip_translations
+    return {"config_id": cfg.id, "translations": list_mot_trip_translations(db, cfg.id)}
+
+
+@router.post("/admin/trips/{trip_id}/translations", dependencies=[Depends(require_admin)])
+def generate_mot_trip_translations(trip_id: str, db: Session = Depends(get_db)):
+    cfg = _cfg_by_id(db, trip_id)
+    from ..utils.mot_translation import regenerate_mot_trip_translations
+    results = regenerate_mot_trip_translations(db, cfg)
+    return {"config_id": cfg.id, "results": results}
 
 
 @router.put("/admin/trips/{trip_id}/addons", response_model=list[S.MOTAddonOut],
@@ -286,6 +377,11 @@ def admin_put_addons(trip_id: str, rows: list[S.MOTAddonIn], db: Session = Depen
         target.sort_order = r.sort_order or i
     db.commit()
     db.refresh(cfg)
+    try:
+        from ..utils.mot_translation import regenerate_mot_trip_translations
+        regenerate_mot_trip_translations(db, cfg)
+    except Exception:
+        pass
     return [S.MOTAddonOut(**svc._addon(a)) for a in sorted(cfg.addons, key=lambda x: x.sort_order or 0)]
 
 
@@ -309,6 +405,11 @@ def admin_put_itinerary(trip_id: str, rows: list[S.MOTItineraryDayIn], db: Sessi
         target.image_url = r.image_url
     db.commit()
     db.refresh(cfg)
+    try:
+        from ..utils.mot_translation import regenerate_mot_trip_translations
+        regenerate_mot_trip_translations(db, cfg)
+    except Exception:
+        pass
     return [S.MOTItineraryDayOut(**svc._day(d)) for d in sorted(cfg.itinerary, key=lambda x: x.day_number or 0)]
 
 
@@ -332,6 +433,11 @@ def admin_put_highlights(trip_id: str, rows: list[S.MOTHighlightIn], db: Session
         target.image_url = r.image_url
     db.commit()
     db.refresh(cfg)
+    try:
+        from ..utils.mot_translation import regenerate_mot_trip_translations
+        regenerate_mot_trip_translations(db, cfg)
+    except Exception:
+        pass
     return [S.MOTHighlightOut(**svc._hl(h)) for h in sorted(cfg.highlights, key=lambda x: x.sort_order or 0)]
 
 

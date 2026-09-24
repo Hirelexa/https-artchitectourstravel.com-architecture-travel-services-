@@ -26,15 +26,17 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
-    # Stripe
-    STRIPE_PUBLISHABLE_KEY: Optional[str] = "pk_test_51PrEHfP2HFbEuYg0jBzH6EVrrt23f6XnqNxIuDlE2GgGRowegTbveyqReAvWLiPKCJn0XgQ14EXOpiUSLZBQcrSK00tpfU4UWU"
-    STRIPE_SECRET_KEY: Optional[str] = "sk_test_51PrEHfP2HFbEuYg0ccIu1DjEAJ8A9mcMKoye7nILwyRpqI5xMQY1ecIyVErKVDedHCihZJ4sGORBMICThTfwjKxr008WVio2qs"
+    # Stripe (unused — PayPal is the active payment integration; kept only so the
+    # existing Stripe-backed MOT/admin code paths don't crash while still wired in)
+    STRIPE_PUBLISHABLE_KEY: Optional[str] = None
+    STRIPE_SECRET_KEY: Optional[str] = None
     STRIPE_WEBHOOK_SECRET: Optional[str] = None
 
     # PayPal
     PAYPAL_CLIENT_ID: Optional[str] = None
     PAYPAL_CLIENT_SECRET: Optional[str] = None
     PAYPAL_MODE: str = "sandbox"
+    PAYPAL_WEBHOOK_ID: Optional[str] = None
 
     # Brevo
     BREVO_API_KEY: Optional[str] = None
@@ -96,10 +98,6 @@ class Settings(BaseSettings):
     ARAMIX_MAX_PRICE_DIFF: float = 0.0      # auto-accept W001_DIFFEMB delta up to this; else require explicit accept
     ARAMIX_TIMEOUT_SECONDS: int = 45
     ARAMIX_SOAP_LOG: bool = True
-
-    # ─── Booking.com hotel search (RapidAPI) — MOT wizard "hotels per city" ───
-    BOOKING_COM_API_KEY: Optional[str] = None
-    RAPIDAPI_BOOKING_HOST: str = "booking-com15.p.rapidapi.com"
 
     # ─── Cloudinary — persistent off-box storage for CMS image/video uploads ───
     # When all three are set, uploads go to Cloudinary and the DB stores a
