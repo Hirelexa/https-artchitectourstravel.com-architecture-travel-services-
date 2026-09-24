@@ -37,6 +37,8 @@ class PayPalClient:
     _token_expires_at: float = 0.0
     _token_lock = threading.Lock()
 
+    # PAYPAL_MODE, PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET come from the server's
+    # .env and are only read at container start — redeploy after changing them.
     @classmethod
     def _base_url(cls) -> str:
         return cls.BASE_URL_SANDBOX if settings.PAYPAL_MODE == "sandbox" else cls.BASE_URL_LIVE
