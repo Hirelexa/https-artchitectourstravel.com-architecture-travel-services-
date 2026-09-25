@@ -1569,6 +1569,9 @@ class MOTBooking(Base):
     stripe_payment_method_id = Column(String, nullable=True)
     stripe_payment_intent_id = Column(String, nullable=True)
     stripe_session_id      = Column(String, nullable=True)       # legacy
+    # which gateway stripe_payment_intent_id refers to: None (legacy Stripe/PayPal)
+    # or "globalpay_openbanking" (Bank Transfer → pay by bank).
+    payment_provider       = Column(String, nullable=True)
 
     created_at             = Column(DateTime(timezone=True), server_default=func.now())
     updated_at             = Column(DateTime(timezone=True), onupdate=func.now())
@@ -1688,6 +1691,12 @@ class FlightOffer(Base):
     taxes_json               = Column(Text, nullable=True)
     baggage_json             = Column(Text, nullable=True)
     segments_json            = Column(Text, nullable=True)      # clean, human-readable
+    available_seats          = Column(Integer, nullable=True)   # AvailableSeats from Aramix AirAvailRS
+    # Stable identity of the physical flight+fare (carrier/flight-number/departure/fare),
+    # NOT of this DB row — every search mints a fresh `id`, so two users searching the
+    # same route at the same time get two different offer rows for the same real seat.
+    # Seat-locking/aggregation must key off this, not off `id`.
+    flight_identity_key      = Column(String, index=True, nullable=True)
     ticket_issue_date_limit  = Column(DateTime(timezone=True), nullable=True)
     created_at               = Column(DateTime(timezone=True), server_default=func.now())
 

@@ -750,12 +750,15 @@ def _gen_reference() -> str:
 
 
 def checkout(db: Session, req: S.MOTCheckoutRequest,
-             user_id: Optional[str]) -> S.MOTCheckoutResponse:
+             user_id: Optional[str], api_base_url: Optional[str] = None) -> S.MOTCheckoutResponse:
     quote = db.query(models.MOTPriceQuote).filter(models.MOTPriceQuote.id == req.quote_id).first()
     if not quote:
         raise PricingError("This quote has expired. Please review your trip and try again.")
     if quote.expires_at and quote.expires_at < datetime.now(timezone.utc):
         raise PricingError("This quote has expired. Please review your trip and try again.")
+    if req.payment_method == "openbank":
+        # Fail before any booking row / seat lock exists.
+        _check_bank_payment_available(json.loads(quote.payload_json)["breakdown"]["currency"], req.bank_return_url)
 
     payload = json.loads(quote.payload_json)
     q_req = S.MOTQuoteRequest(**payload["request"])
@@ -771,19 +774,38 @@ def checkout(db: Session, req: S.MOTCheckoutRequest,
     sel_pkg = resolve_package(cfg, getattr(q_req, "selected_package_id", None))
     flight_mode = req.flight_mode or getattr(q_req, "flight_mode", None)
 
-    # Re-verify flight seat availability prior to creating booking (prevent double booking)
+    # Re-verify flight seat availability prior to creating booking (prevent double booking).
+    #
+    # Every flight search mints brand-new `flight_offers` rows, so two users searching
+    # the same route at the same time end up with two DIFFERENT offer_ids for the SAME
+    # physical flight. A lock/check keyed on offer_id therefore never contends between
+    # them. Instead we resolve the offer's stable `flight_identity_key` (carrier +
+    # flight number + departure time + fare, independent of which search produced the
+    # row) and take a Postgres transaction-scoped advisory lock on THAT key. Any other
+    # concurrent checkout for the same real flight — regardless of which offer_id it
+    # holds — blocks on the same lock until this transaction commits or rolls back, so
+    # the capacity check below and the MOTBooking insert further down are effectively
+    # atomic. The lock releases automatically at commit/rollback; no cleanup needed.
     if q_req.selected_flight and getattr(q_req.selected_flight, "offer_id", None):
         try:
             from .integrations.servivuelo_client import _get_booked_seats_map
-            from .models import FlightOffer
-            off = db.query(FlightOffer).filter(FlightOffer.id == q_req.selected_flight.offer_id).first()
+            from .flights_crud import FlightOfferCRUD
+            off = FlightOfferCRUD.get(db, q_req.selected_flight.offer_id)
             if off:
+                identity_key = off.flight_identity_key or f"offer:{off.id}"
+                FlightOfferCRUD.acquire_flight_lock(db, identity_key)
                 booked_map = _get_booked_seats_map(db)
-                raw_avail = getattr(off, "available_seats", 9) or 9
-                booked_seats = booked_map.get(str(off.id), 0)
-                remaining_seats = max(0, int(raw_avail) - int(booked_seats))
-                if q_req.num_pax > remaining_seats:
-                    raise PricingError(f"The selected flight no longer has enough seats available ({remaining_seats} remaining). Please select an alternative flight.")
+                raw_avail = off.available_seats
+                if raw_avail is None:
+                    logger.warning(
+                        "FlightOffer %s has no persisted available_seats; skipping hard capacity re-check.",
+                        off.id,
+                    )
+                else:
+                    booked_seats = booked_map.get(identity_key, 0) or booked_map.get(str(off.id), 0)
+                    remaining_seats = max(0, int(raw_avail) - int(booked_seats))
+                    if q_req.num_pax > remaining_seats:
+                        raise PricingError(f"The selected flight no longer has enough seats available ({remaining_seats} remaining). Please select an alternative flight.")
         except PricingError:
             raise
         except Exception as _seat_chk_err:
@@ -881,6 +903,17 @@ def checkout(db: Session, req: S.MOTCheckoutRequest,
             db.rollback()
             raise PricingError("We could not start the payment. Please try again.")
 
+    # Global Payments Open Banking: start the bank payment now; the booking sits
+    # at payment_status="pending_payment" until GP confirms it server-side
+    # (webhook or confirm_bank_payment). No confirmation email until then.
+    bank_txn = None
+    if req.payment_method == "openbank" and booking.due_now > 0:
+        try:
+            bank_txn = _start_bank_payment(booking, req.bank_return_url, api_base_url)
+        except PricingError:
+            db.rollback()
+            raise
+
     db.commit()
     db.refresh(booking)
 
@@ -896,6 +929,9 @@ def checkout(db: Session, req: S.MOTCheckoutRequest,
         grand_total=booking.grand_total, due_now=booking.due_now,
         pending_balance=booking.pending_balance,
         paypal_order_id=paypal_order_id,
+        bank_transaction_id=bank_txn["transaction_id"] if bank_txn else None,
+        bank_redirect_url=bank_txn["redirect_url"] if bank_txn else None,
+        bank_return_reachable=bank_txn["return_reachable"] if bank_txn else None,
         schedule=[_schedule_out(s) for s in booking.schedule],
     )
 
@@ -1037,12 +1073,28 @@ def _maybe_create_flight_booking(db: Session, q_req: S.MOTQuoteRequest,
                 for i, p in enumerate(req.passengers)
             ],
         )
-        from .integrations.aramix.faults import AramixError
+        from .integrations.aramix.faults import AramixError, AramixUnavailable
         fb = FlightBookingService.create(db, fb_req)
         if fb and fb.booking_reference:
             logger.info("MOT flight seat reservation held with GDS: PNR=%s for MOT booking %s", fb.booking_reference, booking.id)
+    except AramixUnavailable as exc:
+        # Transport/config failure — Aramix never actually said "no seats". Safe to
+        # defer to ops as before; the trip reservation stands.
+        logger.warning("GDS unreachable while holding flight seat for MOT booking %s: %s", booking.id, exc.message)
     except AramixError as exc:
-        logger.warning("GDS flight seat lock/hold failed for MOT booking %s (%s): %s", booking.id, exc.code, exc.message)
+        # Aramix explicitly REJECTED the booking (e.g. the seat is genuinely gone —
+        # another booking landed first at the GDS). This is the real seat-inventory
+        # authority saying no. The MOT trip reservation is already committed/paid by
+        # this point, so it can't be silently swallowed like a transient error: flag
+        # it for ops so a human follows up for reselection/refund instead of the
+        # customer believing a seat that doesn't exist is confirmed.
+        logger.error("GDS REJECTED flight seat for MOT booking %s (%s): %s", booking.id, exc.code, exc.message)
+        try:
+            note = f"[FLIGHT BOOKING FAILED] Aramix rejected the seat ({exc.code}: {exc.message}). Needs manual reselection or refund."
+            booking.admin_note = f"{booking.admin_note}\n{note}" if booking.admin_note else note
+            db.commit()
+        except Exception:
+            db.rollback()
     except Exception as exc:  # noqa: BLE001 — never fail the trip reservation
         logger.warning("MOT flight booking deferred to ops (%s): %s", booking.id, exc)
 
@@ -1160,6 +1212,226 @@ def confirm_paypal_payment(db: Session, order_id: str, booking_id: Optional[str]
     return _mark_due_schedule_paid(db, booking, provider_ref)
 
 
+# ── Global Payments Open Banking (Bank Transfer → pay by bank) ─────────────
+BANK_PROVIDER = "globalpay_openbanking"
+
+
+def _check_bank_payment_available(currency: str, return_url: Optional[str]) -> None:
+    from .integrations.globalpay_openbanking import GlobalPayOpenBankingClient, SUPPORTED_CURRENCIES
+    if not GlobalPayOpenBankingClient.is_configured():
+        raise PricingError("Online bank payment is not available right now. Please use the bank wire details instead.")
+    if (currency or "EUR").upper() not in SUPPORTED_CURRENCIES:
+        raise PricingError(f"Online bank payment is only available for EUR trips. Please use the bank wire details for {currency} payments.")
+    _validate_return_url(return_url)
+
+
+def _validate_return_url(url: Optional[str]) -> str:
+    from urllib.parse import urlparse
+    p = urlparse(url or "")
+    local = p.hostname in ("localhost", "127.0.0.1")
+    if not p.hostname or not (p.scheme == "https" or (p.scheme == "http" and local)):
+        raise PricingError("Invalid return URL for bank payment.")
+    return url
+
+
+def _with_query(url: str, **params: str) -> str:
+    from urllib.parse import urlparse, urlencode, parse_qsl, urlunparse
+    p = urlparse(url)
+    q = dict(parse_qsl(p.query))
+    q.update(params)
+    return urlunparse(p._replace(query=urlencode(q)))
+
+
+# Written by `bank_return_bridge.py --tunnel` (repo root, gitignored) so a new
+# quick-tunnel URL is picked up without editing .env or restarting the backend.
+_BRIDGE_URL_FILE = __import__("os").path.abspath(
+    __import__("os").path.join(__import__("os").path.dirname(__file__), "..", "..", "..", ".bank_return_bridge_url"))
+_bridge_health: dict = {}  # url -> (alive, checked_at)
+
+
+def _dev_bridge_base() -> str:
+    from .config import settings
+    url = settings.BANK_PAY_DEV_RETURN_BRIDGE_URL or ""
+    if not url:
+        try:
+            with open(_BRIDGE_URL_FILE, encoding="utf-8") as fh:
+                url = fh.read().strip()
+        except OSError:
+            url = ""
+    return url.rstrip("/")
+
+
+def _bridge_alive(bridge: str) -> bool:
+    """Quick-tunnel URLs die whenever cloudflared stops (the hostname stops
+    resolving), so never hand GP a bridge we haven't just reached. Cached 30s."""
+    import time
+    import httpx
+    alive, checked = _bridge_health.get(bridge, (False, 0.0))
+    if time.time() - checked < 30:
+        return alive
+    try:
+        alive = httpx.get(f"{bridge}/health", timeout=4.0).status_code == 200
+    except Exception:  # noqa: BLE001 — DNS failure, timeout, TLS…
+        alive = False
+    if not alive:
+        logger.warning("Bank return bridge %s is unreachable — falling back to new-tab bank flow", bridge)
+    _bridge_health[bridge] = (alive, time.time())
+    return alive
+
+
+def _bridge_return_url(return_url: str) -> Optional[str]:
+    """http://localhost return URL → https dev bridge URL, if a live bridge exists.
+    The target sits in the path (base64url) because GP appends its own
+    "?X-GP-Signature=…" to whatever return URL it is given."""
+    import base64
+    from urllib.parse import urlparse
+    p = urlparse(return_url)
+    if p.scheme != "http" or p.hostname not in ("localhost", "127.0.0.1"):
+        return None
+    bridge = _dev_bridge_base()
+    if not bridge or not _bridge_alive(bridge):
+        return None
+    token = base64.urlsafe_b64encode(return_url.encode()).decode().rstrip("=")
+    return f"{bridge}/r/{token}"
+
+
+def _start_bank_payment(booking: models.MOTBooking, return_url: Optional[str],
+                        api_base_url: Optional[str]) -> dict:
+    """Creates the GP Open Banking SALE for booking.due_now and records it on the
+    booking. Caller commits (or rolls back on PricingError)."""
+    from .config import settings
+    from .integrations.globalpay_openbanking import (
+        GlobalPayOpenBankingClient, BankPaymentRejectedError,
+    )
+    return_url = _with_query(_validate_return_url(return_url), bank_booking=booking.id)
+    bridged = _bridge_return_url(return_url)
+    return_url = bridged or return_url
+    base = (settings.BANK_PAY_WEBHOOK_BASE_URL or api_base_url or "").rstrip("/")
+    status_url = f"{base}/api/v1/mot/public/bank-payment/webhook"
+    try:
+        txn = GlobalPayOpenBankingClient.create_bank_payment(
+            amount=booking.due_now, currency=booking.currency or "EUR",
+            reference=f"{booking.reference or 'MOT'}-{secrets.token_hex(4)}",
+            remittance=(booking.reference or booking.id[:8]).replace("-", " "),
+            payer_name=booking.customer_name or "",
+            return_url=return_url, status_url=status_url,
+        )
+    except BankPaymentRejectedError as exc:
+        logger.error("MOT bank payment rejected for %s: %s", booking.id, exc)
+        raise PricingError("Your bank payment could not be started. Please use the bank wire details instead.")
+    except Exception as exc:  # noqa: BLE001
+        logger.error("MOT bank payment creation failed for %s: %s", booking.id, exc)
+        raise PricingError("We could not start the bank payment. Please try again.")
+    # Generic "payment provider reference" column (see the PayPal path above).
+    booking.stripe_payment_intent_id = txn["transaction_id"]
+    booking.payment_provider = BANK_PROVIDER
+    booking.payment_status = "pending_payment"
+    # True when the bank's "Return to merchant" can reach the site (always on
+    # https; on http://localhost only via the dev bridge) → frontend redirects
+    # in the same tab instead of opening the bank in a new one.
+    txn["return_reachable"] = bool(bridged) or return_url.startswith("https://")
+    return txn
+
+
+def retry_bank_payment(db: Session, booking_id: str, return_url: str,
+                       api_base_url: Optional[str]) -> S.MOTBankPaymentRetryResponse:
+    """New GP bank payment for an existing unpaid booking (customer cancelled at
+    their bank, or the first attempt failed) — never a second booking."""
+    booking = (db.query(models.MOTBooking).filter(models.MOTBooking.id == booking_id)
+               .with_for_update().first())
+    if not booking:
+        raise PricingError("Booking not found.")
+    if booking.payment_status in ("paid", "deposit_paid") or (booking.due_now or 0) <= 0:
+        raise PricingError("This booking has already been paid.")
+    # The previous attempt may have completed in the meantime — never start a
+    # second payment on top of a successful one.
+    if booking.payment_provider == BANK_PROVIDER and booking.stripe_payment_intent_id:
+        resp = _sync_bank_payment(db, booking)
+        if resp.payment_status in ("paid", "deposit_paid"):
+            raise PricingError("This booking has already been paid.")
+    _check_bank_payment_available(booking.currency or "EUR", return_url)
+    txn = _start_bank_payment(booking, return_url, api_base_url)
+    db.commit()
+    return S.MOTBankPaymentRetryResponse(bank_transaction_id=txn["transaction_id"],
+                                         bank_redirect_url=txn["redirect_url"],
+                                         bank_return_reachable=txn["return_reachable"])
+
+
+def _sync_bank_payment(db: Session, booking: models.MOTBooking) -> S.MOTConfirmPaymentResponse:
+    """Asks GP for the transaction status and applies it. Caller holds the row
+    lock. This server-to-server lookup is the only thing that marks a bank
+    payment paid — never the browser redirect or the webhook body alone."""
+    from .integrations.globalpay_openbanking import GlobalPayOpenBankingClient, normalize_status
+    if booking.payment_status in ("paid", "deposit_paid"):
+        return _confirm_resp(booking)
+    txn_id = booking.stripe_payment_intent_id
+    if booking.payment_provider != BANK_PROVIDER or not txn_id:
+        raise PricingError("No bank payment found for this booking.")
+    try:
+        txn = GlobalPayOpenBankingClient.get_transaction(txn_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.error("MOT bank payment status lookup failed (%s / %s): %s", booking.id, txn_id, exc)
+        raise PricingError("Could not check the bank payment status. Please try again shortly.")
+
+    outcome = normalize_status(txn)
+    if outcome == "paid":
+        # Defence in depth: the transaction must be the one we created for this
+        # booking. GP blanks `amount` once a bank payment is CAPTURED (verified in
+        # sandbox), so the amount is only compared when GP returns it; the
+        # amount itself was set server-side when we created this transaction.
+        expected = str(int(round((booking.due_now or 0) * 100)))
+        got_amount = str(txn.get("amount") or "")
+        mismatch = (
+            txn.get("id") not in (None, txn_id)
+            or (txn.get("currency") or "").upper() != (booking.currency or "EUR").upper()
+            or (got_amount and got_amount != expected)
+            or (booking.reference and txn.get("reference")
+                and not str(txn["reference"]).startswith(booking.reference))
+        )
+        if mismatch:
+            logger.error("MOT bank payment %s does not match booking %s: %s %s ref=%s (expected %s %s ref=%s)",
+                         txn_id, booking.id, got_amount, txn.get("currency"), txn.get("reference"),
+                         expected, booking.currency, booking.reference)
+            raise PricingError("Payment details mismatch — our team has been notified.")
+        return _mark_due_schedule_paid(db, booking, txn_id)
+    if outcome == "failed":
+        booking.payment_status = "failed"
+        db.commit()
+        db.refresh(booking)
+    return _confirm_resp(booking)
+
+
+def confirm_bank_payment(db: Session, booking_id: str) -> S.MOTConfirmPaymentResponse:
+    """Called by the return page (polling), the webhook, and the admin re-check."""
+    booking = (db.query(models.MOTBooking).filter(models.MOTBooking.id == booking_id)
+               .with_for_update().first())
+    if not booking:
+        raise PricingError("Booking not found.")
+    return _sync_bank_payment(db, booking)
+
+
+def handle_bank_payment_webhook(db: Session, raw_body: bytes, signature: Optional[str]) -> bool:
+    """GP status_url notification. Signature is checked, then the status is
+    re-fetched from GP rather than trusting the posted body."""
+    from .integrations.globalpay_openbanking import GlobalPayOpenBankingClient
+    if not GlobalPayOpenBankingClient.verify_signature(raw_body, signature):
+        logger.warning("GP bank payment webhook rejected: bad or missing X-GP-Signature")
+        return False
+    try:
+        txn_id = json.loads(raw_body).get("id")
+    except ValueError:
+        return False
+    booking = (db.query(models.MOTBooking)
+               .filter(models.MOTBooking.stripe_payment_intent_id == txn_id,
+                       models.MOTBooking.payment_provider == BANK_PROVIDER)
+               .first()) if txn_id else None
+    if not booking:
+        logger.warning("GP bank payment webhook for unknown transaction %s", txn_id)
+        return True  # ack so GP stops retrying; nothing of ours to update
+    confirm_bank_payment(db, booking.id)
+    return True
+
+
 # ── admin booking view ─────────────────────────────────────────────────────
 def booking_admin_out(db: Session, b: models.MOTBooking) -> S.MOTBookingAdminOut:
     cfg = b.config
@@ -1185,6 +1457,8 @@ def booking_admin_out(db: Session, b: models.MOTBooking) -> S.MOTBookingAdminOut
         payment_plan=getattr(b, "payment_plan", None) or "deposit",
         auto_charge_enabled=bool(getattr(b, "auto_charge_enabled", False)),
         has_saved_card=bool(getattr(b, "stripe_payment_method_id", None)),
+        payment_provider=getattr(b, "payment_provider", None),
+        payment_reference=b.stripe_payment_intent_id if getattr(b, "payment_provider", None) else None,
         flight_needed=bool(b.flight_needed), flight_mode=getattr(b, "flight_mode", None),
         flight_notes=b.flight_notes,
         selected_package=_loads(getattr(b, "selected_package_json", None), None),

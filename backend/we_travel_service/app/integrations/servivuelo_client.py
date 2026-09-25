@@ -54,12 +54,28 @@ def _bag_summary(offer) -> str:
 
 
 def _get_booked_seats_map(db) -> Dict[str, int]:
-    """Returns a dict mapping offer_id and flight_key to total seats booked across active bookings."""
+    """Returns a dict mapping a flight's identity key — and, as fallbacks, its
+    offer_id and a flight_number+departure_time text key — to total seats
+    booked across active bookings.
+
+    Keying primarily by `flight_identity_key` (not by offer_id) matters: every
+    flight search mints brand-new `flight_offers` rows, so two users searching
+    the same route at the same time each get a *different* offer_id for the
+    *same physical flight*. Aggregating by offer_id alone made concurrent
+    bookings against sibling offer rows invisible to each other. Resolving
+    every offer_id back to its shared identity key (`FlightOfferCRUD.
+    identity_keys_for_offer_ids`) folds those together correctly.
+    """
     booked_map: Dict[str, int] = {}
     if not db:
         return booked_map
     try:
         from ..models import MOTBooking, MOTBookingStatus, FlightBooking, FlightBookingStateEnum
+        from ..flights_crud import FlightOfferCRUD
+
+        pax_by_offer_id: Dict[str, int] = {}
+        text_key_pax: Dict[str, int] = {}
+
         # 1. MOT bookings (any active state)
         mot_bookings = db.query(MOTBooking).filter(
             MOTBooking.selected_flights_json.isnot(None),
@@ -72,12 +88,12 @@ def _get_booked_seats_map(db) -> Dict[str, int]:
                 if isinstance(f_data, dict):
                     off_id = f_data.get("offer_id")
                     if off_id:
-                        booked_map[str(off_id)] = booked_map.get(str(off_id), 0) + pax
+                        pax_by_offer_id[str(off_id)] = pax_by_offer_id.get(str(off_id), 0) + pax
                     f_num = f_data.get("flight_number") or f_data.get("airline")
                     dep = f_data.get("departure_time")
                     if f_num and dep:
-                        key = f"{str(f_num).strip().upper()}_{str(dep).strip()}"
-                        booked_map[key] = booked_map.get(key, 0) + pax
+                        tkey = f"{str(f_num).strip().upper()}_{str(dep).strip()}"
+                        text_key_pax[tkey] = text_key_pax.get(tkey, 0) + pax
             except Exception:
                 pass
 
@@ -87,11 +103,22 @@ def _get_booked_seats_map(db) -> Dict[str, int]:
         ).all()
         for fb in f_bookings:
             try:
-                if fb.offer_id and str(fb.offer_id) not in booked_map:
+                if fb.offer_id:
                     pax_cnt = len(fb.travelers) if fb.travelers else 1
-                    booked_map[str(fb.offer_id)] = booked_map.get(str(fb.offer_id), 0) + pax_cnt
+                    pax_by_offer_id[str(fb.offer_id)] = pax_by_offer_id.get(str(fb.offer_id), 0) + pax_cnt
             except Exception:
                 pass
+
+        # Fold every offer_id-keyed count into its shared flight_identity_key.
+        identity_by_offer_id = FlightOfferCRUD.identity_keys_for_offer_ids(db, pax_by_offer_id.keys())
+        for off_id, pax in pax_by_offer_id.items():
+            booked_map[off_id] = booked_map.get(off_id, 0) + pax  # exact-offer_id lookup still works
+            identity_key = identity_by_offer_id.get(off_id)
+            if identity_key:
+                booked_map[identity_key] = booked_map.get(identity_key, 0) + pax
+
+        for tkey, pax in text_key_pax.items():
+            booked_map[tkey] = booked_map.get(tkey, 0) + pax
     except Exception as exc:
         logger.warning("Could not fetch booked seats map: %s", exc)
     return booked_map
@@ -118,16 +145,24 @@ def _offers_to_cards(search_id: str, rows, pax_count: int, db=None) -> List[Dict
         seen.add(key)
 
         flight_num = _seg_at(o, 0, "flight_number") or carrier
-        raw_avail = _seg_at(o, 0, "available_seats") or getattr(o, "available_seats", None)
+        # Prefer the persisted column (real AvailableSeats from Aramix, set at search
+        # time) over the segment-json copy, and only fall back to a conservative
+        # default when Aramix genuinely didn't report a count.
+        raw_avail = getattr(o, "available_seats", None)
+        if raw_avail is None:
+            raw_avail = _seg_at(o, 0, "available_seats")
         try:
             raw_avail_int = int(raw_avail) if raw_avail is not None else 9
         except (ValueError, TypeError):
             raw_avail_int = 9
 
         flight_key = f"{str(flight_num).strip().upper()}_{str(out_dep).strip()}" if flight_num and out_dep else None
-        booked_seats = booked_map.get(str(o.id), 0)
-        if flight_key and flight_key in booked_map and str(o.id) not in booked_map:
-            booked_seats = max(booked_seats, booked_map.get(flight_key, 0))
+        identity_key = getattr(o, "flight_identity_key", None)
+        booked_seats = booked_map.get(identity_key, 0) if identity_key else 0
+        if not booked_seats:
+            booked_seats = booked_map.get(str(o.id), 0)
+        if not booked_seats and flight_key:
+            booked_seats = booked_map.get(flight_key, 0)
 
         remaining_seats = max(0, raw_avail_int - booked_seats)
 
