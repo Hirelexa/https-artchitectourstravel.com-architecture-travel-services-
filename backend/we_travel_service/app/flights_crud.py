@@ -3,6 +3,7 @@ Mirrors the static-method style of `crud.py`."""
 import json
 from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from . import models
@@ -19,6 +20,34 @@ def _loads(v, fallback):
         return json.loads(v) if v else fallback
     except Exception:
         return fallback
+
+
+def _int_or_none(v):
+    try:
+        return int(v) if v is not None else None
+    except (ValueError, TypeError):
+        return None
+
+
+def _flight_identity_key(o: dict) -> str | None:
+    """Stable identity of the physical flight+fare this offer represents,
+    independent of the ephemeral per-search FlightOffer row. Built from each
+    itinerary segment's carrier/flight-number/departure-time plus the fare
+    type, so two independent searches for the same real flight collapse to
+    the same key even though each gets its own `FlightOffer.id`."""
+    segs = o.get("segments") or []
+    parts = []
+    for s in segs:
+        carrier = str(s.get("marketing_carrier") or "").strip().upper()
+        flight_no = str(s.get("flight_number") or "").strip().upper()
+        dep = str(s.get("departure_dt") or "").strip()
+        if not (carrier or flight_no) or not dep:
+            continue
+        parts.append(f"{carrier}{flight_no}@{dep}")
+    if not parts:
+        return None
+    fare = str(o.get("fare_type") or "").strip().upper()
+    return "|".join(parts) + (f"::{fare}" if fare else "")
 
 
 class FlightSearchCRUD:
@@ -66,6 +95,8 @@ class FlightOfferCRUD:
                 taxes_json=_dumps(o.get("taxes")),
                 baggage_json=_dumps(o.get("baggage")),
                 segments_json=_dumps(o.get("segments")),
+                available_seats=_int_or_none(o.get("available_seats")),
+                flight_identity_key=_flight_identity_key(o),
                 ticket_issue_date_limit=_parse_dt(o.get("ticket_issue_date_limit")),
             )
             db.add(row)
@@ -76,6 +107,41 @@ class FlightOfferCRUD:
     @staticmethod
     def get(db: Session, offer_id: str):
         return db.query(models.FlightOffer).filter(models.FlightOffer.id == offer_id).first()
+
+    @staticmethod
+    def lock_for_booking(db: Session, offer_id: str):
+        """SELECT ... FOR UPDATE the offer row. Guards against a duplicate
+        resubmit of the exact same offer_id, but NOT against two different
+        offer rows that represent the same physical flight (every search
+        mints new rows) — use `acquire_flight_lock` for that."""
+        return (db.query(models.FlightOffer)
+                  .filter(models.FlightOffer.id == offer_id)
+                  .with_for_update()
+                  .first())
+
+    @staticmethod
+    def acquire_flight_lock(db: Session, identity_key: str) -> None:
+        """Transaction-scoped Postgres advisory lock keyed by the physical
+        flight's identity (`flight_identity_key`), not by any one offer row.
+        Blocks any other transaction booking the SAME real flight+fare — even
+        one from a completely different search with a different offer_id —
+        until this transaction commits or rolls back. Self-releasing; no
+        cleanup needed. Must be called before reading the seat-capacity
+        aggregate so the read-then-decide is effectively atomic."""
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:k))"), {"k": identity_key})
+
+    @staticmethod
+    def identity_keys_for_offer_ids(db: Session, offer_ids) -> dict:
+        """Bulk-resolve offer_id -> flight_identity_key, so callers aggregating
+        booked seats across many bookings can fold bookings against different
+        offer rows for the same physical flight into one count."""
+        ids = [str(i) for i in offer_ids if i]
+        if not ids:
+            return {}
+        rows = (db.query(models.FlightOffer.id, models.FlightOffer.flight_identity_key)
+                  .filter(models.FlightOffer.id.in_(ids))
+                  .all())
+        return {str(oid): key for oid, key in rows}
 
     @staticmethod
     def list_for_search(db: Session, search_id: str):

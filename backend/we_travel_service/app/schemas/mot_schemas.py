@@ -511,7 +511,11 @@ class MOTCheckoutRequest(BaseModel):
     passengers: List[PassengerDetail]
     flight_notes: Optional[str] = None
     flight_mode: Optional[str] = Field(None, pattern="^(own|recommended|arrange)$")
-    payment_method: str = Field("paypal", pattern="^(paypal|bank)$")
+    # "openbank" = Global Payments pay-by-bank (shown under "Bank Transfer");
+    # "bank" = manual wire to the IBAN shown on screen.
+    payment_method: str = Field("paypal", pattern="^(paypal|bank|openbank)$")
+    # Where GP sends the customer back after bank authorisation (openbank only).
+    bank_return_url: Optional[str] = Field(None, max_length=1000)
     discount_code: Optional[str] = None
     promotion_password: Optional[str] = None
 
@@ -546,11 +550,24 @@ class MOTCheckoutResponse(BaseModel):
     client_secret: Optional[str] = None
     payment_intent_id: Optional[str] = None
     paypal_order_id: Optional[str] = None
+    bank_transaction_id: Optional[str] = None
+    bank_redirect_url: Optional[str] = None
+    bank_return_reachable: Optional[bool] = None
     schedule: List[MOTScheduleOut] = []
 
 
 class MOTRetryPaymentResponse(BaseModel):
     paypal_order_id: str
+
+
+class MOTBankPaymentRetryRequest(BaseModel):
+    bank_return_url: str = Field(..., max_length=1000)
+
+
+class MOTBankPaymentRetryResponse(BaseModel):
+    bank_transaction_id: str
+    bank_redirect_url: str
+    bank_return_reachable: bool = False
 
 
 class MOTConfirmPaymentRequest(BaseModel):
@@ -613,6 +630,8 @@ class MOTBookingAdminOut(BaseModel):
     payment_plan: str = "deposit"
     auto_charge_enabled: bool = False
     has_saved_card: bool = False
+    payment_provider: Optional[str] = None      # "globalpay_openbanking" for pay-by-bank
+    payment_reference: Optional[str] = None     # GP transaction id (TRN_...)
     flight_needed: bool = False
     flight_mode: Optional[str] = None
     flight_notes: Optional[str] = None
