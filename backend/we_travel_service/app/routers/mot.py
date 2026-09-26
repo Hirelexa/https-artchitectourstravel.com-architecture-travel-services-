@@ -13,7 +13,7 @@ import os
 from datetime import date, datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from ..db_config import get_db
@@ -223,13 +223,50 @@ def public_quote(req: S.MOTQuoteRequest, db: Session = Depends(get_db)):
 @router.post("/public/checkout", response_model=S.MOTCheckoutResponse)
 def public_checkout(
     req: S.MOTCheckoutRequest,
+    request: Request,
     db: Session = Depends(get_db),
     user_id: str | None = Depends(optional_customer_login),
 ):
     try:
-        return svc.checkout(db, req, user_id)
+        return svc.checkout(db, req, user_id, api_base_url=str(request.base_url))
     except svc.PricingError as exc:
         raise HTTPException(status_code=422, detail=str(exc))
+
+
+# ── Global Payments Open Banking (Bank Transfer → pay by bank) ──────────────
+@router.post("/public/checkout/{booking_id}/bank-status", response_model=S.MOTConfirmPaymentResponse)
+def public_bank_payment_status(booking_id: str, db: Session = Depends(get_db)):
+    """Polled by the return page after the customer comes back from their bank.
+    Status is looked up server-to-server with Global Payments — the redirect's
+    query string is never trusted."""
+    try:
+        return svc.confirm_bank_payment(db, booking_id)
+    except svc.PricingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@router.post("/public/checkout/{booking_id}/bank-retry", response_model=S.MOTBankPaymentRetryResponse)
+def public_bank_payment_retry(booking_id: str, req: S.MOTBankPaymentRetryRequest,
+                              request: Request, db: Session = Depends(get_db)):
+    try:
+        return svc.retry_bank_payment(db, booking_id, req.bank_return_url, str(request.base_url))
+    except svc.PricingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@router.post("/public/bank-payment/webhook")
+async def public_bank_payment_webhook(request: Request, db: Session = Depends(get_db)):
+    """Global Payments status_url. Signed with X-GP-Signature (sha512 of body + app key)."""
+    raw = await request.body()
+    try:
+        ok = svc.handle_bank_payment_webhook(db, raw, request.headers.get("x-gp-signature"))
+    except svc.PricingError as exc:
+        # Transient (e.g. GP lookup failed) — non-2xx so GP retries the notification.
+        logger.error("GP bank payment webhook processing failed: %s", exc)
+        raise HTTPException(status_code=503, detail="retry")
+    if not ok:
+        raise HTTPException(status_code=401, detail="Invalid signature")
+    return {"received": True}
 
 
 @router.post("/public/checkout/{booking_id}/retry-payment", response_model=S.MOTRetryPaymentResponse)
@@ -479,6 +516,18 @@ def admin_get_booking(booking_id: str, db: Session = Depends(get_db)):
     b = db.query(models.MOTBooking).filter(models.MOTBooking.id == booking_id).first()
     if not b:
         raise HTTPException(status_code=404, detail="Booking not found")
+    return svc.booking_admin_out(db, b)
+
+
+@router.post("/admin/bookings/{booking_id}/bank-payment/refresh", response_model=S.MOTBookingAdminOut,
+             dependencies=[Depends(require_admin)])
+def admin_refresh_bank_payment(booking_id: str, db: Session = Depends(get_db)):
+    """Re-checks a pay-by-bank booking with Global Payments (e.g. webhook missed)."""
+    try:
+        svc.confirm_bank_payment(db, booking_id)
+    except svc.PricingError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    b = db.query(models.MOTBooking).filter(models.MOTBooking.id == booking_id).first()
     return svc.booking_admin_out(db, b)
 
 

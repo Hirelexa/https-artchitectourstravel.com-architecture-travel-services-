@@ -38,6 +38,36 @@ class Settings(BaseSettings):
     PAYPAL_MODE: str = "sandbox"
     PAYPAL_WEBHOOK_ID: Optional[str] = None
 
+    # Global Payments GP API — Open Banking ("pay by bank") for MOT Bank Transfer.
+    # App ID/Key come from developer.globalpayments.com → My Account → Sandbox credentials.
+    BANK_PAY_APP_ID: Optional[str] = None
+    BANK_PAY_APP_KEY: Optional[str] = None
+    BANK_PAY_MODE: str = "sandbox"                     # sandbox / live
+    BANK_PAY_BASE_URL: Optional[str] = None            # override; default derived from BANK_PAY_MODE
+    BANK_PAY_ACCOUNT_NAME: str = "transaction_processing"
+    # Merchant country sent with the transaction, and the countries whose banks
+    # the customer can pick (comma list; blank = GP default). GP's sandbox only
+    # has UK mock banks: EUR sessions error in Token.io unless GB + "GB,IE".
+    BANK_PAY_COUNTRY: str = "ES"
+    BANK_PAY_BANK_COUNTRIES: str = ""
+    # Beneficiary account the customer's bank pays into (SEPA needs IBAN + name).
+    BANK_PAY_PAYEE_IBAN: Optional[str] = None
+    BANK_PAY_PAYEE_NAME: Optional[str] = None
+    BANK_PAY_PAYEE_ACCOUNT_NUMBER: Optional[str] = None  # GBP / Faster Payments only
+    BANK_PAY_PAYEE_SORT_CODE: Optional[str] = None       # GBP / Faster Payments only
+    # Publicly reachable base URL of this API, used for GP's status_url webhook
+    # (e.g. an ngrok/cloudflared URL in dev). Unset → no webhook; the return page
+    # still confirms the payment by querying GP server-side.
+    BANK_PAY_WEBHOOK_BASE_URL: Optional[str] = None
+    # DEV ONLY. GP only returns customers to https URLs, so a http://localhost
+    # site can't be returned to directly. Point this at the public https URL of
+    # backend/we_travel_service/scripts/bank_return_bridge.py (e.g. a cloudflared quick tunnel) and GP's
+    # "Return to merchant" goes bank → bridge → http://localhost trip page.
+    # Normally left blank: `bank_return_bridge.py --tunnel` writes its current
+    # URL to <repo>/.bank_return_bridge_url and the backend reads it per request
+    # (and health-checks it), so a new tunnel URL needs no .env edit / restart.
+    BANK_PAY_DEV_RETURN_BRIDGE_URL: Optional[str] = None
+
     # Brevo
     BREVO_API_KEY: Optional[str] = None
     BREVO_FROM_EMAIL: str = "hello@artchitectours.com"

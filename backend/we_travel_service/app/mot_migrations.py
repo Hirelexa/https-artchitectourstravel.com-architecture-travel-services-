@@ -107,6 +107,18 @@ MOT_DDL = [
     "  updated_at TIMESTAMPTZ"
     ")",
     "CREATE UNIQUE INDEX IF NOT EXISTS uq_mot_trip_translation_config_lang ON we_travel.mot_trip_translations (config_id, language)",
+    # flight_offers — persist the real Aramix AvailableSeats so seat checks stop
+    # falling back to a hardcoded default (it previously lived only inside
+    # segments_json, never as a queryable/lockable column).
+    "ALTER TABLE we_travel.flight_offers ADD COLUMN IF NOT EXISTS available_seats INTEGER",
+    # Stable identity of the real flight+fare, independent of the per-search offer row
+    # (every search mints new flight_offers rows) — needed to correctly aggregate and
+    # lock seat capacity across concurrent bookings for the same physical flight.
+    "ALTER TABLE we_travel.flight_offers ADD COLUMN IF NOT EXISTS flight_identity_key VARCHAR",
+    "CREATE INDEX IF NOT EXISTS ix_flight_offers_identity_key ON we_travel.flight_offers (flight_identity_key)",
+    # Global Payments Open Banking — which gateway stripe_payment_intent_id belongs to.
+    "ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS payment_provider VARCHAR",
+    "CREATE INDEX IF NOT EXISTS ix_mot_bookings_payment_ref ON we_travel.mot_bookings (stripe_payment_intent_id)",
 ]
 
 

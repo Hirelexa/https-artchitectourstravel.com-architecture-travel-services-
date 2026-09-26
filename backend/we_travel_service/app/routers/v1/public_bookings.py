@@ -82,6 +82,11 @@ class PublicBookingCreate(BaseModel):
     # Language of the public site the customer booked from ("en", "es", "fr", ...) —
     # each site frontend sends its own. Shown in the admin Payments page.
     language: str | None = None
+    # Sent only by the tours site's booking modal ("4h" | "8h"): tours have no
+    # packages and are priced per group from the pricing matrix instead.
+    tourDuration: str | None = None
+    # "card" when paid through PayPal's card funding source (adds the card fee).
+    fundingSource: str | None = None
 
 
 _LANG_CODE_RE = re.compile(r"^[a-z]{2,3}(-[a-z0-9]{2,8})?$")
@@ -155,6 +160,35 @@ def _price_per_traveler(trip: models.Trip) -> float:
     return min(prices) if prices else _FALLBACK_PRICE_PER_TRAVELER
 
 
+_SPANISH_TOUR_CITIES = ("barcelona", "madrid", "seville", "valencia", "bilbao")
+_TOUR_AUDIO_PER_TRAVELER = 6.0  # audio system, groups of 20+
+_TOUR_CARD_FEE_RATE = 0.022
+
+
+def _tour_matrix_total(trip: models.Trip, travelers: int, duration: str, card: bool) -> float:
+    """Group price for a tour booked from the tours site. Mirrors the price the
+    TourBookingModal shows (Spain matrix tiers, 21% VAT for Spanish cities, audio
+    add-on, card fee) so the PayPal order matches what the customer confirmed."""
+    from ...pricing_matrix import OFFICIAL_PRICING_MATRIX
+    if travelers <= 4:
+        tier = "1-4"
+    elif travelers <= 9:
+        tier = "5-9"
+    elif travelers <= 19:
+        tier = "10-19"
+    elif travelers <= 29:
+        tier = "20-29"
+    else:
+        tier = "30-40"
+    subtotal = OFFICIAL_PRICING_MATRIX["spain"]["tiers"][tier][duration]
+    if travelers >= 20:
+        subtotal += travelers * _TOUR_AUDIO_PER_TRAVELER
+    city = (trip.destination or "").lower()
+    vat_rate = 21.0 if "spain" in city or any(c in city for c in _SPANISH_TOUR_CITIES) else 0.0
+    fee = subtotal * _TOUR_CARD_FEE_RATE if card else 0.0
+    return round(subtotal + subtotal * vat_rate / 100 + fee, 2)
+
+
 # Used only when a booking has no package selected/matched — keeps older trips
 # (or a malformed packageId) bookable instead of hard-failing.
 _FALLBACK_DEPOSIT_PER_TRAVELER = 500.0
@@ -188,8 +222,11 @@ def create_public_booking(
     package = crud_module.find_metadata_package(trip, metadata, data.packageId)
 
     # Calculate base price and add-ons
-    price_per_traveler = package["price"] if package else _price_per_traveler(trip)
-    base_price = price_per_traveler * data.travelers
+    if not package and data.tourDuration in ("4h", "8h"):
+        base_price = _tour_matrix_total(trip, data.travelers, data.tourDuration, data.fundingSource == "card")
+    else:
+        price_per_traveler = package["price"] if package else _price_per_traveler(trip)
+        base_price = price_per_traveler * data.travelers
     addons_total = 0.0
     if data.addons:
         for addon in data.addons:
@@ -233,7 +270,11 @@ def create_public_booking(
     # customer gets a clear, retryable error and nothing is left behind — no orphan
     # booking, no departure slot consumed, no duplicate on retry.
     paypal_order_id = None
-    if data.paymentMethod == "paypal" and amount_to_pay > 0:
+    if data.paymentMethod == "paypal" and amount_to_pay <= 0:
+        # No price could be worked out for this trip — refuse rather than saving a
+        # €0 "paid" booking with no PayPal order behind it.
+        raise HTTPException(status_code=400, detail="This trip has no price configured yet. Please choose bank transfer or contact us.")
+    if data.paymentMethod == "paypal":
         if not settings.PAYPAL_CLIENT_ID:
             raise HTTPException(status_code=503, detail="PayPal payments are not available right now. Please choose another payment method.")
         from ...integrations.paypal import PayPalClient, PayPalUnavailableError

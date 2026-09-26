@@ -172,3 +172,5 @@ backend/workers/invoices/
 # We Travel Service local files
 backend/we_travel_service/test.db
 backend/we_travel_service/uploads/
+# dev-only GP return bridge URL (bank_return_bridge.py --tunnel)
+.bank_return_bridge_url
