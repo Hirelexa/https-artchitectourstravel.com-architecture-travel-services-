@@ -35,6 +35,7 @@ _DEFAULT_WEEKDAYS = ["Monday", "Wednesday", "Friday"]
 _NON_PUBLIC_TRIP = {"draft", "daft", "archived", "cancelled", "deactivated"}
 
 
+# comment
 # ── helpers ──────────────────────────────────────────────────────────────────
 def slugify(text: str) -> str:
     s = re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")
