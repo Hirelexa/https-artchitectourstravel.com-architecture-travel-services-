@@ -87,6 +87,8 @@ class PublicBookingCreate(BaseModel):
     tourDuration: str | None = None
     # "card" when paid through PayPal's card funding source (adds the card fee).
     fundingSource: str | None = None
+    # "openbank" / "bank" only — where Global Payments sends customer back after their bank.
+    bank_return_url: str | None = None
 
 
 _LANG_CODE_RE = re.compile(r"^[a-z]{2,3}(-[a-z0-9]{2,8})?$")
@@ -105,6 +107,15 @@ class PublicBookingResponse(BaseModel):
     clientSecret: str | None = None
     paymentIntentId: str | None = None
     paypalOrderId: str | None = None
+    bank_redirect_url: str | None = None
+    bank_transaction_id: str | None = None
+    bank_return_reachable: bool | None = None
+    payment_status: str | None = None
+    currency: str | None = "EUR"
+    grand_total: float | None = None
+    due_now: float | None = None
+    pending_balance: float | None = None
+    reference: str | None = None
 
 
 class PublicPaymentConfirm(BaseModel):
@@ -471,7 +482,36 @@ def create_public_booking(
         db.rollback()
         print("Contact identity resolution failed (Booking):", contact_err)
 
-    db.commit()
+    # ── Global Payments Open Banking (Pay by Bank) ──
+    bank_redirect_url = None
+    bank_transaction_id = None
+    bank_return_reachable = None
+    if data.paymentMethod in ("openbank", "bank") and data.bank_return_url and amount_to_pay > 0:
+        try:
+            from ...integrations.globalpay_openbanking import GlobalPayOpenBankingClient
+            from ...mot_service import _validate_return_url, _bridge_return_url, _with_query
+            ret_url = _with_query(_validate_return_url(data.bank_return_url), bank_booking=booking.id)
+            bridged = _bridge_return_url(ret_url)
+            ret_url = bridged or ret_url
+            base = (settings.BANK_PAY_WEBHOOK_BASE_URL or "https://localhost:8000").rstrip("/")
+            status_url = f"{base}/we-travel/api/v1/mot/public/bank-payment/webhook"
+            ref_str = f"BK-{booking.id[:8].upper()}"
+            bank_txn = GlobalPayOpenBankingClient.create_bank_payment(
+                amount=amount_to_pay,
+                currency="EUR",
+                reference=f"{ref_str}-{secrets.token_hex(4)}",
+                remittance=ref_str,
+                payer_name=data.name,
+                return_url=ret_url,
+                status_url=status_url,
+            )
+            bank_redirect_url = bank_txn["redirect_url"]
+            bank_transaction_id = bank_txn["transaction_id"]
+            bank_return_reachable = bool(bridged) or ret_url.startswith("https://")
+            payment.provider_ref = bank_transaction_id
+            db.commit()
+        except Exception as bank_err:
+            logger.error("Public bank payment creation failed for booking %s: %s", booking.id, bank_err)
 
     return {
         "id": booking.id,
@@ -480,7 +520,164 @@ def create_public_booking(
         "clientSecret": client_secret,
         "paymentIntentId": payment_intent_id,
         "paypalOrderId": paypal_order_id,
+        "bank_redirect_url": bank_redirect_url,
+        "bank_transaction_id": bank_transaction_id,
+        "bank_return_reachable": bank_return_reachable,
+        "payment_status": "pending_payment" if bank_redirect_url else "pending",
+        "currency": "EUR",
+        "grand_total": booking.total_price,
+        "due_now": amount_to_pay,
+        "pending_balance": booking.balance_due,
+        "reference": f"BK-{booking.id[:8].upper()}",
     }
+
+
+def sync_public_bank_payment(db: Session, booking_id: str):
+    booking = db.query(models.Booking).filter(models.Booking.id == booking_id).first()
+    if not booking:
+        raise HTTPException(status_code=404, detail="Booking not found")
+    payment = db.query(models.Payment).filter(models.Payment.booking_id == booking.id).first()
+    ref = f"BK-{booking.id[:8].upper()}"
+
+    if (booking.deposit_paid and booking.deposit_paid > 0) or (payment and payment.status == "completed"):
+        return {
+            "id": booking.id,
+            "reference": ref,
+            "status": "confirmed",
+            "payment_status": "paid",
+            "currency": "EUR",
+            "grand_total": booking.total_price,
+            "due_now": payment.amount if payment else booking.total_price,
+            "paid_amount": booking.deposit_paid or booking.total_price,
+            "pending_balance": max(0.0, (booking.total_price or 0.0) - (booking.deposit_paid or 0.0)),
+        }
+
+    if not payment or not payment.provider_ref:
+        return {
+            "id": booking.id,
+            "reference": ref,
+            "status": "received",
+            "payment_status": "pending_payment",
+            "currency": "EUR",
+            "grand_total": booking.total_price,
+            "due_now": payment.amount if payment else booking.total_price,
+            "paid_amount": booking.deposit_paid or 0.0,
+            "pending_balance": booking.balance_due or booking.total_price,
+        }
+
+    from ...integrations.globalpay_openbanking import GlobalPayOpenBankingClient, normalize_status
+    try:
+        txn = GlobalPayOpenBankingClient.get_transaction(payment.provider_ref)
+    except Exception as exc:
+        logger.error("Public bank payment status lookup failed (%s / %s): %s", booking.id, payment.provider_ref, exc)
+        raise HTTPException(status_code=502, detail="Could not check bank payment status. Please try again.")
+
+    outcome = normalize_status(txn)
+    if outcome == "paid":
+        payment.status = "completed"
+        booking.deposit_paid = payment.amount
+        booking.balance_due = max(0.0, (booking.total_price or 0.0) - payment.amount)
+        db.commit()
+        db.refresh(booking)
+        return {
+            "id": booking.id,
+            "reference": ref,
+            "status": "confirmed",
+            "payment_status": "paid",
+            "currency": "EUR",
+            "grand_total": booking.total_price,
+            "due_now": payment.amount,
+            "paid_amount": booking.deposit_paid,
+            "pending_balance": booking.balance_due,
+        }
+    elif outcome == "failed":
+        payment.status = "failed"
+        db.commit()
+        return {
+            "id": booking.id,
+            "reference": ref,
+            "status": "received",
+            "payment_status": "failed",
+            "currency": "EUR",
+            "grand_total": booking.total_price,
+            "due_now": payment.amount,
+            "paid_amount": 0.0,
+            "pending_balance": booking.total_price,
+        }
+
+    return {
+        "id": booking.id,
+        "reference": ref,
+        "status": "received",
+        "payment_status": "pending_payment",
+        "currency": "EUR",
+        "grand_total": booking.total_price,
+        "due_now": payment.amount,
+        "paid_amount": 0.0,
+        "pending_balance": booking.total_price,
+    }
+
+
+def retry_public_bank_payment(db: Session, booking_id: str, bank_return_url: str):
+    booking = db.query(models.Booking).filter(models.Booking.id == booking_id).first()
+    if not booking:
+        raise HTTPException(status_code=404, detail="Booking not found")
+    payment = db.query(models.Payment).filter(models.Payment.booking_id == booking.id).first()
+    amount = payment.amount if payment else booking.total_price
+
+    from ...integrations.globalpay_openbanking import GlobalPayOpenBankingClient
+    from ...mot_service import _validate_return_url, _bridge_return_url, _with_query
+    ret_url = _with_query(_validate_return_url(bank_return_url), bank_booking=booking.id)
+    bridged = _bridge_return_url(ret_url)
+    ret_url = bridged or ret_url
+    base = (settings.BANK_PAY_WEBHOOK_BASE_URL or "https://localhost:8000").rstrip("/")
+    status_url = f"{base}/we-travel/api/v1/mot/public/bank-payment/webhook"
+    ref_str = f"BK-{booking.id[:8].upper()}"
+
+    txn = GlobalPayOpenBankingClient.create_bank_payment(
+        amount=amount,
+        currency="EUR",
+        reference=f"{ref_str}-{secrets.token_hex(4)}",
+        remittance=ref_str,
+        payer_name=booking.customer.full_name if booking.customer else "Guest",
+        return_url=ret_url,
+        status_url=status_url,
+    )
+    if payment:
+        payment.provider_ref = txn["transaction_id"]
+        payment.status = "pending"
+    db.commit()
+
+    return {
+        "bank_transaction_id": txn["transaction_id"],
+        "bank_redirect_url": txn["redirect_url"],
+        "bank_return_reachable": bool(bridged) or ret_url.startswith("https://"),
+    }
+
+
+def sync_public_bank_payment_by_txn(db: Session, txn_id: str) -> bool:
+    payment = db.query(models.Payment).filter(models.Payment.provider_ref == txn_id).first()
+    if not payment:
+        return False
+    try:
+        sync_public_bank_payment(db, payment.booking_id)
+        return True
+    except Exception:
+        return False
+
+
+class PublicBankRetry(BaseModel):
+    bank_return_url: str
+
+
+@router.post("/{booking_id}/bank-status")
+def public_bank_payment_status(booking_id: str, db: Session = Depends(get_db)):
+    return sync_public_bank_payment(db, booking_id)
+
+
+@router.post("/{booking_id}/bank-retry")
+def public_bank_payment_retry(booking_id: str, data: PublicBankRetry, db: Session = Depends(get_db)):
+    return retry_public_bank_payment(db, booking_id, data.bank_return_url)
 
 
 @router.post("/confirm-payment")

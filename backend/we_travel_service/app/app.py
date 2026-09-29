@@ -262,7 +262,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Artchitectours API", version="1.0.0", lifespan=lifespan)
 
 
-_origins = list({
+_origins = list(set([
     settings.FRONTEND_URL,
     os.getenv("FRONTEND_URL", "http://localhost:5173"),
     "http://localhost:3000",
@@ -284,14 +284,18 @@ _origins = list({
     "http://localhost:8081",
     "http://localhost:8082",
     "https://architectural-canvas-three.vercel.app",
+    "https://artchitectours.com",
+    "https://es.artchitectours.com",
+    "https://fr.artchitectours.com",
+    "https://3-111-170-250.sslip.io",
     *[o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()],
-})
+]))
 
-cors_allow_all = os.getenv("CORS_ALLOW_ALL", "true").lower() in ("true", "1", "yes")
+cors_allow_all = os.getenv("CORS_ALLOW_ALL", "false").lower() in ("true", "1", "yes")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"] if cors_allow_all else _origins,
+    allow_origins=["*"] if cors_allow_all else list(_origins),
     allow_credentials=True if not cors_allow_all else False,
     allow_methods=["*"],
     allow_headers=["*"],

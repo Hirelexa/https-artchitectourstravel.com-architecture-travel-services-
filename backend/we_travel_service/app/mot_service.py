@@ -1055,6 +1055,29 @@ def _maybe_create_flight_booking(db: Session, q_req: S.MOTQuoteRequest,
     offer_id = sel.offer_id if sel else None
     if not (isinstance(offer_id, str) and len(offer_id) == 36 and offer_id.count("-") == 4):
         return  # wizard fallback flight, not a live Aramix offer
+
+    # The offer was priced for `flight_pax`. Booking it with a different head-count,
+    # or booking children/infants as adults (we don't collect their birth dates),
+    # would be rejected or mis-ticketed by Aramix — hand those to ops instead.
+    fp = q_req.flight_pax
+    if fp is not None:
+        flying_adults = fp.adults + fp.youths
+        reason = None
+        if fp.children or fp.infants:
+            reason = (f"flight priced for {flying_adults} adult(s), {fp.children} child(ren), "
+                      f"{fp.infants} infant(s) — children/infants need birth dates")
+        elif flying_adults != len(req.passengers):
+            reason = (f"flight priced for {flying_adults} passenger(s) but "
+                      f"{len(req.passengers)} traveller(s) were entered — confirm who flies")
+        if reason:
+            note = f"[FLIGHT BOOKING MANUAL] Offer {offer_id} not auto-booked: {reason}."
+            logger.info("MOT booking %s: %s", booking.id, note)
+            try:
+                booking.admin_note = f"{booking.admin_note}\n{note}" if booking.admin_note else note
+                db.commit()
+            except Exception:
+                db.rollback()
+            return
     try:
         from .config import settings
         if not settings.ARAMIX_ENABLED:
@@ -1426,6 +1449,12 @@ def handle_bank_payment_webhook(db: Session, raw_body: bytes, signature: Optiona
                        models.MOTBooking.payment_provider == BANK_PROVIDER)
                .first()) if txn_id else None
     if not booking:
+        try:
+            from .routers.v1.public_bookings import sync_public_bank_payment_by_txn
+            if txn_id and sync_public_bank_payment_by_txn(db, txn_id):
+                return True
+        except Exception as err:
+            logger.error("Error syncing public bank payment by webhook: %s", err)
         logger.warning("GP bank payment webhook for unknown transaction %s", txn_id)
         return True  # ack so GP stops retrying; nothing of ours to update
     confirm_bank_payment(db, booking.id)

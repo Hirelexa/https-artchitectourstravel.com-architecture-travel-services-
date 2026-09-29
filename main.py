@@ -649,7 +649,8 @@ app.add_middleware(
         "http://localhost:5175,http://127.0.0.1:5175,"
         "http://localhost:5180,"
         "http://localhost:8080,http://localhost:8081,http://localhost:8082,"
-        "https://architectural-canvas-three.vercel.app",
+        "https://architectural-canvas-three.vercel.app,"
+        "https://artchitectours.com,https://es.artchitectours.com,https://fr.artchitectours.com,https://3-111-170-250.sslip.io",
     ).split(","),
     allow_credentials=True,
     allow_methods=["*"],
