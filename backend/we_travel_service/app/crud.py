@@ -3419,17 +3419,41 @@ def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> di
     }
 
 
+def _translate_form_option(option: str, lang: str) -> str:
+    """Machine-translate a form option / text-block line, keeping the machine parts intact:
+    a "value::label" option keeps its value (only the label is translated) and a
+    "[text](url)" link keeps its url (only the link text is translated)."""
+    from . import translator
+    if "::" in option:
+        value, label = option.split("::", 1)
+        return f"{value}::{translator.translate_text(label, lang)}"
+    parts = re.split(r"(\[[^\]]+\]\([^)]+\))", option)
+    out = []
+    for part in parts:
+        m = re.fullmatch(r"\[([^\]]+)\]\(([^)]+)\)", part)
+        if m:
+            out.append(f"[{translator.translate_text(m.group(1), lang)}]({m.group(2)})")
+        elif part.strip():
+            lead = part[: len(part) - len(part.lstrip())]
+            trail = part[len(part.rstrip()):]
+            out.append(lead + translator.translate_text(part.strip(), lang) + trail)
+        else:
+            out.append(part)
+    return "".join(out)
+
+
 def get_decoupled_models(form_key: str):
     mapping = {
         "contact": (models.FormContactField, models.FormContactFieldTranslation),
         "newsletter": (models.FormNewsletterField, models.FormNewsletterFieldTranslation),
         "passport": (models.FormPassportField, models.FormPassportFieldTranslation),
+        "catalog": (models.FormCatalogField, models.FormCatalogFieldTranslation),
     }
     return mapping.get(form_key)
 
 
 def list_decoupled_forms(db: Session, lang: str = "ENG") -> list[dict]:
-    form_keys = ["contact", "newsletter", "passport"]
+    form_keys = ["contact", "newsletter", "passport", "catalog"]
     res = []
     for k in form_keys:
         f = get_decoupled_form(db, k, lang)
@@ -3438,16 +3462,68 @@ def list_decoupled_forms(db: Session, lang: str = "ENG") -> list[dict]:
     return res
 
 
+# Default fields of the Catalog Trip "Get My Budget" popup form (Admin → Content →
+# Forms → "Catalog Form"). Seeded the first time the form is read while its table is
+# empty — the sub-app lifespan seeder in app.py never runs when mounted by main.py.
+# "content" = read-only text block: label is its heading, options are its lines
+# ("Term: text" shows the term in bold, [text](url) is a link).
+DEFAULT_CATALOG_FORM_FIELDS = [
+    {"name": "firstName", "label": "First Name", "field_type": "text", "required": True},
+    {"name": "lastName", "label": "Last Name", "field_type": "text", "required": True},
+    {"name": "email", "label": "Email", "field_type": "email", "required": True},
+    {"name": "phone", "label": "Phone", "field_type": "tel", "required": False},
+    {"name": "destination", "label": "Destination", "field_type": "text", "required": False},
+    {"name": "groupSize", "label": "Group Size", "field_type": "number", "required": False},
+    {"name": "inquiryType", "label": "Inquiry Type", "field_type": "select", "required": True,
+     "options": ["Tours", "Conferences", "Trips", "Events", "Presentations and workshops", "Collaboration", "Other"]},
+    {"name": "message", "label": "Message", "field_type": "textarea", "required": False},
+    {"name": "subscribeNewsletter", "label": "Subscribe Newsletter", "field_type": "select", "required": True,
+     "options": ["true::I want to receive the newsletter", "false::I do not want to receive the newsletter"]},
+    {"name": "language", "label": "Language", "field_type": "select", "required": True,
+     "options": ["English", "French", "Spanish", "Portuguese"]},
+    {"name": "privacyNotice", "label": "Data protection", "field_type": "content", "required": False, "options": [
+        "Registrar: Arquitectura Lúdica S.L.",
+        "Purpose: To respond to all inquiries and questions submitted.",
+        "Legitimation: Based on your consent.",
+        "Recipients: Your data is hosted on the Flashactiva hosting platform.",
+        "You have the right to correct and update your personal information and request its deletion. "
+        "You may amend or remove your account information at any time by sending an email to "
+        "info@artchitectours.com or to the relevant Control Authority.",
+        "More information in [Legal Notice](/about).",
+    ]},
+]
+
+DEFAULT_FORM_FIELDS = {"catalog": DEFAULT_CATALOG_FORM_FIELDS}
+
+
+def _ensure_default_form_fields(db: Session, form_key: str, field_model) -> None:
+    """Seed a form's default fields when its table is still empty."""
+    defaults = DEFAULT_FORM_FIELDS.get(form_key)
+    if not defaults or db.query(field_model).count() > 0:
+        return
+    for idx, f in enumerate(defaults):
+        db.add(field_model(
+            name=f["name"], label=f["label"], field_type=f["field_type"], required=f["required"],
+            options_json=json.dumps(f["options"]) if "options" in f else None, sort_order=idx,
+        ))
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+
+
 def get_decoupled_form(db: Session, form_key: str, lang: str = "ENG") -> dict | None:
     models_pair = get_decoupled_models(form_key)
     if not models_pair:
         return None
     field_model, trans_model = models_pair
+    _ensure_default_form_fields(db, form_key, field_model)
     
     titles = {
         "contact": "Contact Form",
         "newsletter": "Newsletter Form",
         "passport": "Passport Registration Form",
+        "catalog": "Catalog Form",
     }
     
     lang_code = normalize_cms_lang(lang)
@@ -3472,7 +3548,7 @@ def get_decoupled_form(db: Session, form_key: str, lang: str = "ENG") -> dict | 
                 from . import translator
                 label = translator.translate_text(f.label, lang_code)
                 if f.options:
-                    opts = [translator.translate_text(o, lang_code) for o in f.options]
+                    opts = [_translate_form_option(o, lang_code) for o in f.options]
                 else:
                     opts = None
                 
@@ -3503,6 +3579,7 @@ def get_decoupled_form(db: Session, form_key: str, lang: str = "ENG") -> dict | 
         "contact": "1",
         "newsletter": "2",
         "passport": "3",
+        "catalog": "4",
     }
     return {
         "id": id_mapping.get(form_key, "999"),
@@ -3554,7 +3631,7 @@ def create_decoupled_field(db: Session, form_key: str, data: dict, lang: str = "
             t_label = translator.translate_text(field.label, other_lang)
             t_opts = None
             if opts:
-                t_opts = [translator.translate_text(o, other_lang) for o in opts]
+                t_opts = [_translate_form_option(o, other_lang) for o in opts]
             
             t_trans = trans_model(
                 field_id=field.id,
@@ -3616,7 +3693,7 @@ def update_decoupled_field(db: Session, form_key: str, field_id: str, data: dict
             t_label = translator.translate_text(field.label, other_lang)
             t_opts = None
             if opts:
-                t_opts = [translator.translate_text(o, other_lang) for o in opts]
+                t_opts = [_translate_form_option(o, other_lang) for o in opts]
                 
             if trans:
                 trans.label = t_label
