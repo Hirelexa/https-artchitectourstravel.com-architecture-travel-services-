@@ -139,7 +139,10 @@ def _offers_to_cards(search_id: str, rows, pax_count: int, db=None) -> List[Dict
         ret_dep = _seg_at(o, 1, "departure_dt")
         ret_arr = _seg_at(o, 1, "arrival_dt")
         carrier = _seg_at(o, 0, "marketing_carrier") or o.marketing_carrier or "—"
-        key = (carrier, out_dep, out_arr, ret_dep, round(total, 2))
+        # Every leg's times, so multi-destination options that differ only on
+        # leg 3+ aren't collapsed into one card.
+        leg_times = tuple((s.get("departure_dt"), s.get("arrival_dt")) for s in _segs(o))
+        key = (carrier, leg_times or (out_dep, out_arr, ret_dep), round(total, 2))
         if key in seen:
             continue
         seen.add(key)
@@ -200,6 +203,25 @@ def _offers_to_cards(search_id: str, rows, pax_count: int, db=None) -> List[Dict
     return cards
 
 
+# Aramix booking-class / cabin codes -> the wizard's cabin buckets.
+_CABIN_BUCKETS = {
+    "PREMIUM_ECONOMY": {"W", "E", "A", "R", "PREMIUM", "PREMIUM_ECONOMY", "PREMIUM ECONOMY", "TURISTA PREMIUM"},
+    "BUSINESS": {"C", "J", "D", "Z", "I", "BUSINESS", "BUS", "EJECUTIVA", "AFFAIRES"},
+    "FIRST": {"F", "P", "FIRST", "FIRST_CLASS", "PRIMERA"},
+}
+
+
+def _cabin_bucket(card: Dict[str, Any]) -> str:
+    """Same mapping as the wizard's normalizeCabinClass; low-cost fares count as economy."""
+    if card.get("provider") == "lowcost":
+        return "ECONOMY"
+    code = str(card.get("cabin_class") or "").strip().upper()
+    for bucket, codes in _CABIN_BUCKETS.items():
+        if code in codes:
+            return bucket
+    return "ECONOMY"
+
+
 async def search_servivuelo_flights(
     *,
     segments: List[Dict[str, Any]],
@@ -208,10 +230,13 @@ async def search_servivuelo_flights(
     direct_only: bool = False,
     low_cost: bool = True,
     multi_destination: bool = False,
+    cabin_class: Optional[str] = None,
 ) -> Dict[str, Any]:
     """`segments`: [{origin, destination, departure_date}]  (a round-trip is 2
     segments; multi-destination is 2..6). `pax`: adults/children/infants plus
     optional *_residents; any "youth" count must already be folded into adults.
+    `cabin_class` (ECONOMY / PREMIUM_ECONOMY / BUSINESS / FIRST) filters the
+    results; when no fare matches, the other cabins come back as alternatives.
     """
     from ..integrations.aramix import AramixError, AramixUnavailable
     from ..schemas import FlightSearchRequest, FlightSegmentIn, FlightPaxIn
@@ -261,6 +286,13 @@ async def search_servivuelo_flights(
                 alt = FlightSearchService.search(db, _build(seg_list, False))
                 alternatives = _offers_to_cards(alt["search_id"], alt["offers"], pax_count, db)
                 search_id = alt["search_id"]
+
+            if cabin_class:
+                other_cabins = [c for c in flights if _cabin_bucket(c) != cabin_class]
+                flights = [c for c in flights if _cabin_bucket(c) == cabin_class]
+                alternatives = [c for c in alternatives if _cabin_bucket(c) == cabin_class] or alternatives
+                if not flights and other_cabins:
+                    alternatives = other_cabins + alternatives
 
             if not flights and not alternatives:
                 message = "No flights available for the selected route and dates."

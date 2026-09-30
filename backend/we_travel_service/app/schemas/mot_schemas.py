@@ -59,6 +59,9 @@ class MOTHotelRow(BaseModel):
     currency: str = Field("EUR", min_length=3, max_length=3)
     rating: float = Field(4.5, ge=0.0, le=10.0)
     image_url: Optional[str] = None
+    # Bed configuration of the offered room, set by the admin. None = not specified
+    # (the wizard then says so instead of guessing).
+    bed_type: Optional[str] = Field(None, pattern="^(SINGLE|DOUBLE|TWIN|TRIPLE)$")
 
 
 # ── add-ons ────────────────────────────────────────────────────────────────────
@@ -341,6 +344,9 @@ class MOTFlightSearchRequest(BaseModel):
     direct_only: bool = False
     low_cost: bool = True
     multi_destination: bool = False
+    # Preferred cabin. Aramix availability has no cabin filter, so results are
+    # filtered after the search (other cabins come back as alternatives).
+    cabin_class: Optional[str] = Field(None, pattern="^(ECONOMY|PREMIUM_ECONOMY|BUSINESS|FIRST)$")
 
     # Legacy single-flight fields (kept so older callers keep working)
     origin: Optional[str] = None
@@ -360,6 +366,15 @@ class MOTFlightSearchRequest(BaseModel):
             first = self.legs[0]
             self.legs.append(MOTFlightLeg(origin=first.destination, destination=first.origin,
                                           departure_date=self.return_date))
+        # Aramix only answers "no flights" for these, so reject them with a clear reason.
+        today = date.today()
+        for i, leg in enumerate(self.legs, start=1):
+            if leg.departure_date < today:
+                raise ValueError(f"Flight leg {i}: the departure date is in the past.")
+            if leg.origin == leg.destination:
+                raise ValueError(f"Flight leg {i}: origin and destination are the same airport.")
+            if i > 1 and leg.departure_date < self.legs[i - 2].departure_date:
+                raise ValueError(f"Flight leg {i} departs before flight leg {i - 1}.")
         if self.pax is None:
             self.pax = MOTFlightPax(adults=self.passengers or 1)
         return self
@@ -381,6 +396,7 @@ class MOTFlightSearchRequest(BaseModel):
             "direct_only": self.direct_only,
             "low_cost": self.low_cost,
             "multi_destination": self.multi_destination or len(self.legs) > 2,
+            "cabin_class": self.cabin_class,
         }
 
 
@@ -409,6 +425,9 @@ class RoomSelection(BaseModel):
 class SelectedAddonIn(BaseModel):
     addon_id: str
     quantity: int = Field(1, ge=1, le=99)
+    # PER_PERSON add-ons: which travellers (0-based, in passenger order) take it. When
+    # given, the line is priced per selected traveller instead of quantity × every traveller.
+    traveller_indexes: Optional[List[int]] = Field(None, max_length=50)
 
 
 class SelectedHotelIn(BaseModel):
@@ -426,7 +445,14 @@ class SelectedFlightIn(BaseModel):
     offer_id: Optional[str] = None
     provider: Optional[str] = None
     total_price: float = Field(0.0, ge=0.0)
-    summary: Optional[str] = None
+    summary: Optional[str] = None           # e.g. "AF · MAD → CDG → FCO → MAD"
+    # Stored on the booking so staff see the full itinerary (every leg of a
+    # multi-destination flight) and the seat-count fallback can match it.
+    airline: Optional[str] = None
+    flight_number: Optional[str] = None
+    departure_time: Optional[str] = None
+    cabin_class: Optional[str] = None
+    segments: Optional[List[Dict[str, Any]]] = Field(None, max_length=6)
 
 
 class MOTQuoteRequest(BaseModel):
@@ -439,6 +465,10 @@ class MOTQuoteRequest(BaseModel):
     selected_addons: List[SelectedAddonIn] = []
     selected_hotels: List[SelectedHotelIn] = []
     selected_flight: Optional[SelectedFlightIn] = None
+    # Who the selected flight was searched for (may be fewer than num_pax, and may
+    # include children / infants) — checkout books the GDS seat only when it can
+    # match these exactly.
+    flight_pax: Optional[MOTFlightPax] = None
     flight_needed: bool = False
     # "own" = customer books their own; "recommended" = picked a live offer through
     # us (€80 + 2.5% fee applies); "arrange" = asked our team to arrange it.
@@ -467,7 +497,9 @@ class MOTQuoteBreakdown(BaseModel):
     land: float = 0.0
     hotels: float = 0.0
     flights: float = 0.0
-    flight_fees: float = 0.0        # €80 processing + 2.5% card commission on the flight
+    flight_fees: float = 0.0        # Flight Service Fee: €80 × each passenger on a flight booked through us
+    card_fee: float = 0.0           # card fee: card_fee_percent of the total booking amount (every booking)
+    card_fee_percent: float = 0.0
     addons: float = 0.0
     pre_night: float = 0.0
     duration_adjust: float = 0.0    # land delta from extending / reducing the trip

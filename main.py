@@ -132,6 +132,9 @@ async def lifespan(app: FastAPI):
                 for tours_tbl in ("testimonials", "event_offers", "event_categories", "event_process_steps"):
                     conn.execute(tours_text(f"ALTER TABLE tours.{tours_tbl} ADD COLUMN IF NOT EXISTS language VARCHAR(10) NOT NULL DEFAULT 'ENG'"))
                 conn.execute(tours_text("ALTER TABLE tours.inquiries ADD COLUMN IF NOT EXISTS brevo_contact_id VARCHAR(64)"))
+                # Inquiry model columns that older databases lack (GET /tours/api/inquiries 500'd without them).
+                conn.execute(tours_text("ALTER TABLE tours.inquiries ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE"))
+                conn.execute(tours_text("ALTER TABLE tours.inquiries ADD COLUMN IF NOT EXISTS assigned_user_id VARCHAR(64)"))
                 conn.execute(tours_text("ALTER TABLE tours.cms_sections ADD COLUMN IF NOT EXISTS media_json TEXT"))
         except Exception as migration_error:
             print(f"[Warning] Migration for tours.*.language failed: {migration_error}")
@@ -649,7 +652,8 @@ app.add_middleware(
         "http://localhost:5175,http://127.0.0.1:5175,"
         "http://localhost:5180,"
         "http://localhost:8080,http://localhost:8081,http://localhost:8082,"
-        "https://architectural-canvas-three.vercel.app",
+        "https://architectural-canvas-three.vercel.app,"
+        "https://artchitectours.com,https://es.artchitectours.com,https://fr.artchitectours.com,https://3-111-170-250.sslip.io",
     ).split(","),
     allow_credentials=True,
     allow_methods=["*"],
