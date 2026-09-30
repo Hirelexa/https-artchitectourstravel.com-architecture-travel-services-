@@ -183,7 +183,10 @@ def public_search_hotels(req: S.MOTHotelSearchRequest, db: Session = Depends(get
             "stars": 0,
             "address": h["location"] or h["city"],
             "image_url": h["image_url"] or _DEFAULT_HOTEL_IMAGE,
-            "room_type": "Standard Room",
+            # Only what the admin actually set — no invented "Standard Room".
+            "room_type": None,
+            "bed_type": h["bed_type"],
+            "capacity": svc.BED_CAPACITY.get(h["bed_type"]) if h["bed_type"] else None,
             "price_per_night": h["price_per_night"],
             "total_price": round(h["price_per_night"] * nights * req.rooms, 2),
             "currency": h["currency"],

@@ -59,6 +59,9 @@ class MOTHotelRow(BaseModel):
     currency: str = Field("EUR", min_length=3, max_length=3)
     rating: float = Field(4.5, ge=0.0, le=10.0)
     image_url: Optional[str] = None
+    # Bed configuration of the offered room, set by the admin. None = not specified
+    # (the wizard then says so instead of guessing).
+    bed_type: Optional[str] = Field(None, pattern="^(SINGLE|DOUBLE|TWIN|TRIPLE)$")
 
 
 # ── add-ons ────────────────────────────────────────────────────────────────────
@@ -422,6 +425,9 @@ class RoomSelection(BaseModel):
 class SelectedAddonIn(BaseModel):
     addon_id: str
     quantity: int = Field(1, ge=1, le=99)
+    # PER_PERSON add-ons: which travellers (0-based, in passenger order) take it. When
+    # given, the line is priced per selected traveller instead of quantity × every traveller.
+    traveller_indexes: Optional[List[int]] = Field(None, max_length=50)
 
 
 class SelectedHotelIn(BaseModel):
@@ -491,7 +497,9 @@ class MOTQuoteBreakdown(BaseModel):
     land: float = 0.0
     hotels: float = 0.0
     flights: float = 0.0
-    flight_fees: float = 0.0        # €80 processing + 2.5% card commission on the flight
+    flight_fees: float = 0.0        # Flight Service Fee: €80 × each passenger on a flight booked through us
+    card_fee: float = 0.0           # card fee: card_fee_percent of the total booking amount (every booking)
+    card_fee_percent: float = 0.0
     addons: float = 0.0
     pre_night: float = 0.0
     duration_adjust: float = 0.0    # land delta from extending / reducing the trip

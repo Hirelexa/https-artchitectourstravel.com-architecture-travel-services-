@@ -132,6 +132,9 @@ async def lifespan(app: FastAPI):
                 for tours_tbl in ("testimonials", "event_offers", "event_categories", "event_process_steps"):
                     conn.execute(tours_text(f"ALTER TABLE tours.{tours_tbl} ADD COLUMN IF NOT EXISTS language VARCHAR(10) NOT NULL DEFAULT 'ENG'"))
                 conn.execute(tours_text("ALTER TABLE tours.inquiries ADD COLUMN IF NOT EXISTS brevo_contact_id VARCHAR(64)"))
+                # Inquiry model columns that older databases lack (GET /tours/api/inquiries 500'd without them).
+                conn.execute(tours_text("ALTER TABLE tours.inquiries ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE"))
+                conn.execute(tours_text("ALTER TABLE tours.inquiries ADD COLUMN IF NOT EXISTS assigned_user_id VARCHAR(64)"))
                 conn.execute(tours_text("ALTER TABLE tours.cms_sections ADD COLUMN IF NOT EXISTS media_json TEXT"))
         except Exception as migration_error:
             print(f"[Warning] Migration for tours.*.language failed: {migration_error}")

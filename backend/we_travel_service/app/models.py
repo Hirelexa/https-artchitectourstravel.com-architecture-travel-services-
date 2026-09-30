@@ -1281,6 +1281,55 @@ class FormPassportField(Base):
             return None
 
 
+class FormCatalogField(Base):
+    """Fields of the Catalog Trip "Get My Budget" popup form (Admin → Content → Forms → Catalog Form).
+    field_type "content" is a read-only text block (label = heading, options = lines)."""
+    __tablename__ = "form_catalog_fields"
+
+    id           = Column(String, primary_key=True, default=generate_uuid)
+    name         = Column(String(100), nullable=False)
+    label        = Column(String(200), nullable=False)
+    field_type   = Column(String(50), nullable=False, default="text")
+    required     = Column(Boolean, default=False)
+    options_json = Column(Text, nullable=True)
+    sort_order   = Column(Integer, default=0)
+
+    translations = relationship("FormCatalogFieldTranslation", back_populates="field", cascade="all, delete-orphan")
+
+    @property
+    def options(self):
+        if not self.options_json:
+            return None
+        import json
+        try:
+            return json.loads(self.options_json)
+        except (json.JSONDecodeError, TypeError):
+            return None
+
+
+class FormCatalogFieldTranslation(Base):
+    __tablename__ = "form_catalog_field_translations"
+    __table_args__ = (UniqueConstraint("field_id", "language", name="uq_form_catalog_field_trans_lang_wt"),)
+
+    id         = Column(String, primary_key=True, default=generate_uuid)
+    field_id   = Column(String, ForeignKey("form_catalog_fields.id", ondelete="CASCADE"), nullable=False)
+    language   = Column(String(10), nullable=False)
+    label      = Column(String(200), nullable=False)
+    options_json = Column(Text, nullable=True)
+
+    field = relationship("FormCatalogField", back_populates="translations")
+
+    @property
+    def options(self):
+        if not self.options_json:
+            return None
+        import json
+        try:
+            return json.loads(self.options_json)
+        except (json.JSONDecodeError, TypeError):
+            return None
+
+
 class FormPassportFieldTranslation(Base):
     __tablename__ = "form_passport_field_translations"
     __table_args__ = (UniqueConstraint("field_id", "language", name="uq_form_passport_field_trans_lang_wt"),)
@@ -1531,7 +1580,7 @@ class MOTBooking(Base):
     land_price             = Column(Float, default=0.0)
     hotels_price           = Column(Float, default=0.0)
     flights_price          = Column(Float, default=0.0)
-    flight_fees_amount     = Column(Float, default=0.0)          # €80 processing + 2.5% card commission on the flight
+    flight_fees_amount     = Column(Float, default=0.0)          # Flight Service Fee (€80 × flight passengers); card fee is in price_breakdown_json
     addons_price           = Column(Float, default=0.0)
     pre_night_price        = Column(Float, default=0.0)
     duration_adjust_nights = Column(Integer, default=0)          # +/- nights the customer flexed

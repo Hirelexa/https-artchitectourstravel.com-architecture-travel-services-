@@ -171,6 +171,10 @@ def _packages(cfg: models.MOTTripConfig) -> List[dict]:
     return out
 
 
+# Admin-set bed configuration of a curated hotel room -> guests it sleeps.
+BED_CAPACITY = {"SINGLE": 1, "DOUBLE": 2, "TWIN": 2, "TRIPLE": 3}
+
+
 def _hotels(cfg: models.MOTTripConfig) -> List[dict]:
     """Normalise the admin-curated hotels blob, giving every row a stable id
     so the wizard's hotel-search response can reference it as a hotel_id."""
@@ -194,6 +198,7 @@ def _hotels(cfg: models.MOTTripConfig) -> List[dict]:
             "currency": h.get("currency") or cfg.currency or "EUR",
             "rating": round(float(h.get("rating") or 4.5), 1),
             "image_url": h.get("image_url") or None,
+            "bed_type": h.get("bed_type") if h.get("bed_type") in BED_CAPACITY else None,
         })
     return out
 
@@ -480,12 +485,24 @@ def total_nights(cfg: models.MOTTripConfig, wants_pre_night: bool,
     return n + (1 if wants_pre_night else 0)
 
 
+def _addon_selection(addon: models.MOTTripAddon, sel, num_pax: int) -> Tuple[int, Optional[int]]:
+    """-> (quantity, travellers) for one selected add-on.
+
+    A PER_PERSON add-on picked per traveller (`traveller_indexes`) counts the distinct
+    valid travellers, quantity 1; `travellers` is None for everything else (the legacy
+    quantity × every-traveller rule)."""
+    idx = getattr(sel, "traveller_indexes", None)
+    if idx is not None and _enum_val(addon.pricing_type, "PER_PERSON") == "PER_PERSON":
+        return 1, len({i for i in idx if 0 <= i < num_pax})
+    return min(sel.quantity, addon.max_quantity or 10), None
+
+
 def _addon_line_total(addon: models.MOTTripAddon, qty: int, num_pax: int, nights: int,
-                      rooms: int) -> float:
+                      rooms: int, travellers: Optional[int] = None) -> float:
     unit = addon.price or 0.0
     pt = _enum_val(addon.pricing_type, "PER_PERSON")
     if pt == "PER_PERSON":
-        mult = num_pax
+        mult = num_pax if travellers is None else travellers
     elif pt == "PER_NIGHT":
         mult = nights
     elif pt == "PER_ROOM":
@@ -510,12 +527,12 @@ def _apply_discount(db: Optional[Session], cfg: models.MOTTripConfig, code: Opti
     disc_cat = (getattr(disc, "category", None) or "discount").strip().lower()
     if expected_category == "promotion_password":
         if disc_cat != "promotion_password":
-            msg = f"'{clean}' is a discount code, not a Promotion Password. Please enter it in the Discount Code field."
+            msg = f"'{clean}' is a discount code, not a Promotion Passport. Please enter it in the Discount Code field."
             warnings.append(msg)
             return 0.0, False, msg
     else:  # expected_category == "discount"
         if disc_cat == "promotion_password":
-            msg = f"'{clean}' is an institutional Promotion Password. Please enter it in the Promotion Password field."
+            msg = f"'{clean}' is an institutional Promotion Passport. Please enter it in the Promotion Passport field."
             warnings.append(msg)
             return 0.0, False, msg
 
@@ -535,7 +552,7 @@ def _apply_discount(db: Optional[Session], cfg: models.MOTTripConfig, code: Opti
     amount = base * val / 100.0 if dtype == "percent" else val
     amount = round(min(amount, base), 2)
     if expected_category == "promotion_password":
-        msg = f"Promotion password verified for private / institutional access: {disc.code}"
+        msg = f"Promotion passport verified for private / institutional access: {disc.code}"
     else:
         msg = f"Discount code verified and applied: {disc.code}"
     return amount, True, msg
@@ -624,13 +641,15 @@ def compute_quote(db: Session, cfg: models.MOTTripConfig,
 
     flights = round(req.selected_flight.total_price, 2) if req.selected_flight else 0.0
 
-    # Flight service fees — only for "select from recommended flights" (a live
-    # offer booked through us): €80 processing + 2.5% card commission on the fare.
+    # Flight Service Fee — a flight booked through us ("select from recommended
+    # flights", a live offer): the per-traveller fee (€80) × every passenger on it.
+    # The card fee is no longer flight-only: see card_fee below.
     flight_fees = 0.0
     if getattr(req, "flight_mode", None) == "recommended" and req.selected_flight and flights > 0:
         svc_fee = float(getattr(cfg, "flight_service_fee", 80.0) or 0.0)
-        pct = float(getattr(cfg, "flight_card_fee_percent", 2.5) or 0.0)
-        flight_fees = round(svc_fee + flights * pct / 100.0, 2)
+        fp = getattr(req, "flight_pax", None)
+        flying = (fp.adults + fp.youths + fp.children + fp.infants) if fp else req.num_pax
+        flight_fees = round(svc_fee * max(1, flying), 2)
 
     pre_night = round((cfg.pre_night_price_per_person or 0.0) * req.num_pax, 2) if req.wants_pre_night else 0.0
 
@@ -641,8 +660,8 @@ def compute_quote(db: Session, cfg: models.MOTTripConfig,
         if not a:
             warnings.append("An add-on selection was ignored (no longer available).")
             continue
-        qty = min(sel.quantity, a.max_quantity or 10)
-        addons_total += _addon_line_total(a, qty, req.num_pax, nights, rooms)
+        qty, travellers = _addon_selection(a, sel, req.num_pax)
+        addons_total += _addon_line_total(a, qty, req.num_pax, nights, rooms, travellers)
     addons_total = round(addons_total, 2)
 
     # Voluntary "Save Carbon CO2" contribution: charged with the trip, but a donation is
@@ -667,7 +686,7 @@ def compute_quote(db: Session, cfg: models.MOTTripConfig,
             max(0.0, land + duration_adjust) + addons_total - disc_amount,
             warnings,
             expected_category="promotion_password",
-            label="Promotion password",
+            label="Promotion passport",
         )
 
     discount = disc_amount + promo_discount
@@ -679,11 +698,16 @@ def compute_quote(db: Session, cfg: models.MOTTripConfig,
         "promotion_password_message": promo_msg if (promo_pw and promo_pw.strip()) else None,
     }
 
-    grand_total = round(max(
+    booking_total = round(max(
         0.0,
         land + duration_adjust + hotels + flights + flight_fees + pre_night + addons_total
         + co2_offset - discount,
     ), 2)
+    # Card fee — every MOT booking: the card percentage (2.5%) of the total booking amount,
+    # e.g. EUR 7,000 + 2.5% = EUR 7,175. Collected with the reservation payment.
+    card_pct = float(getattr(cfg, "flight_card_fee_percent", 2.5) or 0.0)
+    card_fee = round(booking_total * card_pct / 100.0, 2)
+    grand_total = round(booking_total + card_fee, 2)
     deposit_pp = (pkg["deposit_amount"] if pkg and pkg.get("deposit_amount") is not None
                   else (cfg.deposit_per_person or 0.0))
     deposit = round(float(deposit_pp) * req.num_pax, 2)
@@ -700,7 +724,7 @@ def compute_quote(db: Session, cfg: models.MOTTripConfig,
     else:
         schedule = build_schedule(
             cfg, req.start_date, currency, deposit,
-            at_reservation_extra=hotels + flights + flight_fees + pre_night,
+            at_reservation_extra=hotels + flights + flight_fees + pre_night + card_fee,
             grand_total=grand_total,
         )
     due_now = round(sum(r["amount"] for r in schedule if r["due_date"] and r["due_date"] <= today), 2)
@@ -708,6 +732,7 @@ def compute_quote(db: Session, cfg: models.MOTTripConfig,
 
     breakdown = S.MOTQuoteBreakdown(
         currency=currency, land=land, hotels=hotels, flights=flights, flight_fees=flight_fees,
+        card_fee=card_fee, card_fee_percent=card_pct,
         addons=addons_total, pre_night=pre_night, duration_adjust=duration_adjust,
         co2_offset=co2_offset,
         discount=discount, deposit=deposit, grand_total=grand_total,
@@ -866,11 +891,15 @@ def checkout(db: Session, req: S.MOTCheckoutRequest,
         a = by_id.get(sel.addon_id)
         if not a:
             continue
-        qty = min(sel.quantity, a.max_quantity or 10)
+        qty, travellers = _addon_selection(a, sel, q_req.num_pax)
+        if travellers == 0:
+            continue
         db.add(models.MOTBookingAddon(
             mot_booking_id=booking.id, addon_id=a.id, title=a.title,
             unit_price=a.price or 0.0, pricing_type=_enum_val(a.pricing_type, "PER_PERSON"),
-            quantity=qty, line_total=_addon_line_total(a, qty, q_req.num_pax, nights, rooms),
+            # per-traveller add-ons record how many travellers took it (who: selected_addons_json)
+            quantity=travellers if travellers is not None else qty,
+            line_total=_addon_line_total(a, qty, q_req.num_pax, nights, rooms, travellers),
         ))
 
     # payment schedule
@@ -1030,8 +1059,9 @@ def send_mot_booking_emails(db: Session, booking: models.MOTBooking) -> None:
                 passengers=passengers_data,
                 baggage="1 x 23kg Checked Bag + 1 Hand Luggage (8kg)",
                 total_amount=booking.flights_price or 0.0,
-                flight_fee=getattr(booking, "flight_fees_amount", 80.0) or 80.0,
-                card_commission=round((booking.flights_price or 0.0) * 0.025, 2),
+                # Flight Service Fee only; the card fee is charged on the whole booking, not the flight.
+                flight_fee=getattr(booking, "flight_fees_amount", 0.0) or 0.0,
+                card_commission=0.0,
                 currency=booking.currency or "EUR",
                 portal_url=trip_url,
             )

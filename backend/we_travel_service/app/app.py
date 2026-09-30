@@ -217,7 +217,7 @@ async def lifespan(app: FastAPI):
                         {"name": "phone", "label": "Phone number", "field_type": "tel", "required": False},
                         {"name": "interestedIn", "label": "I'm interested in:", "field_type": "select", "required": True, "options": ["Tours", "Trips", "Student Trips", "Custom Itineraries", "Corporate Journeys", "All Architecture Programs"]}
                     ]
-                }
+                },
             }
             
             for key, data in forms_data.items():
