@@ -192,6 +192,8 @@ class InquiryCreateSchema(BaseModel):
     interests: Optional[str] = None
     country: Optional[str] = None
     favorite_destinations: Optional[str] = None
+    # Google reCAPTCHA v2 token — sent by forms that show the widget (Catalog "Get My Budget").
+    recaptchaToken: Optional[str] = None
 
 
 class InquiryResponseSchema(BaseModel):

@@ -132,6 +132,102 @@ def _seed_build_your_trip(db, home):
     print("Seeded Trips homepage 'Build Your Trip' CMS section.")
 
 
+_CUSTOMIZE_YOUR_TRIP = {
+    "ENG": {
+        "title": "Customize Your Trip Options",
+        "subtitle": "Select an itinerary to begin",
+        "body": "Choose an architectural route and customize your dates, hotels, flights, and activities.",
+    },
+    "ESP": {
+        "title": "Opciones de Viajes Personalizados",
+        "subtitle": "Selecciona un itinerario para empezar",
+        "body": "Elige una ruta arquitectónica y personaliza tus fechas, hoteles, vuelos y actividades.",
+    },
+    "FRA": {
+        "title": "Options de Voyages Personnalisés",
+        "subtitle": "Sélectionnez un itinéraire pour commencer",
+        "body": "Choisissez un itinéraire architectural et personnalisez vos dates, hôtels, vols et activités.",
+    },
+}
+
+_FAQ_SECTION = {
+    "ENG": {
+        "title": "Frequently asked questions",
+        "subtitle": "FAQ",
+        "body": "Everything you need to know about booking and traveling with Artchitectours.",
+        "faqs": [
+            ("What is Artchitectours?", "Artchitectours is a travel agency specialized in architectural trips. Every itinerary is curated by architects and focuses on architecture, urbanism and design."),
+            ("How are the trips curated?", "Trips are designed and led by architects who select buildings, studios and city routes with genuine architectural or urban-planning significance, rather than standard tourist stops."),
+            ("Can I join a scheduled group trip or book a custom itinerary?", "Both are available. You can book a spot on a scheduled open departure, or contact Artchitectours to plan a custom architectural trip for your group."),
+            ("Which destinations does Artchitectours cover?", "Artchitectours runs architectural trips across Europe, the Americas and Asia, including destinations such as Brazil, Japan, Spain, and the United States."),
+            ("How do I book a trip?", "Open the Trips page, choose a scheduled or proposed trip, and follow the booking flow. For custom requests, use the Contact page to reach the team directly."),
+        ],
+    },
+    "ESP": {
+        "title": "Preguntas frecuentes",
+        "subtitle": "FAQ",
+        "body": "Todo lo que necesitas saber sobre cómo reservar y viajar con Artchitectours.",
+        "faqs": [
+            ("¿Qué es Artchitectours?", "Artchitectours es una agencia de viajes especializada en viajes de arquitectura. Cada itinerario está diseñado por arquitectos y se centra en la arquitectura, el urbanismo y el diseño."),
+            ("¿Cómo se organizan los viajes?", "Los viajes son diseñados y guiados por arquitectos que seleccionan edificios, estudios y rutas urbanas de verdadero interés arquitectónico."),
+            ("¿Puedo unirme a un viaje en grupo o reservar un itinerario a medida?", "Ambas opciones están disponibles. Puedes reservar plaza en una salida programada o contactarnos para organizar un viaje a medida."),
+            ("¿Qué destinos cubre Artchitectours?", "Artchitectours organiza viajes de arquitectura en Europa, América y Asia, incluyendo destinos como Brasil, Japón, España y Estados Unidos."),
+            ("¿Cómo reservo un viaje?", "Entra en la página de viajes, elige una salida programada o propuesta y sigue los pasos de reserva."),
+        ],
+    },
+    "FRA": {
+        "title": "Foire aux questions",
+        "subtitle": "FAQ",
+        "body": "Tout ce que vous devez savoir sur la réservation et les voyages avec Artchitectours.",
+        "faqs": [
+            ("Qu'est-ce qu'Artchitectours ?", "Artchitectours est une agence de voyages spécialisée dans les voyages d'architecture. Chaque itinéraire est conçu par des architectes."),
+            ("Comment les voyages sont-ils conçus ?", "Les voyages sont conçus et guidés par des architectes qui sélectionnent des bâtiments et des visites d'exception."),
+            ("Puis-je rejoindre un voyage en groupe ou réserver un itinéraire sur mesure ?", "Les deux sont possibles. Vous pouvez réserver un départ programmé ou planifier un voyage sur mesure."),
+            ("Quelles sont les destinations couvertes par Artchitectours ?", "Artchitectours propose des voyages en Europe, en Amérique et en Asie."),
+            ("Comment réserver un voyage ?", "Consultez la page des voyages, choisissez un voyage et suivez les étapes de réservation."),
+        ],
+    },
+}
+
+
+def _seed_customize_your_trip(db, home):
+    eng = _CUSTOMIZE_YOUR_TRIP["ENG"]
+    if not _seed_section_if_missing(
+        db, home, "customize_your_trip",
+        title=eng["title"], subtitle=eng["subtitle"], body=eng["body"], sort_order=7,
+    ):
+        return
+    section = _get_or_create_section(db, home, "customize_your_trip")
+    for lang, c in _CUSTOMIZE_YOUR_TRIP.items():
+        db.add(CmsSectionTranslation(
+            section_id=section.id, language=lang, title=c["title"], subtitle=c["subtitle"], body=c["body"],
+        ))
+    db.commit()
+
+
+def _seed_faq_section(db, home):
+    eng = _FAQ_SECTION["ENG"]
+    if not _seed_section_if_missing(
+        db, home, "faq",
+        title=eng["title"], subtitle=eng["subtitle"], body=eng["body"], sort_order=8,
+    ):
+        return
+    section = _get_or_create_section(db, home, "faq")
+    for lang, c in _FAQ_SECTION.items():
+        db.add(CmsSectionTranslation(
+            section_id=section.id, language=lang, title=c["title"], subtitle=c["subtitle"], body=c["body"],
+        ))
+    for i, (q, a) in enumerate(eng["faqs"]):
+        item = CmsSectionItem(section_id=section.id, title=q, body=a, sort_order=i)
+        db.add(item)
+        db.flush()
+        for lang, c in _FAQ_SECTION.items():
+            if i < len(c["faqs"]):
+                fq, fa = c["faqs"][i]
+                db.add(CmsSectionItemTranslation(item_id=item.id, language=lang, title=fq, body=fa))
+    db.commit()
+
+
 def _seed_form_if_missing(db, form_key, title, field_defs):
     """field_defs: list of (name, label, field_type, required, options|None)."""
     form = db.query(CmsForm).filter(CmsForm.form_key == form_key).first()
@@ -194,6 +290,8 @@ def seed_cms_pages():
             {"title": "Link 1"}, {"title": "Link 2"}, {"title": "Link 3"}, {"title": "Link 4"},
         ])
         _seed_build_your_trip(db, home)
+        _seed_customize_your_trip(db, home)
+        _seed_faq_section(db, home)
 
         header = _get_or_create_page(db, "global-header", "Global Header")
         if _seed_section_if_missing(

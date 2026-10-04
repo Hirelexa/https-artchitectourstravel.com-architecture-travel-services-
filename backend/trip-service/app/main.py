@@ -186,8 +186,34 @@ def create_booking(
     }
 
 
+def _verify_recaptcha(token: str) -> bool:
+    """Checks a reCAPTCHA v2 token with Google. Without RECAPTCHA_SECRET_KEY the check is skipped."""
+    secret = os.getenv("RECAPTCHA_SECRET_KEY")
+    if not secret:
+        logger.warning("RECAPTCHA_SECRET_KEY not set — skipping reCAPTCHA verification")
+        return True
+    try:
+        import httpx
+
+        res = httpx.post(
+            "https://www.google.com/recaptcha/api/siteverify",
+            data={"secret": secret, "response": token},
+            timeout=10,
+        )
+        result = res.json()
+    except Exception as exc:
+        logger.error("reCAPTCHA verification request failed: %s", exc)
+        return False
+    if not result.get("success"):
+        logger.info("reCAPTCHA rejected: %s", result.get("error-codes"))
+    return bool(result.get("success"))
+
+
 @app.post("/api/v1/trip/inquiries", response_model=schemas.InquiryResponseSchema, status_code=status.HTTP_201_CREATED)
 def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    # Forms with the reCAPTCHA widget send a token; forms without one are unaffected.
+    if inquiry_in.recaptchaToken is not None and not _verify_recaptcha(inquiry_in.recaptchaToken):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="recaptcha_failed")
     inquiry = crud.create_inquiry(db, inquiry_in, source="Trips Portal Inquiry")
 
     # Dispatch confirmation email in the background (tours_service's inquiry
