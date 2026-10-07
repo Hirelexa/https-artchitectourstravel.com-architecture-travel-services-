@@ -12,12 +12,12 @@ from datetime import datetime
 from typing import Optional
 
 # ── Brand tokens ────────────────────────────────────────────────────────
-PRIMARY = "#185983"       # deep blue — headings, buttons, dark bands
-PALE = "#E6F4FF"          # pale blue — alternating light bands
-TEXT_DARK = "#22255E"     # secondary navy used for label/value strips
+PRIMARY = "#111827"       # deep blue — headings, buttons, dark bands
+PALE = "#F9FAFB"          # pale blue — alternating light bands
+TEXT_DARK = "#111827"     # secondary navy used for label/value strips
 WHITE = "#FFFFFF"
-MUTED = "#5B6B7A"
-BORDER = "#BBBBBB"
+MUTED = "#4B5563"
+BORDER = "#E5E7EB"
 
 HEADING_FONT = "Arvo, Georgia, 'Times New Roman', serif"
 BODY_FONT = "'Open Sans', Helvetica, Arial, sans-serif"
@@ -33,6 +33,10 @@ COMPANY_ADDRESS = "Barcelona, Spain"
 SUPPORT_EMAIL = "info@artchitectours.com"
 FACEBOOK_URL = "https://www.facebook.com/artchitectourstravel"
 INSTAGRAM_URL = "https://www.instagram.com/artchitectours/"
+COMPANY_WEBSITE = "https://www.artchitectourstravel.com"
+COMPANY_PHONE_ES = "+34 93 178 00 20"
+COMPANY_HQ = "Artchitectours S.L. · C/ Cifuentes 25, 08031 Barcelona, Spain"
+LICENSE_INFO = "Official License: GC-002758 · Licensed & Insured Architectural Travel Operator"
 
 LOGO_BLUE_URL = "https://res.cloudinary.com/dxr2sv2qp/image/upload/v1785489674/artchitectours/email-logo-blue.png"
 LOGO_WHITE_URL = "https://res.cloudinary.com/dxr2sv2qp/image/upload/v1785488270/artchitectours/email-logo-white.png"
@@ -139,9 +143,9 @@ def _boarding_card(
     right_body = "<br>".join(right_lines)
     return f"""
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
-      style="border-bottom:6px solid {PRIMARY};">
+      style="border-bottom:4px solid {PRIMARY}; border-top:1px solid {BORDER}; background:#FFFFFF;">
       <tr>
-        <td width="42%" valign="top" style="border-left:5px solid {PRIMARY}; padding:22px 12px 22px 20px;">
+        <td width="42%" valign="top" style="border-left:4px solid {PRIMARY}; padding:22px 12px 22px 20px;">
           <div style="font-family:{BODY_FONT}; font-size:16px; color:{TEXT_DARK}; line-height:150%;">
             <strong>{left_label}</strong><br>{left_body}
           </div>
@@ -149,7 +153,7 @@ def _boarding_card(
         <td width="16%" align="center" valign="middle" style="padding:22px 4px;">
           <span style="font-size:30px; line-height:1;">{icon}</span>
         </td>
-        <td width="42%" valign="top" align="right" style="border-right:5px solid {PRIMARY}; padding:22px 20px 22px 12px;">
+        <td width="42%" valign="top" align="right" style="border-right:4px solid {PRIMARY}; padding:22px 20px 22px 12px;">
           <div style="font-family:{BODY_FONT}; font-size:16px; color:{TEXT_DARK}; line-height:150%; text-align:right;">
             <strong>{right_label}</strong><br>{right_body}
           </div>
@@ -170,28 +174,65 @@ def _info_row(label: str, value: str, bold: bool = False) -> str:
 
 
 def _footer_band() -> str:
-    return _band(
-        PRIMARY,
-        f"""
+    return f"""
+    <tr>
+      <td bgcolor="{PRIMARY}" style="padding:40px 24px 36px; font-family:{BODY_FONT}; color:#FFFFFF;">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
-          {_logo_img("white", 22)}
-          <div style="height:18px; line-height:18px;">&nbsp;</div>
-          <div style="font-family:{BODY_FONT}; font-size:13px; color:#ffffff;">
-            <a href="{FACEBOOK_URL}" style="color:#ffffff; text-decoration:underline;">Facebook</a>
-            &nbsp;&middot;&nbsp;
-            <a href="{INSTAGRAM_URL}" style="color:#ffffff; text-decoration:underline;">Instagram</a>
-            &nbsp;&middot;&nbsp;
-            <a href="mailto:{SUPPORT_EMAIL}" style="color:#ffffff; text-decoration:underline;">{SUPPORT_EMAIL}</a>
+          {_logo_img("white", 26)}
+          <div style="height:14px; line-height:14px;">&nbsp;</div>
+          <div style="font-family:{BODY_FONT}; font-size:13px; font-weight:700; color:#FFFFFF; letter-spacing:1.5px; text-transform:uppercase;">
+            {COMPANY_NAME} &middot; ART & ARCHITECTURE TRAVEL
           </div>
-          <div style="height:16px; line-height:16px;">&nbsp;</div>
-          <div style="font-family:{BODY_FONT}; font-size:12px; color:#BFD7E6; line-height:170%;">
-            {COMPANY_NAME} &middot; {COMPANY_ADDRESS}<br>
-            &copy; {datetime.utcnow().year} {COMPANY_NAME}. All rights reserved.
+          <div style="font-family:{BODY_FONT}; font-size:12px; color:#9CA3AF; margin-top:4px;">
+            Architectural Guided Tours, Customized Trips & Special Group Travel Worldwide
+          </div>
+          
+          <div style="height:20px; line-height:20px; border-bottom:1px solid #374151;">&nbsp;</div>
+          <div style="height:20px; line-height:20px;">&nbsp;</div>
+          
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px; font-size:12px; color:#E5E7EB; line-height:170%;">
+            <tr>
+              <td width="50%" valign="top" align="left" style="padding-right:12px;">
+                <div style="font-weight:700; color:#FFFFFF; text-transform:uppercase; font-size:11px; letter-spacing:1px; margin-bottom:6px;">
+                  Contact & Support
+                </div>
+                <div><strong>Website:</strong> <a href="{COMPANY_WEBSITE}" style="color:#FFFFFF; text-decoration:underline;">artchitectourstravel.com</a></div>
+                <div><strong>Email:</strong> <a href="mailto:{SUPPORT_EMAIL}" style="color:#FFFFFF; text-decoration:underline;">{SUPPORT_EMAIL}</a></div>
+                <div><strong>Phone (ES):</strong> <a href="tel:+34931780020" style="color:#FFFFFF; text-decoration:none;">{COMPANY_PHONE_ES}</a></div>
+                <div><strong>Support:</strong> Mon &ndash; Fri 9:00 &ndash; 19:00 CET</div>
+              </td>
+              <td width="50%" valign="top" align="left" style="padding-left:12px; border-left:1px solid #374151;">
+                <div style="font-weight:700; color:#FFFFFF; text-transform:uppercase; font-size:11px; letter-spacing:1px; margin-bottom:6px;">
+                  Headquarters & License
+                </div>
+                <div><strong>Artchitectours S.L.</strong></div>
+                <div>C/ Cifuentes 25, 08031 Barcelona, Spain</div>
+                <div>{LICENSE_INFO}</div>
+              </td>
+            </tr>
+          </table>
+          
+          <div style="height:20px; line-height:20px; border-bottom:1px solid #374151;">&nbsp;</div>
+          <div style="height:20px; line-height:20px;">&nbsp;</div>
+          
+          <div style="font-family:{BODY_FONT}; font-size:12px; color:#FFFFFF; font-weight:600;">
+            <a href="{FACEBOOK_URL}" style="color:#FFFFFF; text-decoration:none; margin:0 8px;">Facebook</a>
+            &middot;
+            <a href="{INSTAGRAM_URL}" style="color:#FFFFFF; text-decoration:none; margin:0 8px;">Instagram</a>
+            &middot;
+            <a href="https://www.linkedin.com/company/artchitectours/" style="color:#FFFFFF; text-decoration:none; margin:0 8px;">LinkedIn</a>
+            &middot;
+            <a href="{COMPANY_WEBSITE}" style="color:#FFFFFF; text-decoration:none; margin:0 8px;">Website</a>
+          </div>
+          <div style="height:14px; line-height:14px;">&nbsp;</div>
+          <div style="font-family:{BODY_FONT}; font-size:11px; color:#9CA3AF; line-height:160%;">
+            This email was sent regarding your {COMPANY_NAME} booking or reservation.<br>
+            &copy; {datetime.utcnow().year} Artchitectours S.L. All rights reserved.
           </div>
         </td></tr></table>
-        """,
-        padding="40px 24px 32px",
-    )
+      </td>
+    </tr>
+    """
 
 
 def _shell(preheader: str, bands_html: str) -> str:
@@ -639,7 +680,7 @@ def flight_ticket_email(
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
           <td align="left">{_logo_img("white", 24)}</td>
           <td align="right">
-            <span style="display:inline-block; padding:4px 10px; background:#0B3C5D; color:#FFFFFF; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:1px; border-radius:3px;">
+            <span style="display:inline-block; padding:4px 10px; background:#111827; color:#FFFFFF; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:1px; border-radius:3px;">
               &#9992; Official E-Ticket
             </span>
           </td>
@@ -647,7 +688,7 @@ def flight_ticket_email(
         <div style="height:24px; line-height:24px;">&nbsp;</div>
         {_serif_heading(["Electronic Flight Ticket", "Booking & Boarding Receipt"], color=WHITE, size=28)}
         <div style="height:12px; line-height:12px;">&nbsp;</div>
-        <div style="font-family:{BODY_FONT}; font-size:13px; color:#BFD7E6; text-align:center;">
+        <div style="font-family:{BODY_FONT}; font-size:13px; color:#9CA3AF; text-align:center;">
           Issued via Servivuelo / IATA Global Distribution System &middot; Confirmed Status
         </div>
         """,
@@ -701,7 +742,7 @@ def flight_ticket_email(
         l_cabin = leg.get("cabin") or cabin_class or "Economy"
 
         flight_legs_html += f"""
-        <div style="border:1px solid #D0DCE5; border-radius:6px; background:#FFFFFF; margin-bottom:16px; overflow:hidden;">
+        <div style="border:1px solid #E5E7EB; border-radius:6px; background:#FFFFFF; margin-bottom:16px; overflow:hidden;">
           <div style="background:{PRIMARY}; color:#FFFFFF; padding:10px 16px; font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:1px;">
             {leg_title} &middot; {l_airline} ({l_flt}) &middot; {l_cabin}
           </div>
@@ -752,7 +793,7 @@ def flight_ticket_email(
         <tr style="border-bottom:1px solid #E5E9EC;">
           <td style="padding:10px 8px; font-size:13px; color:{TEXT_DARK}; font-weight:700;">{p_name}</td>
           <td style="padding:10px 8px; font-size:12px; color:{MUTED};">{p_doc}</td>
-          <td style="padding:10px 8px; font-size:13px; color:#0B6623; font-weight:700; text-align:center;">{p_seat}</td>
+          <td style="padding:10px 8px; font-size:13px; color:#111827; font-weight:700; text-align:center;">{p_seat}</td>
           <td style="padding:10px 8px; font-size:12px; color:{PRIMARY}; font-family:monospace; text-align:right;">{p_tkt}</td>
         </tr>
         """
@@ -765,7 +806,7 @@ def flight_ticket_email(
         </div>
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FFFFFF; border-radius:6px; border-collapse:collapse; overflow:hidden;">
           <thead>
-            <tr style="background:#0B3C5D; color:#FFFFFF; font-size:11px; text-transform:uppercase; letter-spacing:0.5px;">
+            <tr style="background:#111827; color:#FFFFFF; font-size:11px; text-transform:uppercase; letter-spacing:0.5px;">
               <th align="left" style="padding:10px 8px;">Passenger Name</th>
               <th align="left" style="padding:10px 8px;">Document / ID</th>
               <th align="center" style="padding:10px 8px;">Seat</th>
@@ -794,7 +835,7 @@ def flight_ticket_email(
           {_info_row("Total Paid for Flights", _money(total_with_fees, currency), bold=True)}
         </table>
         <div style="height:14px; line-height:14px;">&nbsp;</div>
-        <div style="padding:12px; border-left:4px solid {PRIMARY}; background:#F4F8FA; font-size:12px; color:{MUTED}; line-height:160%;">
+        <div style="padding:12px; border-left:4px solid {PRIMARY}; background:#F9FAFB; font-size:12px; color:{MUTED}; line-height:160%;">
           <strong>Important Flight Notice:</strong><br>
           &bull; Online check-in opens 24 to 48 hours before departure on the operating airline website.<br>
           &bull; Please arrive at the airport 3 hours prior to international scheduled departure with your valid passport.<br>
@@ -848,7 +889,7 @@ def trip_ticket_email(
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
           <td align="left">{_logo_img("white", 24)}</td>
           <td align="right">
-            <span style="display:inline-block; padding:4px 10px; background:#0B3C5D; color:#FFFFFF; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:1px; border-radius:3px;">
+            <span style="display:inline-block; padding:4px 10px; background:#111827; color:#FFFFFF; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:1px; border-radius:3px;">
               &#127963; Official Tour Voucher
             </span>
           </td>
@@ -856,7 +897,7 @@ def trip_ticket_email(
         <div style="height:24px; line-height:24px;">&nbsp;</div>
         {_serif_heading(["Official Trip Ticket", "& Tour Voucher"], color=WHITE, size=28)}
         <div style="height:12px; line-height:12px;">&nbsp;</div>
-        <div style="font-family:{BODY_FONT}; font-size:13px; color:#BFD7E6; text-align:center;">
+        <div style="font-family:{BODY_FONT}; font-size:13px; color:#9CA3AF; text-align:center;">
           {trip_title} &middot; {destination}
         </div>
         """,
@@ -910,7 +951,7 @@ def trip_ticket_email(
             h_stars = "★" * int(h.get("stars") or 4)
 
             hotel_rows_html += f"""
-            <div style="padding:10px 14px; background:#FFFFFF; border:1px solid #DCE6ED; border-radius:4px; margin-bottom:8px;">
+            <div style="padding:10px 14px; background:#FFFFFF; border:1px solid #E5E7EB; border-left:4px solid #111827; border-radius:4px; margin-bottom:8px;">
               <div style="font-size:14px; font-weight:700; color:{PRIMARY};">{h_city}: {h_name} <span style="color:#F59E0B; font-size:12px;">{h_stars}</span></div>
               <div style="font-size:12px; color:{MUTED}; margin-top:2px;">Room Type: <strong>{h_room}</strong> &middot; Daily Breakfast Included</div>
             </div>
