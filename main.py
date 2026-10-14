@@ -444,6 +444,11 @@ async def lifespan(app: FastAPI):
         try:
             with wetravel_engine.begin() as conn:
                 conn.execute(text("ALTER TABLE we_travel.destinations ADD COLUMN IF NOT EXISTS destination_type VARCHAR DEFAULT 'tours'"))
+                conn.execute(text("ALTER TABLE we_travel.itinerary_docs ADD COLUMN IF NOT EXISTS description TEXT"))
+                conn.execute(text("ALTER TABLE we_travel.itinerary_docs ADD COLUMN IF NOT EXISTS customer_email VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.itinerary_docs ADD COLUMN IF NOT EXISTS trip_id VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.itinerary_docs ADD COLUMN IF NOT EXISTS currency VARCHAR DEFAULT 'EUR'"))
+                conn.execute(text("ALTER TABLE we_travel.itinerary_docs ADD COLUMN IF NOT EXISTS feedback_data TEXT"))
                 conn.execute(text("ALTER TABLE we_travel.payments ADD COLUMN IF NOT EXISTS stripe_payment_intent_id VARCHAR"))
                 conn.execute(text("ALTER TABLE we_travel.payments ADD COLUMN IF NOT EXISTS stripe_checkout_session_id VARCHAR"))
                 conn.execute(text("ALTER TABLE we_travel.payments ADD COLUMN IF NOT EXISTS receipt_url VARCHAR"))

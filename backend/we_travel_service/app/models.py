@@ -663,6 +663,9 @@ class ItineraryDoc(Base):
     description   = Column(Text, nullable=True)
     customer_email = Column(String, nullable=True)
     category      = Column(String, default="itinerary")
+    trip_id       = Column(String, nullable=True)
+    currency      = Column(String, default="EUR")
+    feedback_data = Column(Text, nullable=True)
     created_at    = Column(DateTime(timezone=True), server_default=func.now())
     updated_at    = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -965,8 +968,24 @@ class CmsForm(Base):
     id       = Column(String, primary_key=True, default=generate_uuid)
     form_key = Column(String, unique=True, nullable=False)
     title    = Column(String, nullable=True)
+    description = Column(Text, nullable=True)
+    button_text = Column(String, nullable=True)
+    success_message = Column(Text, nullable=True)
 
     fields = relationship("CmsFormField", back_populates="form", order_by="CmsFormField.sort_order", cascade="all, delete-orphan")
+
+
+class CmsFormTranslation(Base):
+    __tablename__ = "cms_form_translations"
+    __table_args__ = (UniqueConstraint("form_key", "language", name="uq_cms_form_trans_key_lang"),)
+
+    id              = Column(String, primary_key=True, default=generate_uuid)
+    form_key        = Column(String, nullable=False)
+    language        = Column(String(10), nullable=False)
+    title           = Column(String, nullable=True)
+    description     = Column(Text, nullable=True)
+    button_text     = Column(String, nullable=True)
+    success_message = Column(Text, nullable=True)
 
 
 class CmsFormField(Base):

@@ -147,6 +147,21 @@ def get_cms_form(form_key: str, lang: str = "ENG", db: Session = Depends(get_db)
     return form
 
 
+@router.put("/forms/{form_key}", response_model=schemas.CmsFormResponse)
+def update_cms_form(
+    form_key: str,
+    data: schemas.CmsFormUpdate,
+    lang: str = "ENG",
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    from ...crud import update_decoupled_form
+    form = update_decoupled_form(db, form_key, data.model_dump(exclude_none=True), lang)
+    if not form:
+        raise HTTPException(status_code=404, detail="Form not found")
+    return form
+
+
 @router.post("/forms/{form_key}/fields", response_model=schemas.CmsFormFieldResponse, status_code=201)
 def create_cms_form_field(
     form_key: str,
