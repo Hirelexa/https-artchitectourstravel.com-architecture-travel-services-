@@ -1212,11 +1212,15 @@ class ItineraryDocCRUD:
         new_doc = models.ItineraryDoc(
             name=f"{doc.name} (copy)",
             customer_name=doc.customer_name,
+            customer_email=doc.customer_email,
             status=models.ItineraryDocStatus.DRAFT,
             owner_id=doc.owner_id,
             start_date=doc.start_date,
             end_date=doc.end_date,
             category=doc.category,
+            description=doc.description,
+            trip_id=getattr(doc, "trip_id", None),
+            currency=getattr(doc, "currency", "EUR") or "EUR",
         )
         db.add(new_doc)
         db.commit()
@@ -3493,7 +3497,26 @@ DEFAULT_CATALOG_FORM_FIELDS = [
     ]},
 ]
 
-DEFAULT_FORM_FIELDS = {"catalog": DEFAULT_CATALOG_FORM_FIELDS}
+DEFAULT_NEWSLETTER_FORM_FIELDS = [
+    {"name": "firstName", "label": "First Name", "field_type": "text", "required": True},
+    {"name": "lastName", "label": "Last Name", "field_type": "text", "required": True},
+    {"name": "email", "label": "Email", "field_type": "email", "required": True},
+    {"name": "phone", "label": "Phone", "field_type": "tel", "required": False},
+    {"name": "destination", "label": "Destination", "field_type": "text", "required": True},
+    {"name": "groupSize", "label": "Group Size", "field_type": "number", "required": True},
+    {"name": "inquiryType", "label": "Inquiry Type", "field_type": "select", "required": True,
+     "options": ["Newsletter Subscription", "Tour Package", "Tailor Made Tour", "Architecture Workshop", "Architecture Talk", "Other"]},
+    {"name": "message", "label": "Message", "field_type": "textarea", "required": False},
+    {"name": "subscribeNewsletter", "label": "Subscribe to newsletter", "field_type": "select", "required": True,
+     "options": ["true::Yes, subscribe me", "false::No"]},
+    {"name": "language", "label": "Preferred language", "field_type": "select", "required": True,
+     "options": ["English", "Spanish", "French", "Portuguese"]},
+]
+
+DEFAULT_FORM_FIELDS = {
+    "catalog": DEFAULT_CATALOG_FORM_FIELDS,
+    "newsletter": DEFAULT_NEWSLETTER_FORM_FIELDS,
+}
 
 
 def _ensure_default_form_fields(db: Session, form_key: str, field_model) -> None:
@@ -3521,16 +3544,73 @@ def get_decoupled_form(db: Session, form_key: str, lang: str = "ENG") -> dict | 
     
     titles = {
         "contact": "Contact Form",
-        "newsletter": "Newsletter Form",
+        "newsletter": "Subscribe to our Newsletter",
         "passport": "Passport Registration Form",
         "catalog": "Catalog Form",
     }
     
+    descriptions = {
+        "newsletter": "Subscribe to our newsletter to receive the latest architecture trips, updates and news.",
+        "contact": "Do you want to receive information about one of our services or destinations? Contact us!",
+    }
+
+    button_texts = {
+        "newsletter": "Newsletter",
+        "contact": "Send message",
+        "passport": "Register",
+        "catalog": "Get budget",
+    }
+
+    success_messages = {
+        "newsletter": "Subscribed successfully! You will receive updates shortly.",
+        "contact": "Thanks — we've received your request.",
+        "passport": "Thanks — we've received your registration.",
+        "catalog": "Thank you — we've received your request and will send your budget shortly.",
+    }
+    
     lang_code = normalize_cms_lang(lang)
-    title = titles.get(form_key, form_key.replace("-", " ").title())
+
+    # Base form from cms_forms if exists
+    cms_form = db.query(models.CmsForm).filter_by(form_key=form_key).first()
+    title = (cms_form.title if cms_form and cms_form.title else titles.get(form_key, form_key.replace("-", " ").title()))
+    description = (cms_form.description if cms_form and cms_form.description else descriptions.get(form_key))
+    button_text = (cms_form.button_text if cms_form and cms_form.button_text else button_texts.get(form_key, "Submit"))
+    success_message = (cms_form.success_message if cms_form and cms_form.success_message else success_messages.get(form_key, "Thanks — we've received your submission."))
+
     if lang_code != "ENG":
-        from . import translator
-        title = translator.translate_text(title, lang_code)
+        trans = db.query(models.CmsFormTranslation).filter_by(form_key=form_key, language=lang_code).first()
+        if trans:
+            if trans.title:
+                title = trans.title
+            if trans.description:
+                description = trans.description
+            if trans.button_text:
+                button_text = trans.button_text
+            if trans.success_message:
+                success_message = trans.success_message
+        else:
+            from . import translator
+            title = translator.translate_text(title, lang_code)
+            if description:
+                description = translator.translate_text(description, lang_code)
+            if button_text:
+                button_text = translator.translate_text(button_text, lang_code)
+            if success_message:
+                success_message = translator.translate_text(success_message, lang_code)
+            
+            new_trans = models.CmsFormTranslation(
+                form_key=form_key,
+                language=lang_code,
+                title=title,
+                description=description,
+                button_text=button_text,
+                success_message=success_message,
+            )
+            db.add(new_trans)
+            try:
+                db.commit()
+            except Exception:
+                db.rollback()
         
     fields = db.query(field_model).order_by(field_model.sort_order).all()
     fields_out = []
@@ -3585,8 +3665,67 @@ def get_decoupled_form(db: Session, form_key: str, lang: str = "ENG") -> dict | 
         "id": id_mapping.get(form_key, "999"),
         "form_key": form_key,
         "title": title,
+        "description": description,
+        "button_text": button_text,
+        "success_message": success_message,
         "fields": fields_out
     }
+
+
+def update_decoupled_form(db: Session, form_key: str, data: dict, lang: str = "ENG") -> dict | None:
+    models_pair = get_decoupled_models(form_key)
+    if not models_pair:
+        return None
+    lang_code = normalize_cms_lang(lang)
+    
+    cms_form = db.query(models.CmsForm).filter_by(form_key=form_key).first()
+    if not cms_form:
+        cms_form = models.CmsForm(form_key=form_key)
+        db.add(cms_form)
+        db.commit()
+        db.refresh(cms_form)
+        
+    if lang_code == "ENG":
+        if "title" in data:
+            cms_form.title = data["title"]
+        if "description" in data:
+            cms_form.description = data["description"]
+        if "button_text" in data:
+            cms_form.button_text = data["button_text"]
+        if "success_message" in data:
+            cms_form.success_message = data["success_message"]
+        db.commit()
+        
+        from . import translator
+        for other_lang in ["ESP", "FRA"]:
+            trans = db.query(models.CmsFormTranslation).filter_by(form_key=form_key, language=other_lang).first()
+            if not trans:
+                trans = models.CmsFormTranslation(
+                    form_key=form_key,
+                    language=other_lang,
+                    title=translator.translate_text(cms_form.title, other_lang) if cms_form.title else None,
+                    description=translator.translate_text(cms_form.description, other_lang) if cms_form.description else None,
+                    button_text=translator.translate_text(cms_form.button_text, other_lang) if cms_form.button_text else None,
+                    success_message=translator.translate_text(cms_form.success_message, other_lang) if cms_form.success_message else None,
+                )
+                db.add(trans)
+        db.commit()
+    else:
+        trans = db.query(models.CmsFormTranslation).filter_by(form_key=form_key, language=lang_code).first()
+        if not trans:
+            trans = models.CmsFormTranslation(form_key=form_key, language=lang_code)
+            db.add(trans)
+        if "title" in data:
+            trans.title = data["title"]
+        if "description" in data:
+            trans.description = data["description"]
+        if "button_text" in data:
+            trans.button_text = data["button_text"]
+        if "success_message" in data:
+            trans.success_message = data["success_message"]
+        db.commit()
+        
+    return get_decoupled_form(db, form_key, lang)
 
 
 def get_decoupled_field(db: Session, form_key: str, field_id: str) -> any:
