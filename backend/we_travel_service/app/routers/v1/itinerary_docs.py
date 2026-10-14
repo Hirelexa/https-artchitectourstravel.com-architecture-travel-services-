@@ -5,7 +5,7 @@ from typing import Optional
 from ...db_config import get_db
 from ... import schemas
 from ...crud import ItineraryDocCRUD
-from ...middleware.auth import get_current_user
+from ...middleware.auth import get_current_user, get_optional_user
 from ...models import User
 
 router = APIRouter()
@@ -35,6 +35,9 @@ def _fmt(db: Session, doc, lang: Optional[str] = None) -> dict:
         "description": doc.description,
         "customer_email": doc.customer_email,
         "category": doc.category,
+        "trip_id": getattr(doc, "trip_id", None),
+        "currency": getattr(doc, "currency", "EUR") or "EUR",
+        "feedback_data": getattr(doc, "feedback_data", None),
         "created_at": doc.created_at.isoformat() if doc.created_at else None,
         "updated_at": doc.updated_at.isoformat() if doc.updated_at else None,
     }
@@ -100,7 +103,7 @@ def get_doc(
     doc_id: str,
     lang: Optional[str] = Query(None),
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Optional[User] = Depends(get_optional_user),
 ):
     doc = ItineraryDocCRUD.get_by_id(db, doc_id)
     if not doc:
@@ -108,19 +111,53 @@ def get_doc(
     return _fmt(db, doc, lang)
 
 
+@router.post("/{doc_id}/feedback")
+def add_feedback(
+    doc_id: str,
+    feedback_item: dict,
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_user),
+):
+    doc = ItineraryDocCRUD.get_by_id(db, doc_id)
+    if not doc:
+        raise HTTPException(status_code=404, detail="Itinerary not found")
+    import json
+    fb = []
+    if doc.feedback_data:
+        try:
+            fb = json.loads(doc.feedback_data) if isinstance(doc.feedback_data, str) else doc.feedback_data
+            if not isinstance(fb, list):
+                fb = []
+        except Exception:
+            fb = []
+    fb.insert(0, feedback_item)
+    doc.feedback_data = json.dumps(fb)
+    db.commit()
+    db.refresh(doc)
+    return {"status": "ok", "feedback": fb}
+
+
 @router.put("/{doc_id}")
 def update_doc(
     doc_id: str,
     data: schemas.ItineraryDocUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: Optional[User] = Depends(get_optional_user),
 ):
     doc = ItineraryDocCRUD.get_by_id(db, doc_id)
     if not doc:
         raise HTTPException(status_code=404, detail="Itinerary not found")
     
+    update_data = data.model_dump(exclude_none=True)
+    if not current_user:
+        # Public clients can update feedback_data only
+        if set(update_data.keys()) <= {"feedback_data"}:
+            doc = ItineraryDocCRUD.update(db, doc, update_data)
+            return _fmt(db, doc)
+        raise HTTPException(status_code=401, detail="Authentication required to modify itinerary")
+
     old_status = doc.status
-    doc = ItineraryDocCRUD.update(db, doc, data.model_dump(exclude_none=True))
+    doc = ItineraryDocCRUD.update(db, doc, update_data)
     
     status_changed_to_shared = (doc.status == "Shared" and old_status != "Shared")
     if (status_changed_to_shared or (doc.status == "Shared" and data.customer_email)) and doc.customer_email:

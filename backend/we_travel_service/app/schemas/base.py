@@ -471,6 +471,9 @@ class ItineraryDocCreate(BaseModel):
     description: Optional[str] = None
     customer_email: Optional[str] = None
     category: str = "itinerary"
+    trip_id: Optional[str] = None
+    currency: Optional[str] = "EUR"
+    feedback_data: Optional[str] = None
 
 class ItineraryDocUpdate(BaseModel):
     name: Optional[str] = None
@@ -481,6 +484,9 @@ class ItineraryDocUpdate(BaseModel):
     description: Optional[str] = None
     customer_email: Optional[str] = None
     category: Optional[str] = None
+    trip_id: Optional[str] = None
+    currency: Optional[str] = None
+    feedback_data: Optional[str] = None
 
 class ItineraryDocResponse(BaseModel):
     id: str
@@ -495,6 +501,9 @@ class ItineraryDocResponse(BaseModel):
     description: Optional[str] = None
     customer_email: Optional[str] = None
     category: str
+    trip_id: Optional[str] = None
+    currency: Optional[str] = "EUR"
+    feedback_data: Optional[str] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
 
@@ -1463,10 +1472,20 @@ class CmsFormResponse(BaseModel):
     id: str
     form_key: str
     title: Optional[str] = None
+    description: Optional[str] = None
+    button_text: Optional[str] = None
+    success_message: Optional[str] = None
     fields: List[CmsFormFieldResponse] = []
 
     class Config:
         from_attributes = True
+
+
+class CmsFormUpdate(BaseModel):
+    title: Optional[str] = None
+    description: Optional[str] = None
+    button_text: Optional[str] = None
+    success_message: Optional[str] = None
 
 
 # ════════════════════════════════════════
