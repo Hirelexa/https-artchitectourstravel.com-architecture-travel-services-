@@ -810,7 +810,7 @@ def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> di
                 "sort_order": item.sort_order
             })
             
-            sections_out.append({
+        sections_out.append({
             "id": sec.id,
             "section_key": sec.section_key,
             "title": title,
@@ -1085,7 +1085,11 @@ def get_decoupled_form(db: Session, form_key: str, lang: str = "ENG") -> dict | 
     }
     
     lang_code = lang.strip().upper()
-    title = titles.get(form_key, form_key.replace("-", " ").title())
+    cms_form = db.query(models.CmsForm).filter(models.CmsForm.form_key == form_key).first()
+    if cms_form and cms_form.title:
+        title = cms_form.title
+    else:
+        title = titles.get(form_key, form_key.replace("-", " ").title())
     if lang_code != "ENG":
         from . import translator
         title = translator.translate_text(title, lang_code)
@@ -1148,6 +1152,25 @@ def get_decoupled_form(db: Session, form_key: str, lang: str = "ENG") -> dict | 
         "title": title,
         "fields": fields_out
     }
+
+
+def update_decoupled_form(db: Session, form_key: str, data: dict, lang: str = "ENG") -> dict | None:
+    models_pair = get_decoupled_models(form_key)
+    if not models_pair:
+        return None
+    lang_code = lang.strip().upper()
+    cms_form = db.query(models.CmsForm).filter(models.CmsForm.form_key == form_key).first()
+    if not cms_form:
+        cms_form = models.CmsForm(form_key=form_key, title=data.get("title"))
+        db.add(cms_form)
+        db.commit()
+        db.refresh(cms_form)
+    else:
+        if "title" in data and data["title"] is not None:
+            cms_form.title = data["title"]
+            db.commit()
+            db.refresh(cms_form)
+    return get_decoupled_form(db, form_key, lang_code)
 
 
 def get_decoupled_field(db: Session, form_key: str, field_id: int) -> any:

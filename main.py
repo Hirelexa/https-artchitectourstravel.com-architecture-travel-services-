@@ -434,6 +434,36 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[Warning] Failed to seed tours CMS tour-packages page: {e}")
 
+    try:
+        from backend.tours_service.app.db_config import SessionLocal as ToursSessionLocal8
+        from backend.tours_service.app.models import CmsPage as ToursCmsPage6, CmsSection as ToursCmsSection6
+        tours_db = ToursSessionLocal8()
+        try:
+            extra_pages = [
+                ("about", "About Us Page", ["hero", "explain", "mission", "gallery"]),
+                ("tailor-made", "Tailor Made Tours Page", ["section1", "section2", "section3", "section4"]),
+                ("workshops", "Workshops Page", ["section1", "section2", "testimonial"]),
+                ("talks", "Talks Page", ["section1", "section2", "testimonial1", "testimonial2"]),
+                ("tours", "Tours Bento Page", ["hero", "tailor_made", "packages", "workshops", "talks"]),
+            ]
+            for p_slug, p_title, sec_keys in extra_pages:
+                pg = tours_db.query(ToursCmsPage6).filter(ToursCmsPage6.slug == p_slug).first()
+                if not pg:
+                    pg = ToursCmsPage6(slug=p_slug, title=p_title)
+                    tours_db.add(pg)
+                    tours_db.commit()
+                    tours_db.refresh(pg)
+                for idx, skey in enumerate(sec_keys):
+                    sec = tours_db.query(ToursCmsSection6).filter(ToursCmsSection6.page_id == pg.id, ToursCmsSection6.section_key == skey).first()
+                    if not sec:
+                        tours_db.add(ToursCmsSection6(page_id=pg.id, section_key=skey, sort_order=idx))
+                tours_db.commit()
+            print("Seeded remaining Tours CMS pages (about, tailor-made, workshops, talks, tours).")
+        finally:
+            tours_db.close()
+    except Exception as e:
+        print(f"[Warning] Failed to seed remaining tours CMS pages: {e}")
+
     # 3. We Travel Service Initialization & Seeding
     try:
         from backend.we_travel_service.app.db_config import Base as WeTravelBase, engine as wetravel_engine

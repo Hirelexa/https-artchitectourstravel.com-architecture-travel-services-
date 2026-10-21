@@ -532,6 +532,13 @@ class CmsFormFieldOut(BaseModel):
         from_attributes = True
 
 
+class CmsFormUpsert(BaseModel):
+    title: str | None = None
+    description: str | None = None
+    button_text: str | None = None
+    success_message: str | None = None
+
+
 class CmsFormOut(BaseModel):
     id: int
     form_key: str
