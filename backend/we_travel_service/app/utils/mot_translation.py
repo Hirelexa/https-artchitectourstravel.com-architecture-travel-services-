@@ -18,11 +18,13 @@ from .translator import translate_texts_cached, SUPPORTED_LANGUAGES
 
 logger = logging.getLogger(__name__)
 
-REQUIRED_LANGUAGES = ("ESP", "FRA")
-_STORE_TO_PARAM = {"ESP": "es", "FRA": "fr"}
+REQUIRED_LANGUAGES = ("ESP", "FRA", "POR", "CAT")
+_STORE_TO_PARAM = {"ESP": "es", "FRA": "fr", "POR": "pt", "CAT": "ca"}
 _PARAM_TO_STORE = {
     "es": "ESP", "esp": "ESP", "spanish": "ESP",
     "fr": "FRA", "fra": "FRA", "french": "FRA",
+    "pt": "POR", "por": "POR", "port": "POR", "portuguese": "POR",
+    "ca": "CAT", "cat": "CAT", "catalan": "CAT",
 }
 
 _LIST_KEYS = ["title", "destination", "country", "summary"]
