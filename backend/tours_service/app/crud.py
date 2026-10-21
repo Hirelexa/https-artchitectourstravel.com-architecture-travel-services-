@@ -676,23 +676,40 @@ def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> di
         image_url = None
         
         trans = db.query(models.CmsSectionTranslation).filter_by(section_id=sec.id, language=lang_code).first()
+        eng_trans = db.query(models.CmsSectionTranslation).filter_by(section_id=sec.id, language="ENG").first()
+        eng_title = eng_trans.title if eng_trans else sec.title
+        eng_subtitle = eng_trans.subtitle if eng_trans else sec.subtitle
+        eng_body = eng_trans.body if eng_trans else sec.body
+        eng_image = eng_trans.image_url if (eng_trans and eng_trans.image_url is not None) else sec.image_url
+
         if trans:
             title = trans.title
             subtitle = trans.subtitle
             body = trans.body
-            if trans.image_url is not None:
-                image_url = trans.image_url
-            else:
-                eng_trans = db.query(models.CmsSectionTranslation).filter_by(section_id=sec.id, language="ENG").first()
-                image_url = eng_trans.image_url if (eng_trans and eng_trans.image_url is not None) else sec.image_url
+            image_url = trans.image_url if trans.image_url is not None else eng_image
+
+            # Backfill/repair any missing translation fields from ENG
+            if lang_code != "ENG":
+                needs_update = False
+                if not title and eng_title:
+                    title = translator.translate_text(eng_title, lang_code)
+                    trans.title = title
+                    needs_update = True
+                if not subtitle and eng_subtitle:
+                    subtitle = translator.translate_text(eng_subtitle, lang_code)
+                    trans.subtitle = subtitle
+                    needs_update = True
+                if not body and eng_body:
+                    body = translator.translate_text(eng_body, lang_code)
+                    trans.body = body
+                    needs_update = True
+                if needs_update:
+                    try:
+                        db.commit()
+                    except Exception:
+                        db.rollback()
         else:
             # First time fetch: translate from ENG
-            eng_trans = db.query(models.CmsSectionTranslation).filter_by(section_id=sec.id, language="ENG").first()
-            eng_title = eng_trans.title if eng_trans else sec.title
-            eng_subtitle = eng_trans.subtitle if eng_trans else sec.subtitle
-            eng_body = eng_trans.body if eng_trans else sec.body
-            eng_image = eng_trans.image_url if (eng_trans and eng_trans.image_url is not None) else sec.image_url
-            
             if lang_code == "ENG":
                 title = eng_title
                 subtitle = eng_subtitle
@@ -709,11 +726,14 @@ def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> di
                     image_url=image_url
                 )
                 db.add(new_trans)
-                db.commit()
+                try:
+                    db.commit()
+                except Exception:
+                    db.rollback()
             else:
-                title = translator.translate_text(eng_title, lang_code)
-                subtitle = translator.translate_text(eng_subtitle, lang_code)
-                body = translator.translate_text(eng_body, lang_code)
+                title = translator.translate_text(eng_title, lang_code) if eng_title else None
+                subtitle = translator.translate_text(eng_subtitle, lang_code) if eng_subtitle else None
+                body = translator.translate_text(eng_body, lang_code) if eng_body else None
                 image_url = eng_image
                 
                 # Save first-time translation
@@ -726,41 +746,50 @@ def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> di
                     image_url=image_url
                 )
                 db.add(new_trans)
-                db.commit()
+                try:
+                    db.commit()
+                except Exception:
+                    db.rollback()
         
         items_out = []
         for item in sec.items:
-            item_title = None
-            item_subtitle = None
-            item_body = None
-            item_image = None
-            item_link = None
-            
             it_trans = db.query(models.CmsSectionItemTranslation).filter_by(item_id=item.id, language=lang_code).first()
+            eng_it = db.query(models.CmsSectionItemTranslation).filter_by(item_id=item.id, language="ENG").first()
+            eng_it_title = eng_it.title if eng_it else item.title
+            eng_it_subtitle = eng_it.subtitle if eng_it else item.subtitle
+            eng_it_body = eng_it.body if eng_it else item.body
+            eng_it_image = eng_it.image_url if (eng_it and eng_it.image_url is not None) else item.image_url
+            eng_it_link = eng_it.link_url if (eng_it and eng_it.link_url is not None) else item.link_url
+
             if it_trans:
                 item_title = it_trans.title
                 item_subtitle = it_trans.subtitle
                 item_body = it_trans.body
-                if it_trans.image_url is not None:
-                    item_image = it_trans.image_url
-                else:
-                    eng_it = db.query(models.CmsSectionItemTranslation).filter_by(item_id=item.id, language="ENG").first()
-                    item_image = eng_it.image_url if (eng_it and eng_it.image_url is not None) else item.image_url
-                    
-                if it_trans.link_url is not None:
-                    item_link = it_trans.link_url
-                else:
-                    eng_it = db.query(models.CmsSectionItemTranslation).filter_by(item_id=item.id, language="ENG").first()
-                    item_link = eng_it.link_url if (eng_it and eng_it.link_url is not None) else item.link_url
+                item_image = it_trans.image_url if it_trans.image_url is not None else eng_it_image
+                item_link = it_trans.link_url if it_trans.link_url is not None else eng_it_link
+
+                # Backfill/repair any missing translation fields from ENG
+                if lang_code != "ENG":
+                    needs_it_update = False
+                    if not item_title and eng_it_title:
+                        item_title = translator.translate_text(eng_it_title, lang_code)
+                        it_trans.title = item_title
+                        needs_it_update = True
+                    if not item_subtitle and eng_it_subtitle:
+                        item_subtitle = translator.translate_text(eng_it_subtitle, lang_code)
+                        it_trans.subtitle = item_subtitle
+                        needs_it_update = True
+                    if not item_body and eng_it_body:
+                        item_body = translator.translate_text(eng_it_body, lang_code)
+                        it_trans.body = item_body
+                        needs_it_update = True
+                    if needs_it_update:
+                        try:
+                            db.commit()
+                        except Exception:
+                            db.rollback()
             else:
                 # First time fetch: translate from ENG
-                eng_it_trans = db.query(models.CmsSectionItemTranslation).filter_by(item_id=item.id, language="ENG").first()
-                eng_it_title = eng_it_trans.title if eng_it_trans else item.title
-                eng_it_subtitle = eng_it_trans.subtitle if eng_it_trans else item.subtitle
-                eng_it_body = eng_it_trans.body if eng_it_trans else item.body
-                eng_it_image = eng_it_trans.image_url if (eng_it_trans and eng_it_trans.image_url is not None) else item.image_url
-                eng_it_link = eng_it_trans.link_url if (eng_it_trans and eng_it_trans.link_url is not None) else item.link_url
-                
                 if lang_code == "ENG":
                     item_title = eng_it_title
                     item_subtitle = eng_it_subtitle
@@ -779,11 +808,14 @@ def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> di
                         link_url=item_link
                     )
                     db.add(new_it_trans)
-                    db.commit()
+                    try:
+                        db.commit()
+                    except Exception:
+                        db.rollback()
                 else:
-                    item_title = translator.translate_text(eng_it_title, lang_code)
-                    item_subtitle = translator.translate_text(eng_it_subtitle, lang_code)
-                    item_body = translator.translate_text(eng_it_body, lang_code)
+                    item_title = translator.translate_text(eng_it_title, lang_code) if eng_it_title else None
+                    item_subtitle = translator.translate_text(eng_it_subtitle, lang_code) if eng_it_subtitle else None
+                    item_body = translator.translate_text(eng_it_body, lang_code) if eng_it_body else None
                     item_image = eng_it_image
                     item_link = eng_it_link
                     
@@ -798,7 +830,10 @@ def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> di
                         link_url=item_link
                     )
                     db.add(new_it_trans)
-                    db.commit()
+                    try:
+                        db.commit()
+                    except Exception:
+                        db.rollback()
             
             items_out.append({
                 "id": item.id,
@@ -877,6 +912,28 @@ def upsert_cms_section(db: Session, page: models.CmsPage, section_key: str, data
             
     db.commit()
     db.refresh(section)
+
+    # Auto translate to other languages if ENG is edited
+    if lang_code == "ENG":
+        try:
+            from . import translator
+            for other_lang in ["ESP", "FRA", "PORT", "CAT"]:
+                other_trans = db.query(models.CmsSectionTranslation).filter_by(section_id=section.id, language=other_lang).first()
+                if not other_trans:
+                    other_trans = models.CmsSectionTranslation(section_id=section.id, language=other_lang)
+                    db.add(other_trans)
+                if "title" in data:
+                    other_trans.title = translator.translate_text(data["title"], other_lang) if data["title"] else data["title"]
+                if "subtitle" in data:
+                    other_trans.subtitle = translator.translate_text(data["subtitle"], other_lang) if data["subtitle"] else data["subtitle"]
+                if "body" in data:
+                    other_trans.body = translator.translate_text(data["body"], other_lang) if data["body"] else data["body"]
+                if "image_url" in data:
+                    other_trans.image_url = data["image_url"]
+            db.commit()
+        except Exception:
+            db.rollback()
+
     return section
 
 
@@ -936,6 +993,24 @@ def create_cms_section_item(db: Session, section: models.CmsSection, data: dict,
         item.image_url = data.get("image_url")
         item.link_url = data.get("link_url")
         
+        # Pre-translate to other languages
+        try:
+            from . import translator
+            for other_lang in ["ESP", "FRA", "PORT", "CAT"]:
+                other_trans = models.CmsSectionItemTranslation(
+                    item_id=item.id,
+                    language=other_lang,
+                    title=translator.translate_text(data.get("title"), other_lang) if data.get("title") else data.get("title"),
+                    subtitle=translator.translate_text(data.get("subtitle"), other_lang) if data.get("subtitle") else data.get("subtitle"),
+                    body=translator.translate_text(data.get("body"), other_lang) if data.get("body") else data.get("body"),
+                    image_url=data.get("image_url"),
+                    link_url=data.get("link_url")
+                )
+                db.add(other_trans)
+            db.commit()
+        except Exception:
+            db.rollback()
+        
     db.commit()
     db.refresh(item)
     return item
@@ -974,6 +1049,30 @@ def update_cms_section_item(db: Session, item: models.CmsSectionItem, data: dict
         trans.link_url = data["link_url"]
             
     db.commit()
+
+    # Pre-translate to other languages if ENG is updated
+    if lang_code == "ENG":
+        try:
+            from . import translator
+            for other_lang in ["ESP", "FRA", "PORT", "CAT"]:
+                other_trans = db.query(models.CmsSectionItemTranslation).filter_by(item_id=item.id, language=other_lang).first()
+                if not other_trans:
+                    other_trans = models.CmsSectionItemTranslation(item_id=item.id, language=other_lang)
+                    db.add(other_trans)
+                if "title" in data:
+                    other_trans.title = translator.translate_text(data["title"], other_lang) if data["title"] else data["title"]
+                if "subtitle" in data:
+                    other_trans.subtitle = translator.translate_text(data["subtitle"], other_lang) if data["subtitle"] else data["subtitle"]
+                if "body" in data:
+                    other_trans.body = translator.translate_text(data["body"], other_lang) if data["body"] else data["body"]
+                if "image_url" in data:
+                    other_trans.image_url = data["image_url"]
+                if "link_url" in data:
+                    other_trans.link_url = data["link_url"]
+            db.commit()
+        except Exception:
+            db.rollback()
+
     db.refresh(item)
     return item
 
