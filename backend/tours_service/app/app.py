@@ -1007,9 +1007,7 @@ def list_cms_pages(db: Session = Depends(get_db)):
 
 @app.get("/api/cms/pages/{page_slug}", response_model=schemas.CmsPageOut)
 def get_cms_page(page_slug: str, request: Request, lang: str | None = None, db: Session = Depends(get_db)):
-    page = crud.get_cms_page(db, page_slug)
-    if not page:
-        raise HTTPException(status_code=404, detail="Page not found")
+    page = crud.get_or_create_cms_page(db, page_slug)
     lang_code = normalize_lang_code(lang)
     page_dict = crud.get_translated_page_dict(db, page, lang_code)
     return sanitize_cms_page_urls(page_dict, request)
@@ -1093,12 +1091,23 @@ def delete_cms_section_item(page_slug: str, section_key: str, item_id: int, db: 
 # fields on the Tours site's contact-style forms without a code change)
 @app.get("/api/cms/forms", response_model=schemas.CmsFormListResponse)
 def list_cms_forms(lang: str = "ENG", db: Session = Depends(get_db)):
-    return {"data": crud.list_decoupled_forms(db, lang)}
+    lang_code = normalize_lang_code(lang)
+    return {"data": crud.list_decoupled_forms(db, lang_code)}
 
 
 @app.get("/api/cms/forms/{form_key}", response_model=schemas.CmsFormOut)
 def get_cms_form(form_key: str, lang: str = "ENG", db: Session = Depends(get_db)):
-    form = crud.get_decoupled_form(db, form_key, lang)
+    lang_code = normalize_lang_code(lang)
+    form = crud.get_decoupled_form(db, form_key, lang_code)
+    if not form:
+        raise HTTPException(status_code=404, detail="Form not found")
+    return form
+
+
+@app.put("/api/cms/forms/{form_key}", response_model=schemas.CmsFormOut)
+def update_cms_form(form_key: str, data_in: schemas.CmsFormUpsert, lang: str = "ENG", db: Session = Depends(get_db)):
+    lang_code = normalize_lang_code(lang)
+    form = crud.update_decoupled_form(db, form_key, data_in.model_dump(exclude_none=True), lang_code)
     if not form:
         raise HTTPException(status_code=404, detail="Form not found")
     return form
@@ -1108,7 +1117,8 @@ def get_cms_form(form_key: str, lang: str = "ENG", db: Session = Depends(get_db)
 def create_cms_form_field(form_key: str, data_in: schemas.CmsFormFieldUpsert, lang: str = "ENG", db: Session = Depends(get_db)):
     if not data_in.name or not data_in.label:
         raise HTTPException(status_code=422, detail="name and label are required")
-    field = crud.create_decoupled_field(db, form_key, data_in.model_dump(exclude_none=True), lang)
+    lang_code = normalize_lang_code(lang)
+    field = crud.create_decoupled_field(db, form_key, data_in.model_dump(exclude_none=True), lang_code)
     if not field:
         raise HTTPException(status_code=400, detail="Failed to create field")
     return field
@@ -1116,7 +1126,8 @@ def create_cms_form_field(form_key: str, data_in: schemas.CmsFormFieldUpsert, la
 
 @app.put("/api/cms/forms/{form_key}/fields/{field_id}", response_model=schemas.CmsFormFieldOut)
 def update_cms_form_field(form_key: str, field_id: int, data_in: schemas.CmsFormFieldUpsert, lang: str = "ENG", db: Session = Depends(get_db)):
-    field = crud.update_decoupled_field(db, form_key, field_id, data_in.model_dump(exclude_none=True), lang)
+    lang_code = normalize_lang_code(lang)
+    field = crud.update_decoupled_field(db, form_key, field_id, data_in.model_dump(exclude_none=True), lang_code)
     if not field:
         raise HTTPException(status_code=404, detail="Field not found")
     return field
