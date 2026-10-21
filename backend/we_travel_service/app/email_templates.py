@@ -50,10 +50,39 @@ def _money(amount: Optional[float], currency: str = "EUR") -> str:
     return f"{symbol}{amount:,.2f}"
 
 
-def _fmt_date(dt: Optional[datetime], with_year: bool = True) -> str:
+def _fmt_date(dt: Optional[datetime], with_year: bool = True, lang: str = "en") -> str:
     if not dt:
         return "—"
-    return dt.strftime("%a, %d %b %Y" if with_year else "%d %b")
+    if hasattr(dt, "date"):
+        d = dt.date()
+        weekday_idx = dt.weekday()
+        month_idx = dt.month - 1
+        year_val = dt.year
+        day_val = dt.day
+    elif hasattr(dt, "year"):
+        weekday_idx = dt.weekday()
+        month_idx = dt.month - 1
+        year_val = dt.year
+        day_val = dt.day
+    else:
+        return str(dt)
+
+    months_en = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    months_es = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
+    months_fr = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
+    days_en = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    days_es = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
+    days_fr = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."]
+
+    l = (lang or "en").lower()[:2]
+    m_list = months_es if l == "es" else (months_fr if l == "fr" else months_en)
+    d_list = days_es if l == "es" else (days_fr if l == "fr" else days_en)
+
+    day_name = d_list[weekday_idx]
+    month_name = m_list[month_idx]
+    if with_year:
+        return f"{day_name}, {day_val} {month_name} {year_val}"
+    return f"{day_val} {month_name}"
 
 
 def _fmt_time(dt: Optional[datetime]) -> str:
@@ -280,9 +309,75 @@ def booking_confirmation_email(
     payment_method: str,
     transaction_id: Optional[str],
     trip_url: Optional[str] = None,
+    lang: str = "en",
 ) -> tuple[str, str]:
     first_name = (customer_name or "there").split(" ")[0]
     ref = f"#{booking_id[:8].upper()}"
+    l = (lang or "en").lower()[:2]
+
+    i18n = {
+        "en": {
+            "heading": ["Booking Confirmed", "Your Trip Awaits"],
+            "hi": "Hi",
+            "confirmed_lead": f"Your spot on {trip_name} is confirmed",
+            "followup": "A detailed itinerary and pre-departure checklist will follow by email closer to your departure date.",
+            "ref_title": "Your booking reference",
+            "trip_details": "Trip Details",
+            "depart": "Depart",
+            "return": "Return",
+            "dest": "Destination",
+            "pax": "Travelers",
+            "meeting": "Meeting point",
+            "payment_summary": "Payment summary",
+            "method": "Payment method",
+            "txn": "Transaction ID",
+            "paid": "Amount paid",
+            "cta": "View Your Trip",
+            "subject": f"Booking confirmed — {trip_name}",
+            "preheader": f"Your booking on {trip_name} is confirmed. Booking {ref}.",
+        },
+        "es": {
+            "heading": ["Reserva Confirmada", "Tu Viaje te Espera"],
+            "hi": "Hola",
+            "confirmed_lead": f"Tu plaza en {trip_name} está confirmada",
+            "followup": "Te enviaremos el itinerario detallado y las recomendaciones previas a la salida por correo electrónico.",
+            "ref_title": "Tu referencia de reserva",
+            "trip_details": "Detalles del Viaje",
+            "depart": "Salida",
+            "return": "Regreso",
+            "dest": "Destino",
+            "pax": "Viajeros",
+            "meeting": "Punto de encuentro",
+            "payment_summary": "Resumen del pago",
+            "method": "Método de pago",
+            "txn": "ID de transacción",
+            "paid": "Importe pagado",
+            "cta": "Ver Tu Viaje",
+            "subject": f"Reserva confirmada — {trip_name}",
+            "preheader": f"Tu reserva en {trip_name} está confirmada. Reserva {ref}.",
+        },
+        "fr": {
+            "heading": ["Réservation Confirmée", "Votre Voyage Vous Attend"],
+            "hi": "Bonjour",
+            "confirmed_lead": f"Votre place sur {trip_name} est confirmée",
+            "followup": "Un itinéraire détaillé et des conseils avant départ vous parviendront par e-mail à l'approche du départ.",
+            "ref_title": "Votre référence de réservation",
+            "trip_details": "Détails du Voyage",
+            "depart": "Départ",
+            "return": "Retour",
+            "dest": "Destination",
+            "pax": "Voyageurs",
+            "meeting": "Point de rencontre",
+            "payment_summary": "Récapitulatif du paiement",
+            "method": "Mode de paiement",
+            "txn": "ID de transaction",
+            "paid": "Montant payé",
+            "cta": "Voir Votre Voyage",
+            "subject": f"Réservation confirmée — {trip_name}",
+            "preheader": f"Votre réservation pour {trip_name} est confirmée. Réservation {ref}.",
+        },
+    }
+    t = i18n.get(l, i18n["en"])
 
     bands = ""
     bands += _band(
@@ -292,7 +387,7 @@ def booking_confirmation_email(
           {_logo_img("blue", 26)}
         </td></tr></table>
         <div style="height:24px; line-height:24px;">&nbsp;</div>
-        {_serif_heading(["Booking Confirmed", "Your Trip Awaits"])}
+        {_serif_heading(t["heading"])}
         {'<div style="height:20px; line-height:20px;">&nbsp;</div>' + _centered_img(hero_image, trip_name) if hero_image and str(hero_image).startswith("http") else ""}
         """,
         padding="48px 24px 40px",
@@ -301,12 +396,12 @@ def booking_confirmation_email(
         WHITE,
         f"""
         <div style="font-family:{BODY_FONT}; font-size:16px; text-align:center; line-height:150%;">
-          <p style="margin:0; color:{TEXT_DARK};"><strong>Hi {first_name}</strong></p>
-          <p style="margin:6px 0 0;"><strong style="color:{PRIMARY};">Your spot on {trip_name} is confirmed</strong></p>
+          <p style="margin:0; color:{TEXT_DARK};"><strong>{t["hi"]} {first_name}</strong></p>
+          <p style="margin:6px 0 0;"><strong style="color:{PRIMARY};">{t["confirmed_lead"]}</strong></p>
         </div>
         <div style="height:14px; line-height:14px;">&nbsp;</div>
         <div style="font-family:{BODY_FONT}; font-size:14px; color:{MUTED}; text-align:center; line-height:160%;">
-          A detailed itinerary and pre-departure checklist will follow by email closer to your departure date.
+          {t["followup"]}
         </div>
         """,
         padding="44px 24px 44px",
@@ -315,7 +410,7 @@ def booking_confirmation_email(
         PALE,
         f"""
         <div style="font-family:{BODY_FONT}; font-size:14px; color:{TEXT_DARK}; text-align:center;">
-          Your booking reference
+          {t["ref_title"]}
         </div>
         <div style="height:8px; line-height:8px;">&nbsp;</div>
         {_serif_heading([ref], size=30)}
@@ -324,20 +419,20 @@ def booking_confirmation_email(
         """,
         padding="36px 24px",
     )
-    bands += _band(PRIMARY, _serif_heading(["Trip Details"], color=WHITE, size=26), padding="28px 24px 10px")
+    bands += _band(PRIMARY, _serif_heading([t["trip_details"]], color=WHITE, size=26), padding="28px 24px 10px")
     bands += _band(
         PRIMARY,
         _label_strip(
-            f"Depart: {_fmt_date(departure_date)}",
-            f"Return: {_fmt_date(return_date)}" if return_date else "&nbsp;",
+            f"{t['depart']}: {_fmt_date(departure_date, lang=l)}",
+            f"{t['return']}: {_fmt_date(return_date, lang=l)}" if return_date else "&nbsp;",
         ),
         padding="0px 24px 0px",
     )
     bands += f"""
     <tr><td>
       {_boarding_card(
-          "Destination", [destination or "—"],
-          "Travelers", [str(travelers)],
+          t["dest"], [destination or "—"],
+          t["pax"], [str(travelers)],
           icon="&#9992;",
       )}
     </td></tr>
@@ -346,34 +441,32 @@ def booking_confirmation_email(
         bands += _band(
             WHITE,
             f'<div style="font-family:{BODY_FONT}; font-size:13px; color:{MUTED}; text-align:center;">'
-            f"Meeting point &middot; <strong style=\"color:{TEXT_DARK};\">{meeting_point}</strong></div>",
+            f"{t['meeting']} &middot; <strong style=\"color:{TEXT_DARK};\">{meeting_point}</strong></div>",
             padding="18px 24px 0",
         )
 
     payment_html = f"""
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-      {_info_row("Payment method", payment_method.replace("_", " ").title())}
-      {_info_row("Transaction ID", transaction_id) if transaction_id else ""}
-      {_info_row("Amount paid", _money(amount_paid, currency), bold=True)}
+      {_info_row(t["method"], payment_method.replace("_", " ").title())}
+      {_info_row(t["txn"], transaction_id) if transaction_id else ""}
+      {_info_row(t["paid"], _money(amount_paid, currency), bold=True)}
     </table>
     """
     bands += _band(
         WHITE,
         f"""
         <div style="font-family:{BODY_FONT}; font-size:14px; color:{TEXT_DARK}; text-align:center; margin-bottom:14px;">
-          <strong>Payment summary</strong>
+          <strong>{t["payment_summary"]}</strong>
         </div>
         {payment_html}
         """,
         padding="32px 24px 8px",
     )
-    cta = _button("View Your Trip", trip_url) if trip_url else ""
+    cta = _button(t["cta"], trip_url) if trip_url else ""
     bands += _band(PALE, cta, padding="32px 24px 48px")
     bands += _footer_band()
 
-    subject = f"Booking confirmed — {trip_name}"
-    preheader = f"Your payment for {trip_name} was successful. Booking {ref}."
-    return subject, _shell(preheader, bands)
+    return t["subject"], _shell(t["preheader"], bands)
 
 
 # ─────────────────────────────────────────────────────────────
@@ -1017,5 +1110,541 @@ def trip_ticket_email(
     bands += _footer_band()
     subject = f"🗺️ Tour Voucher & Official Trip Itinerary — {ref} ({trip_title})"
     preheader = f"Your official trip voucher and architectural itinerary for {trip_title}."
+    return subject, _shell(preheader, bands)
+
+
+# ─────────────────────────────────────────────────────────────
+#  7. Payment Receipt (Successful Payment Confirmation)
+# ─────────────────────────────────────────────────────────────
+def payment_receipt_email(
+    *,
+    customer_name: str,
+    trip_name: str,
+    booking_id: str,
+    amount_paid: float,
+    currency: str,
+    payment_method: str,
+    transaction_id: Optional[str],
+    pending_balance: float = 0.0,
+    paid_at: Optional[datetime] = None,
+    receipt_url: Optional[str] = None,
+    trip_url: Optional[str] = None,
+    invoice_url: Optional[str] = None,
+    lang: str = "en",
+) -> tuple[str, str]:
+    """Sent automatically upon a successful payment transaction (Stripe, PayPal, Bank)."""
+    first_name = (customer_name or "there").split(" ")[0]
+    ref = f"#{booking_id[:8].upper()}"
+    l = (lang or "en").lower()[:2]
+    fmt_paid = _money(amount_paid, currency)
+    fmt_balance = _money(pending_balance, currency)
+    pay_date = _fmt_date(paid_at or datetime.utcnow(), lang=l)
+
+    i18n = {
+        "en": {
+            "title": ["Payment Successful", "Receipt & Confirmation"],
+            "hi": f"Hi {first_name}",
+            "lead": f"We've received your payment of <strong>{fmt_paid}</strong> for <strong>{trip_name}</strong>.",
+            "note": "Thank you for your payment. Your updated financial status and booking receipt are summarized below.",
+            "ref_label": "Booking reference",
+            "receipt_details": "Payment Receipt Details",
+            "date": "Payment Date",
+            "method": "Payment Method",
+            "txn": "Transaction Reference",
+            "amount_paid": "Amount Paid",
+            "balance": "Remaining Balance",
+            "view_invoice": "Download Invoice PDF",
+            "cta": "View Booking Details",
+            "subject": f"Payment receipt — {trip_name} ({fmt_paid})",
+            "preheader": f"We received your payment of {fmt_paid} for {trip_name}. Reference {ref}.",
+        },
+        "es": {
+            "title": ["Pago Realizado con Éxito", "Recibo y Confirmación"],
+            "hi": f"Hola {first_name}",
+            "lead": f"Hemos recibido correctamente tu pago de <strong>{fmt_paid}</strong> para <strong>{trip_name}</strong>.",
+            "note": "Muchas gracias por tu pago. A continuación encontrarás el recibo de la transacción y el estado de tu reserva.",
+            "ref_label": "Referencia de reserva",
+            "receipt_details": "Detalles del Recibo de Pago",
+            "date": "Fecha del Pago",
+            "method": "Método de Pago",
+            "txn": "Referencia de Transacción",
+            "amount_paid": "Importe Pagado",
+            "balance": "Saldo Pendiente",
+            "view_invoice": "Descargar Factura en PDF",
+            "cta": "Ver Detalles de la Reserva",
+            "subject": f"Recibo de pago — {trip_name} ({fmt_paid})",
+            "preheader": f"Hemos recibido tu pago de {fmt_paid} para {trip_name}. Referencia {ref}.",
+        },
+        "fr": {
+            "title": ["Paiement Réussi", "Reçu et Confirmation"],
+            "hi": f"Bonjour {first_name}",
+            "lead": f"Nous avons bien reçu votre règlement de <strong>{fmt_paid}</strong> pour <strong>{trip_name}</strong>.",
+            "note": "Nous vous remercions pour votre paiement. Retrouvez ci-dessous le reçu de votre transaction et l'état de votre réservation.",
+            "ref_label": "Référence de réservation",
+            "receipt_details": "Détails du Reçu de Paiement",
+            "date": "Date du Paiement",
+            "method": "Mode de Paiement",
+            "txn": "Référence de Transaction",
+            "amount_paid": "Montant Payé",
+            "balance": "Solde Restant",
+            "view_invoice": "Télécharger la Facture PDF",
+            "cta": "Voir les Détails de la Réservation",
+            "subject": f"Reçu de paiement — {trip_name} ({fmt_paid})",
+            "preheader": f"Nous avons bien reçu votre paiement de {fmt_paid} pour {trip_name}. Référence {ref}.",
+        },
+    }
+    t = i18n.get(l, i18n["en"])
+
+    bands = ""
+    bands += _band(
+        PALE,
+        f"""
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
+          {_logo_img("blue", 26)}
+        </td></tr></table>
+        <div style="height:24px; line-height:24px;">&nbsp;</div>
+        {_serif_heading(t["title"])}
+        """,
+        padding="48px 24px 40px",
+    )
+    bands += _band(
+        WHITE,
+        f"""
+        <div style="font-family:{BODY_FONT}; font-size:16px; text-align:center; line-height:150%;">
+          <p style="margin:0; color:{TEXT_DARK}; font-weight:700;">{t["hi"]}</p>
+          <p style="margin:8px 0 0; color:{PRIMARY};">{t["lead"]}</p>
+        </div>
+        <div style="height:12px; line-height:12px;">&nbsp;</div>
+        <div style="font-family:{BODY_FONT}; font-size:14px; color:{MUTED}; text-align:center; line-height:160%;">
+          {t["note"]}
+        </div>
+        """,
+        padding="36px 24px 36px",
+    )
+    bands += _band(
+        PALE,
+        f"""
+        <div style="font-family:{BODY_FONT}; font-size:14px; color:{TEXT_DARK}; text-align:center;">
+          {t["ref_label"]}
+        </div>
+        <div style="height:8px; line-height:8px;">&nbsp;</div>
+        {_serif_heading([ref], size=28)}
+        <div style="height:14px; line-height:14px;">&nbsp;</div>
+        {_divider_rule()}
+        """,
+        padding="28px 24px",
+    )
+
+    bands += _band(PRIMARY, _serif_heading([t["receipt_details"]], color=WHITE, size=24), padding="24px 24px 10px")
+    bands += _band(
+        PRIMARY,
+        _label_strip(f"{t['date']}: {pay_date}", f"{ref}"),
+        padding="0px 24px 14px",
+    )
+
+    rows = f"""
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+      {_info_row(t["method"], (payment_method or "card").replace("_", " ").title())}
+      {_info_row(t["txn"], transaction_id or f"TXN-{booking_id[:8].upper()}")}
+      {_info_row(t["date"], pay_date)}
+      {_info_row(t["amount_paid"], fmt_paid, bold=True)}
+      {_info_row(t["balance"], fmt_balance) if pending_balance > 0 else ""}
+    </table>
+    """
+    bands += _band(WHITE, rows, padding="28px 24px")
+
+    actions_html = ""
+    if invoice_url:
+        actions_html += f'<div style="text-align:center; margin-bottom:14px;"><a href="{invoice_url}" target="_blank" style="color:{PRIMARY}; font-family:{BODY_FONT}; font-size:14px; font-weight:700; text-decoration:underline;">{t["view_invoice"]} &rarr;</a></div>'
+    if trip_url:
+        actions_html += _button(t["cta"], trip_url)
+
+    if actions_html:
+        bands += _band(PALE, actions_html, padding="28px 24px 40px")
+
+    bands += _footer_band()
+    return t["subject"], _shell(t["preheader"], bands)
+
+
+# ─────────────────────────────────────────────────────────────
+#  8. Payment Reminder Email (1 Week Before Due Date)
+# ─────────────────────────────────────────────────────────────
+def payment_reminder_email(
+    *,
+    customer_name: str,
+    trip_name: str,
+    booking_id: str,
+    amount_due: float,
+    due_date: Optional[datetime],
+    currency: str = "EUR",
+    installment_name: Optional[str] = None,
+    is_auto_charge: bool = False,
+    pending_balance: Optional[float] = None,
+    trip_url: Optional[str] = None,
+    lang: str = "en",
+) -> tuple[str, str]:
+    """Sent automatically 1 week (7 days) before the next scheduled payment or balance is due."""
+    first_name = (customer_name or "there").split(" ")[0]
+    ref = f"#{booking_id[:8].upper()}"
+    l = (lang or "en").lower()[:2]
+    fmt_amount = _money(amount_due, currency)
+    due_str = _fmt_date(due_date, lang=l) if due_date else "soon"
+    inst_label = installment_name or "upcoming installment"
+
+    i18n = {
+        "en": {
+            "title": ["Payment Reminder", "Upcoming Installment"],
+            "hi": f"Hi {first_name}",
+            "msg": f"This is a friendly reminder that a payment of <strong>{fmt_amount}</strong> for your trip <strong>{trip_name}</strong> is due in one week (<strong>{due_str}</strong>).",
+            "auto_yes": f"This amount will be charged automatically to your saved card on <strong>{due_str}</strong>. Please ensure your card has sufficient funds.",
+            "auto_no": f"Please make sure your payment of <strong>{fmt_amount}</strong> is completed on or before <strong>{due_str}</strong> to keep your booking secured.",
+            "ref_label": "Booking reference",
+            "due_label": "Amount Due Now",
+            "summary_title": "Installment Summary",
+            "row_inst": "Installment",
+            "row_due_date": "Due Date",
+            "row_amount": "Amount Due",
+            "row_total_balance": "Total Pending Balance",
+            "cta": "View Trip & Payment Details",
+            "subject": f"Payment reminder — {trip_name} (Due {due_str})",
+            "preheader": f"A payment of {fmt_amount} for {trip_name} is due on {due_str}. Reference {ref}.",
+        },
+        "es": {
+            "title": ["Recordatorio de Pago", "Próximo Vencimiento"],
+            "hi": f"Hola {first_name}",
+            "msg": f"Te recordamos que un pago de <strong>{fmt_amount}</strong> para tu viaje <strong>{trip_name}</strong> vence en una semana (<strong>{due_str}</strong>).",
+            "auto_yes": f"Este importe se cargará automáticamente en tu tarjeta guardada el <strong>{due_str}</strong>. Por favor, asegúrate de que tu tarjeta dispone de fondos suficientes.",
+            "auto_no": f"Por favor, realiza el pago de <strong>{fmt_amount}</strong> antes del <strong>{due_str}</strong> para mantener confirmada tu plaza.",
+            "ref_label": "Referencia de reserva",
+            "due_label": "Importe Debido",
+            "summary_title": "Resumen del Pago",
+            "row_inst": "Concepto",
+            "row_due_date": "Fecha de Vencimiento",
+            "row_amount": "Importe Debido",
+            "row_total_balance": "Saldo Total Pendiente",
+            "cta": "Ver Viaje y Detalles de Pago",
+            "subject": f"Recordatorio de pago — {trip_name} (Vence el {due_str})",
+            "preheader": f"Un pago de {fmt_amount} para {trip_name} vence el {due_str}. Referencia {ref}.",
+        },
+        "fr": {
+            "title": ["Rappel de Paiement", "Prochaine Échéance"],
+            "hi": f"Bonjour {first_name}",
+            "msg": f"Nous vous rappelons qu'un paiement de <strong>{fmt_amount}</strong> pour votre voyage <strong>{trip_name}</strong> arrive à échéance dans une semaine (<strong>{due_str}</strong>).",
+            "auto_yes": f"Ce montant sera prélevé automatiquement sur votre carte bancaire le <strong>{due_str}</strong>. Merci de vérifier la provision de votre compte.",
+            "auto_no": f"Merci de bien vouloir effectuer votre règlement de <strong>{fmt_amount}</strong> au plus tard le <strong>{due_str}</strong> afin de maintenir votre réservation garantie.",
+            "ref_label": "Référence de réservation",
+            "due_label": "Montant Dû",
+            "summary_title": "Récapitulatif de l'Échéance",
+            "row_inst": "Échéance",
+            "row_due_date": "Date d'Échéance",
+            "row_amount": "Montant Dû",
+            "row_total_balance": "Solde Total Restant",
+            "cta": "Voir le Voyage et Payer",
+            "subject": f"Rappel de paiement — {trip_name} (Échéance le {due_str})",
+            "preheader": f"Un paiement de {fmt_amount} pour {trip_name} arrive à échéance le {due_str}. Référence {ref}.",
+        },
+    }
+    t = i18n.get(l, i18n["en"])
+
+    bands = ""
+    bands += _band(
+        PALE,
+        f"""
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
+          {_logo_img("blue", 26)}
+        </td></tr></table>
+        <div style="height:24px; line-height:24px;">&nbsp;</div>
+        {_serif_heading(t["title"])}
+        """,
+        padding="48px 24px 40px",
+    )
+    bands += _band(
+        WHITE,
+        f"""
+        <div style="font-family:{BODY_FONT}; font-size:16px; text-align:center; line-height:150%;">
+          <p style="margin:0; color:{TEXT_DARK}; font-weight:700;">{t["hi"]}</p>
+          <p style="margin:10px 0 0; color:{PRIMARY}; font-size:15px;">{t["msg"]}</p>
+        </div>
+        <div style="height:16px; line-height:16px;">&nbsp;</div>
+        <div style="background:{PALE}; border-left:4px solid {PRIMARY}; border-radius:4px; padding:14px 18px; font-family:{BODY_FONT}; font-size:13px; color:{TEXT_DARK}; line-height:160%;">
+          {t["auto_yes"] if is_auto_charge else t["auto_no"]}
+        </div>
+        """,
+        padding="36px 24px 32px",
+    )
+    bands += _band(
+        PALE,
+        f"""
+        <div style="font-family:{BODY_FONT}; font-size:13px; color:{MUTED}; text-align:center; text-transform:uppercase; letter-spacing:1px;">
+          {t["due_label"]}
+        </div>
+        <div style="height:8px; line-height:8px;">&nbsp;</div>
+        {_serif_heading([fmt_amount], size=32)}
+        <div style="height:6px; line-height:6px;">&nbsp;</div>
+        <div style="font-family:{BODY_FONT}; font-size:12px; color:{MUTED}; text-align:center;">
+          {t["ref_label"]}: <strong>{ref}</strong> &middot; {t["row_due_date"]}: <strong>{due_str}</strong>
+        </div>
+        """,
+        padding="32px 24px",
+    )
+
+    rows = f"""
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+      {_info_row(t["row_inst"], inst_label)}
+      {_info_row(t["row_due_date"], due_str)}
+      {_info_row(t["row_amount"], fmt_amount, bold=True)}
+      {_info_row(t["row_total_balance"], _money(pending_balance, currency)) if pending_balance is not None and pending_balance > 0 else ""}
+    </table>
+    """
+    bands += _band(WHITE, rows, padding="24px 24px")
+
+    if trip_url:
+        bands += _band(PALE, _button(t["cta"], trip_url), padding="28px 24px 44px")
+
+    bands += _footer_band()
+    return t["subject"], _shell(t["preheader"], bands)
+
+
+# ─────────────────────────────────────────────────────────────
+#  9. Pre-Departure Reminder Email (Exactly 7 Days Before Departure)
+# ─────────────────────────────────────────────────────────────
+def pre_departure_reminder_email(
+    *,
+    customer_name: str,
+    trip_name: str,
+    departure_date: Optional[datetime],
+    destination: Optional[str] = None,
+    booking_id: Optional[str] = None,
+    whatsapp_url: Optional[str] = None,
+    meeting_url: Optional[str] = None,
+    trip_url: Optional[str] = None,
+    lang: str = "en",
+) -> tuple[str, str]:
+    """Sent automatically when a trip is exactly 7 days away from its departure date
+    to all confirmed participants of that trip."""
+    first_name = (customer_name or "Traveler").split(" ")[0]
+    ref = f"#{booking_id[:8].upper()}" if booking_id else ""
+    l = (lang or "en").lower()[:2]
+    dep_str = _fmt_date(departure_date, lang=l) if departure_date else "in one week"
+
+    if l == "es":
+        subject = f"🌍✈️ ¡Nuestra aventura comienza en 7 días! — {trip_name}"
+        preheader = f"¡Solo queda una semana para nuestro viaje a {destination or trip_name}! Recordatorios importantes antes de la salida."
+        greeting = f"¡Hola a todos! 🌍✈️"
+        intro = (
+            f"¡Nuestra aventura está a solo una semana! Estamos ultimando los últimos detalles "
+            f"y esperamos que ya estéis emocionados y preparando las maletas. ¡Estamos deseando "
+            f"emprender este viaje juntos!"
+        )
+        sec1_title = "🧳 Cosas importantes a recordar antes de la salida:"
+        sec1_b1 = "<strong>¡No olvides tu pasaporte!</strong> Asegúrate de llevarlo contigo y de que cumpla con los requisitos de vigencia."
+        sec1_b2 = (
+            "<strong>¡Es hora de hacer la maleta!</strong> Te recomendamos consultar la previsión meteorológica "
+            "en nuestro destino y llevar ropa adecuada y calzado cómodo para nuestras visitas y actividades."
+        )
+        sec1_b3 = "<strong>Comprueba los detalles de tu vuelo</strong> y la franquicia de equipaje permitida por tu aerolínea."
+        sec2_title = "📱 ¡Conectémonos!"
+        sec2_intro = "En los próximos días, os enviaremos dos enlaces muy importantes:"
+        sec2_b1 = (
+            "<strong>Grupo de WhatsApp:</strong> Para conectar con los demás participantes y compartir "
+            "información práctica antes y durante el viaje."
+        )
+        sec2_b2 = (
+            "<strong>Reunión informativa online:</strong> Para repasar los detalles finales del itinerario, "
+            "resolver cualquier duda de última hora y conocernos antes de partir."
+        )
+        help_text = "Si tienes alguna pregunta o necesitas ayuda con algo antes de la salida, siempre estaremos encantados de ayudarte."
+        closing = (
+            "¡Prepara las maletas, trae tu curiosidad y tu entusiasmo por descubrir! "
+            "Nos espera un viaje emocionante lleno de arquitectura, nuevos lugares y maravillosas experiencias compartidas. 🌿🏛️"
+        )
+        see_you = "¡Nos vemos muy pronto!"
+        regards = "Un cordial saludo,<br><strong>El equipo de Artchitectours</strong>"
+        cta_text = "Ver Itinerario y Documentación"
+    elif l == "fr":
+        subject = f"🌍✈️ Notre aventure commence dans 7 jours ! — {trip_name}"
+        preheader = f"Plus qu'une semaine avant notre voyage à {destination or trip_name} ! Rappels importants avant le départ."
+        greeting = f"Bonjour à tous ! 🌍✈️"
+        intro = (
+            f"Notre aventure n'est plus qu'à une semaine ! Nous mettons la touche finale aux préparatifs "
+            f"et nous espérons que vous commencez à être enthousiastes et à préparer vos valises. "
+            f"Nous avons hâte de partir ensemble pour ce voyage !"
+        )
+        sec1_title = "🧳 Quelques points importants à retenir avant le départ :"
+        sec1_b1 = "<strong>N'oubliez pas votre passeport !</strong> Assurez-vous qu'il est en cours de validité pour toute la durée du séjour."
+        sec1_b2 = (
+            "<strong>C'est le moment de faire vos valises !</strong> Nous vous recommandons de vérifier les prévisions météo "
+            "à notre destination et d'emporter des vêtements adaptés ainsi que des chaussures confortables pour nos visites et activités."
+        )
+        sec1_b3 = "<strong>Vérifiez les détails de votre vol</strong> ainsi que la franchise bagages autorisée par votre compagnie aérienne."
+        sec2_title = "📱 Restons connectés !"
+        sec2_intro = "Dans les prochains jours, nous vous enverrons deux liens importants :"
+        sec2_b1 = (
+            "<strong>Groupe WhatsApp :</strong> Pour échanger avec les autres participants et partager "
+            "des informations pratiques avant et pendant le voyage."
+        )
+        sec2_b2 = (
+            "<strong>Réunion d'information en ligne :</strong> Pour passer en revue les derniers détails de l'itinéraire, "
+            "répondre à vos éventuelles questions et faire connaissance avant le départ !"
+        )
+        help_text = "Si vous avez la moindre question ou besoin d'aide avant le départ, nous sommes toujours à votre disposition."
+        closing = (
+            "Préparez vos valises, apportez votre curiosité et votre enthousiasme pour la découverte ! "
+            "Un voyage passionnant fait d'architecture, de nouveaux horizons et de magnifiques expériences partagées nous attend. 🌿🏛️"
+        )
+        see_you = "À très bientôt !"
+        regards = "Bien chaleureusement,<br><strong>L'équipe Artchitectours</strong>"
+        cta_text = "Consulter l'Itinéraire et les Documents"
+    else:
+        subject = f"🌍✈️ Your adventure starts in 7 days! — {trip_name}"
+        preheader = f"Our adventure is just one week away! Important pre-departure reminders for {trip_name}."
+        greeting = f"Hello everyone! 🌍✈️"
+        intro = (
+            f"Our adventure is just one week away! We’re putting the final details together, "
+            f"and we hope you’re starting to get excited and prepare your suitcases. "
+            f"We can’t wait to set off on this journey together!"
+        )
+        sec1_title = "🧳 A few things to remember before departure:"
+        sec1_b1 = "<strong>Don’t forget your passport!</strong> Make sure it's valid and easily accessible for travel."
+        sec1_b2 = (
+            "<strong>It’s time to start packing!</strong> We recommend checking the weather forecast at our destination "
+            "and bringing suitable clothing and comfortable shoes for our visits and activities."
+        )
+        sec1_b3 = "<strong>Don’t forget to check your flight details</strong> and your airline’s luggage allowance."
+        sec2_title = "📱 Let’s get connected!"
+        sec2_intro = "In the coming days, we’ll send you two important links:"
+        sec2_b1 = (
+            "<strong>WhatsApp group:</strong> To connect with the other participants and share "
+            "practical information before and during the trip."
+        )
+        sec2_b2 = (
+            "<strong>Online information meeting:</strong> To go over the final itinerary details, "
+            "answer any last-minute questions, and get to know each other before we set off!"
+        )
+        help_text = "If you have any questions or need help with anything before departure, we’re always happy to assist."
+        closing = (
+            "Get your suitcases ready, bring your curiosity and your enthusiasm for discovery! "
+            "An exciting journey filled with architecture, new places, and wonderful shared experiences awaits us. 🌿🏛️"
+        )
+        see_you = "See you very soon!"
+        regards = "Warm regards,<br><strong>Artchitectours team</strong>"
+        cta_text = "View Trip & Itinerary"
+
+    bands = ""
+    # Header
+    bands += _band(
+        PRIMARY,
+        f"""
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
+          <td align="left">{_logo_img("white", 24)}</td>
+          <td align="right">
+            <span style="display:inline-block; padding:4px 10px; background:#1E293B; color:#FFFFFF; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:1px; border-radius:3px;">
+              &#9992; 7 Days To Departure
+            </span>
+          </td>
+        </tr></table>
+        <div style="height:22px; line-height:22px;">&nbsp;</div>
+        {_serif_heading(["Countdown to Departure", "One Week to Go!"], color=WHITE, size=28)}
+        <div style="height:10px; line-height:10px;">&nbsp;</div>
+        <div style="font-family:{BODY_FONT}; font-size:14px; color:#D1D5DB; text-align:center;">
+          {trip_name} &middot; Departure: <strong>{dep_str}</strong>
+        </div>
+        """,
+        padding="36px 24px 28px",
+    )
+
+    # Greeting & Opening
+    bands += _band(
+        WHITE,
+        f"""
+        <div style="font-family:{BODY_FONT}; font-size:18px; color:{PRIMARY}; font-weight:700; line-height:140%;">
+          {greeting}
+        </div>
+        <div style="height:12px; line-height:12px;">&nbsp;</div>
+        <div style="font-family:{BODY_FONT}; font-size:15px; color:{TEXT_DARK}; line-height:165%;">
+          {intro}
+        </div>
+        """,
+        padding="32px 24px 16px",
+    )
+
+    # Section 1: Suitcases & Checklist
+    bands += _band(
+        PALE,
+        f"""
+        <div style="font-family:{BODY_FONT}; font-size:16px; font-weight:700; color:{PRIMARY}; margin-bottom:12px;">
+          {sec1_title}
+        </div>
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-family:{BODY_FONT}; font-size:14px; color:{TEXT_DARK}; line-height:165%;">
+          <tr>
+            <td width="24" valign="top" style="padding:6px 0; font-size:18px;">&bull;</td>
+            <td style="padding:6px 0;">{sec1_b1}</td>
+          </tr>
+          <tr>
+            <td width="24" valign="top" style="padding:6px 0; font-size:18px;">&bull;</td>
+            <td style="padding:6px 0;">{sec1_b2}</td>
+          </tr>
+          <tr>
+            <td width="24" valign="top" style="padding:6px 0; font-size:18px;">&bull;</td>
+            <td style="padding:6px 0;">{sec1_b3}</td>
+          </tr>
+        </table>
+        """,
+        padding="24px 24px",
+    )
+
+    # Section 2: Getting Connected
+    whatsapp_btn = f'<div style="margin-top:10px;"><a href="{whatsapp_url}" target="_blank" style="display:inline-block; padding:8px 16px; background:#25D366; color:#FFFFFF; text-decoration:none; font-weight:700; border-radius:4px; font-size:13px;">Join WhatsApp Group &rarr;</a></div>' if whatsapp_url else ""
+    meeting_btn = f'<div style="margin-top:10px;"><a href="{meeting_url}" target="_blank" style="display:inline-block; padding:8px 16px; background:{PRIMARY}; color:#FFFFFF; text-decoration:none; font-weight:700; border-radius:4px; font-size:13px;">Join Online Meeting &rarr;</a></div>' if meeting_url else ""
+
+    bands += _band(
+        WHITE,
+        f"""
+        <div style="font-family:{BODY_FONT}; font-size:16px; font-weight:700; color:{PRIMARY}; margin-bottom:8px;">
+          {sec2_title}
+        </div>
+        <div style="font-family:{BODY_FONT}; font-size:14px; color:{MUTED}; margin-bottom:14px;">
+          {sec2_intro}
+        </div>
+        <div style="border-left:4px solid #10B981; background:{PALE}; padding:14px 16px; border-radius:4px; margin-bottom:12px;">
+          <div style="font-family:{BODY_FONT}; font-size:14px; color:{TEXT_DARK}; line-height:150%;">
+            {sec2_b1}
+          </div>
+          {whatsapp_btn}
+        </div>
+        <div style="border-left:4px solid #3B82F6; background:{PALE}; padding:14px 16px; border-radius:4px;">
+          <div style="font-family:{BODY_FONT}; font-size:14px; color:{TEXT_DARK}; line-height:150%;">
+            {sec2_b2}
+          </div>
+          {meeting_btn}
+        </div>
+        """,
+        padding="24px 24px",
+    )
+
+    # Closing & Warm Regards
+    bands += _band(
+        PALE,
+        f"""
+        <div style="font-family:{BODY_FONT}; font-size:14px; color:{MUTED}; line-height:160%; margin-bottom:16px;">
+          {help_text}
+        </div>
+        <div style="font-family:{BODY_FONT}; font-size:15px; color:{TEXT_DARK}; line-height:165%; margin-bottom:18px;">
+          {closing}
+        </div>
+        <div style="font-family:{HEADING_FONT}; font-size:18px; color:{PRIMARY}; font-weight:700; margin-bottom:12px;">
+          {see_you}
+        </div>
+        <div style="font-family:{BODY_FONT}; font-size:14px; color:{TEXT_DARK}; line-height:150%;">
+          {regards}
+        </div>
+        """,
+        padding="28px 24px",
+    )
+
+    if trip_url:
+        bands += _band(WHITE, _button(cta_text, trip_url), padding="24px 24px 40px")
+
+    bands += _footer_band()
     return subject, _shell(preheader, bands)
 

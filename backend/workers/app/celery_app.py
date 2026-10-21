@@ -37,5 +37,10 @@ celery.conf.update(
             "task": "tasks.mot_payment_schedule_reminders",
             "schedule": 6 * 60 * 60.0,   # every 6 hours
         },
+        # All trips: 7-day pre-departure and 7-day payment reminders sweep
+        "scheduled-departure-and-payment-reminders": {
+            "task": "tasks.scheduled_departure_and_payment_reminders",
+            "schedule": 60 * 60.0,  # every hour
+        },
     },
 )

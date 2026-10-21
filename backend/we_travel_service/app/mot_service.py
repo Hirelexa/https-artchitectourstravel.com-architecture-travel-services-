@@ -874,6 +874,7 @@ def checkout(db: Session, req: S.MOTCheckoutRequest,
         flight_mode=flight_mode,
         flight_notes=req.flight_notes,
         payment_plan=getattr(q_req, "payment_plan", "deposit"),
+        source_language=getattr(req, "language", None) or "en",
         status=models.MOTBookingStatus.RESERVED,
         payment_status="pending",
         approval_status="pending",
@@ -1010,6 +1011,25 @@ def send_mot_booking_emails(db: Session, booking: models.MOTBooking) -> None:
         selected_addons = _loads(booking.selected_addons_json, [])
         flights_data = _loads(booking.selected_flights_json, None)
         schedule_data = [_schedule_out(s).model_dump() for s in booking.schedule] if booking.schedule else []
+
+        # 0. Send Multilingual Booking Confirmation & Payment Receipt Emails
+        try:
+            EmailService.send_booking_confirmation(db, booking.id, booking_type="mot")
+        except Exception as exc:
+            logger.warning("Failed to send MOT booking confirmation email (%s): %s", booking.id, exc)
+
+        if (booking.paid_amount or 0.0) > 0 or booking.payment_status in ("paid", "deposit_paid"):
+            try:
+                EmailService.send_payment_receipt(
+                    db,
+                    booking_type="mot",
+                    booking_id=booking.id,
+                    amount_paid=booking.paid_amount,
+                    payment_method=booking.payment_provider or "card",
+                    transaction_id=booking.stripe_payment_intent_id,
+                )
+            except Exception as exc:
+                logger.warning("Failed to send MOT payment receipt email (%s): %s", booking.id, exc)
 
         # 1. Send Trip Ticket / Voucher Email
         trip_subj, trip_html = trip_ticket_email(
@@ -1615,17 +1635,19 @@ def run_schedule_reminders(db: Session, horizon_days: int = 5) -> dict:
         auto = bool(b and getattr(b, "auto_charge_enabled", False) and getattr(b, "stripe_payment_method_id", None))
         if EmailService and b and b.customer_email:
             try:
-                tail = (f"This amount will be charged automatically to your card on "
-                        f"{s.due_date.isoformat()}."
-                        if auto else
-                        f"Please make the payment by {s.due_date.isoformat()}.")
-                EmailService._send(
-                    to=b.customer_email,
-                    subject=f"Payment due for your trip {b.reference or ''}".strip(),
-                    body=(f"Hello {b.customer_name or ''},\n\n"
-                          f"A payment of {s.currency} {s.amount:.2f} for your trip "
-                          f"is due on {s.due_date.isoformat()}.\n{tail}\n\n"
-                          f"Reference: {b.reference}\n"),
+                due_dt = datetime.combine(s.due_date, datetime.min.time()) if s.due_date else None
+                EmailService.send_payment_reminder(
+                    db=db,
+                    booking_id=b.id,
+                    amount_due=s.amount,
+                    due_date=due_dt,
+                    currency=s.currency or b.currency or "EUR",
+                    installment_name=s.name or "Installment",
+                    is_auto_charge=auto,
+                    pending_balance=b.pending_balance,
+                    schedule_row_id=s.id,
+                    booking_type="mot",
+                    lang=b.source_language or "en",
                 )
             except Exception as exc:  # noqa: BLE001
                 logger.warning("MOT reminder email failed (%s): %s", b.id if b else "?", exc)

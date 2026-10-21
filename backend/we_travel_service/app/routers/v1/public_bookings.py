@@ -16,7 +16,7 @@ from ... import models
 from ...config import settings
 from ... import crud as crud_module
 from ...crud import TourCRUD, BookingCRUD, PaymentCRUD, InvoiceCRUD
-from ...services import PaymentService, PDFService
+from ...services import PaymentService, PDFService, EmailService
 from ...utils.security import hash_password
 
 logger = logging.getLogger(__name__)
@@ -575,10 +575,17 @@ def sync_public_bank_payment(db: Session, booking_id: str):
     outcome = normalize_status(txn)
     if outcome == "paid":
         payment.status = "completed"
+        booking.status = models.BookingStatus.CONFIRMED
         booking.deposit_paid = payment.amount
         booking.balance_due = max(0.0, (booking.total_price or 0.0) - payment.amount)
         db.commit()
         db.refresh(booking)
+        try:
+            EmailService.send_booking_confirmation(db, booking.id)
+            EmailService.send_payment_receipt(db, payment.id)
+            EmailService.send_invoice(db, booking.id)
+        except Exception as email_err:
+            logger.warning("Error dispatching emails for bank payment on booking %s: %s", booking.id, email_err)
         return {
             "id": booking.id,
             "reference": ref,

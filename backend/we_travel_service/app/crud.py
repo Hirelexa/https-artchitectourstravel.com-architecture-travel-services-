@@ -912,12 +912,21 @@ class TripCRUD:
 
     @staticmethod
     def update(db: Session, trip: models.Trip, data: dict) -> models.Trip:
+        new_id = data.pop("new_id", None)
+        if new_id and new_id != trip.id:
+            existing = db.query(models.Trip).filter(models.Trip.id == new_id).first()
+            if existing:
+                from fastapi import HTTPException
+                raise HTTPException(status_code=400, detail=f"Trip ID '{new_id}' is already taken.")
+            trip.id = new_id
+
         for k, v in data.items():
             if k == "status" and v:
                 val = v.value if hasattr(v, "value") else v
                 if isinstance(val, str):
                     v = val.upper()
-            setattr(trip, k, v)
+            if hasattr(trip, k):
+                setattr(trip, k, v)
         db.commit()
         db.refresh(trip)
         return trip
@@ -1000,6 +1009,28 @@ class TripCRUD:
         db.commit()
         db.refresh(db_task)
         return db_task
+
+    @staticmethod
+    def get_task(db: Session, trip_id: str, task_id: str) -> Optional[models.ParticipantTask]:
+        return (
+            db.query(models.ParticipantTask)
+            .filter(models.ParticipantTask.id == task_id, models.ParticipantTask.trip_id == trip_id)
+            .first()
+        )
+
+    @staticmethod
+    def update_task(db: Session, task: models.ParticipantTask, data: dict) -> models.ParticipantTask:
+        for k, v in data.items():
+            if hasattr(task, k):
+                setattr(task, k, v)
+        db.commit()
+        db.refresh(task)
+        return task
+
+    @staticmethod
+    def delete_task(db: Session, task: models.ParticipantTask):
+        db.delete(task)
+        db.commit()
 
 
 # ════════════════════════════════════════
@@ -1084,12 +1115,34 @@ class ItineraryCRUD:
         )
 
     @staticmethod
+    def get_by_id(db: Session, trip_id: str, itinerary_id: str) -> Optional[models.Itinerary]:
+        return (
+            db.query(models.Itinerary)
+            .filter(models.Itinerary.trip_id == trip_id, models.Itinerary.id == itinerary_id)
+            .first()
+        )
+
+    @staticmethod
     def create(db: Session, trip_id: str, data: dict) -> models.Itinerary:
         item = models.Itinerary(trip_id=trip_id, **data)
         db.add(item)
         db.commit()
         db.refresh(item)
         return item
+
+    @staticmethod
+    def update(db: Session, item: models.Itinerary, data: dict) -> models.Itinerary:
+        for k, v in data.items():
+            if v is not None:
+                setattr(item, k, v)
+        db.commit()
+        db.refresh(item)
+        return item
+
+    @staticmethod
+    def delete(db: Session, item: models.Itinerary):
+        db.delete(item)
+        db.commit()
 
 
 # ════════════════════════════════════════

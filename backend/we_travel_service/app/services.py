@@ -169,8 +169,13 @@ class TripService:
         or duplicate whatever the admin has already scheduled by hand)."""
         if not trip.start_date:
             return
-        has_tours = db.query(models.Tour.id).filter(models.Tour.trip_id == trip.id).first()
-        if has_tours:
+        tours = db.query(models.Tour).filter(models.Tour.trip_id == trip.id).all()
+        if tours:
+            for tour in tours:
+                if tour.status != "cancelled":
+                    tour.departure_date = trip.start_date
+                    tour.return_date = trip.end_date or trip.start_date
+            db.commit()
             return
         TourCRUD.create(db, {
             "trip_id": trip.id,
@@ -506,10 +511,11 @@ class PaymentService:
                     db.commit()
                     _promote_contact_to_customer(db, payment.customer_email)
                     try:
+                        EmailService.send_booking_confirmation(db, booking.id)
                         EmailService.send_payment_receipt(db, payment.id)
                         EmailService.send_invoice(db, booking.id)
                     except Exception as email_err:
-                        logger.warning("Error sending receipt email: %s", email_err)
+                        logger.warning("Error sending confirmation/receipt email: %s", email_err)
                 try:
                     enqueue_and_broadcast(db, "payment.completed", {
                         "id": payment.id, "booking_id": payment.booking_id, "amount": payment.amount,
@@ -591,10 +597,11 @@ class PaymentService:
                             logger.warning("Error auto-syncing supplier payment: %s", sup_err)
 
                         try:
+                            EmailService.send_booking_confirmation(db, booking.id)
                             EmailService.send_payment_receipt(db, payment.id)
                             EmailService.send_invoice(db, booking.id)
                         except Exception as email_err:
-                            logger.warning("Error sending receipt email: %s", email_err)
+                            logger.warning("Error sending confirmation/receipt email: %s", email_err)
 
             elif event_type == "payment_intent.payment_failed":
                 intent = event.get("data", {}).get("object", {})
@@ -682,8 +689,15 @@ class PaymentService:
                 booking = BookingCRUD.get_by_id(db, payment.booking_id)
                 if booking:
                     BookingCRUD.update_status(db, booking, models.BookingStatus.CONFIRMED)
-                    EmailService.send_payment_receipt(db, payment.id)
-                    EmailService.send_invoice(db, booking.id)
+                    try:
+                        EmailService.send_booking_confirmation(db, booking.id)
+                    except Exception as err:
+                        logger.warning("Error sending booking confirmation email: %s", err)
+                    try:
+                        EmailService.send_payment_receipt(db, payment.id)
+                        EmailService.send_invoice(db, booking.id)
+                    except Exception as email_err:
+                        logger.warning("Error sending receipt/invoice email: %s", email_err)
             elif payment:
                 PaymentCRUD.update_status(db, payment, "pending")
             return result
@@ -776,25 +790,121 @@ class EmailService:
             return False
 
     @staticmethod
+    def has_notification_been_sent(
+        db: Session, booking_id: str, notification_type: str, recipient_email: str, reference_id: Optional[str] = None
+    ) -> bool:
+        """Checks the persistent BookingNotification ledger to prevent duplicate emails."""
+        try:
+            q = db.query(models.BookingNotification).filter(
+                models.BookingNotification.booking_id == booking_id,
+                models.BookingNotification.notification_type == notification_type,
+                models.BookingNotification.recipient_email == recipient_email,
+                models.BookingNotification.status == "sent",
+            )
+            if reference_id is not None:
+                q = q.filter(models.BookingNotification.reference_id == reference_id)
+            return q.first() is not None
+        except Exception as e:
+            logger.warning("Error checking notification ledger: %s", e)
+            return False
+
+    @staticmethod
+    def record_notification(
+        db: Session,
+        booking_id: str,
+        booking_type: str,
+        notification_type: str,
+        recipient_email: str,
+        reference_id: Optional[str] = None,
+        language: str = "en",
+        status: str = "sent",
+        error_message: Optional[str] = None,
+    ):
+        """Records an email delivery attempt into the BookingNotification ledger."""
+        try:
+            entry = models.BookingNotification(
+                booking_id=booking_id,
+                booking_type=booking_type,
+                notification_type=notification_type,
+                recipient_email=recipient_email,
+                reference_id=reference_id,
+                language=language or "en",
+                status=status,
+                error_message=error_message,
+            )
+            db.add(entry)
+            db.commit()
+        except Exception as e:
+            db.rollback()
+            logger.warning("Failed to record booking notification: %s", e)
+
+    @staticmethod
     def _booking_trip_and_tour(db: Session, booking: models.Booking):
         tour = db.query(models.Tour).filter(models.Tour.id == booking.tour_id).first()
         trip = db.query(models.Trip).filter(models.Trip.id == tour.trip_id).first() if tour else None
         return trip, tour
 
     @staticmethod
-    def send_booking_confirmation(db: Session, booking_id: str):
-        """Fires right after a booking record is created (admin/portal flow, before
-        payment). Deliberately omits the payment-summary card — see
-        send_payment_receipt for the post-payment version with amount/transaction ID."""
+    def send_booking_confirmation(db: Session, booking_id: str, booking_type: str = "regular", lang: Optional[str] = None) -> bool:
+        """Sends booking confirmation email after a booking is confirmed (regular trip or MOT).
+        Deduplicated per recipient via BookingNotification."""
         from .email_templates import booking_confirmation_email
 
+        if booking_type == "mot":
+            booking = db.query(models.MOTBooking).filter(models.MOTBooking.id == booking_id).first()
+            if not booking or not booking.customer_email:
+                return False
+            if booking.status == models.MOTBookingStatus.CANCELLED:
+                return False
+            cfg = booking.config or (db.query(models.MOTTripConfig).filter(models.MOTTripConfig.id == booking.config_id).first() if booking.config_id else None)
+            trip_title = (cfg.title if cfg else None) or "Your Custom Journey"
+            destination = (cfg.destination if cfg else None) or "Destination"
+            trip_slug = cfg.slug if cfg else ""
+            trip_url = f"{settings.TRIPS_SITE_URL}/make-your-own-trip/{trip_slug}" if trip_slug else None
+            effective_lang = lang or booking.source_language or "en"
+            recipient = booking.customer_email
+
+            if EmailService.has_notification_been_sent(db, booking.id, "booking_confirmation", recipient, booking.id):
+                return False
+
+            subject, html = booking_confirmation_email(
+                customer_name=booking.customer_name or "Traveler",
+                trip_name=trip_title,
+                destination=destination,
+                departure_date=booking.start_date,
+                return_date=booking.end_date,
+                duration_days=cfg.min_days if cfg else None,
+                travelers=booking.num_pax or 1,
+                meeting_point=None,
+                hero_image=cfg.hero_image if cfg else None,
+                booking_id=booking.id,
+                amount_paid=booking.paid_amount or 0.0,
+                currency=booking.currency or "EUR",
+                payment_method=booking.payment_provider or "card",
+                transaction_id=booking.stripe_payment_intent_id,
+                trip_url=trip_url,
+                lang=effective_lang,
+            )
+            ok = EmailService._send(recipient, subject, html)
+            EmailService.record_notification(
+                db, booking.id, "mot", "booking_confirmation", recipient, booking.id, effective_lang,
+                status="sent" if ok else "failed"
+            )
+            return ok
+
+        # Regular booking flow
         booking = BookingCRUD.get_by_id(db, booking_id)
-        if not booking:
-            return
+        if not booking or booking.status == models.BookingStatus.CANCELLED:
+            return False
         user = UserCRUD.get_by_id(db, booking.customer_id)
-        if not user:
-            return
+        if not user or not user.email:
+            return False
         trip, tour = EmailService._booking_trip_and_tour(db, booking)
+        effective_lang = lang or booking.source_language or "en"
+        recipient = user.email
+
+        if EmailService.has_notification_been_sent(db, booking.id, "booking_confirmation", recipient, booking.id):
+            return False
 
         subject, html = booking_confirmation_email(
             customer_name=user.full_name or user.email,
@@ -807,52 +917,452 @@ class EmailService:
             meeting_point=None,
             hero_image=trip.cover_image if trip else None,
             booking_id=booking.id,
-            amount_paid=0.0,
+            amount_paid=booking.deposit_paid or booking.total_price or 0.0,
             currency="EUR",
-            payment_method="—",
+            payment_method="card",
             transaction_id=None,
             trip_url=f"{settings.TRIPS_SITE_URL}/trips/{trip.slug}" if trip and trip.slug else None,
+            lang=effective_lang,
         )
-        # Booking-created (pre-payment) email doesn't need the payment card at all —
-        # reuse of the confirmation layout above still gives duration/dates/travelers,
-        # which is what matters at this stage.
-        EmailService._send(user.email, "Booking received — " + subject.split("—", 1)[-1].strip(), html)
+        ok = EmailService._send(recipient, subject, html)
+        EmailService.record_notification(
+            db, booking.id, "regular", "booking_confirmation", recipient, booking.id, effective_lang,
+            status="sent" if ok else "failed"
+        )
+        return ok
 
     @staticmethod
-    def send_payment_receipt(db: Session, payment_id: str):
-        """The 'Booking Confirmation Email (Payment Successful)' — fired once a
-        Stripe/PayPal payment actually completes."""
-        from .email_templates import booking_confirmation_email
+    def send_payment_receipt(
+        db: Session,
+        payment_id: Optional[str] = None,
+        booking_type: str = "regular",
+        booking_id: Optional[str] = None,
+        amount_paid: Optional[float] = None,
+        payment_method: Optional[str] = None,
+        transaction_id: Optional[str] = None,
+        lang: Optional[str] = None,
+    ) -> bool:
+        """Sends payment receipt after a payment succeeds (Stripe, PayPal, Bank).
+        Deduplicated per payment ID or reference in BookingNotification."""
+        from .email_templates import payment_receipt_email
 
+        if booking_type == "mot":
+            booking = db.query(models.MOTBooking).filter(models.MOTBooking.id == booking_id).first()
+            if not booking or booking.status == models.MOTBookingStatus.CANCELLED:
+                return False
+            recipient = booking.customer_email
+            if not recipient:
+                return False
+
+            ref_id = transaction_id or str(amount_paid or booking.paid_amount) or booking.id
+            if EmailService.has_notification_been_sent(db, booking.id, "payment_receipt", recipient, ref_id):
+                return False
+
+            cfg = booking.config or (db.query(models.MOTTripConfig).filter(models.MOTTripConfig.id == booking.config_id).first() if booking.config_id else None)
+            trip_name = (cfg.title if cfg else None) or "Your Custom Journey"
+            trip_url = f"{settings.TRIPS_SITE_URL}/make-your-own-trip/{cfg.slug}" if cfg and cfg.slug else None
+            effective_lang = lang or booking.source_language or "en"
+
+            subject, html = payment_receipt_email(
+                customer_name=booking.customer_name or "Traveler",
+                trip_name=trip_name,
+                booking_id=booking.id,
+                amount_paid=amount_paid or booking.paid_amount or 0.0,
+                currency=booking.currency or "EUR",
+                payment_method=payment_method or booking.payment_provider or "card",
+                transaction_id=transaction_id or booking.stripe_payment_intent_id,
+                pending_balance=booking.pending_balance or 0.0,
+                paid_at=datetime.now(timezone.utc),
+                receipt_url=None,
+                trip_url=trip_url,
+                invoice_url=None,
+                lang=effective_lang,
+            )
+            ok = EmailService._send(recipient, subject, html)
+            EmailService.record_notification(
+                db, booking.id, "mot", "payment_receipt", recipient, ref_id, effective_lang,
+                status="sent" if ok else "failed"
+            )
+            return ok
+
+        # Regular booking payment
+        if not payment_id:
+            return False
         payment = PaymentCRUD.get_by_id(db, payment_id)
-        if not payment:
-            return
+        if not payment or payment.status != "completed":
+            return False
         booking = BookingCRUD.get_by_id(db, payment.booking_id)
-        if not booking:
-            return
+        if not booking or booking.status == models.BookingStatus.CANCELLED:
+            return False
         user = UserCRUD.get_by_id(db, booking.customer_id)
-        if not user:
-            return
-        trip, tour = EmailService._booking_trip_and_tour(db, booking)
+        recipient = payment.customer_email or (user.email if user else None)
+        if not recipient:
+            return False
 
-        subject, html = booking_confirmation_email(
-            customer_name=payment.customer_name or user.full_name or user.email,
-            trip_name=(trip.title if trip else None) or "Your trip",
-            destination=trip.destination if trip else "",
-            departure_date=tour.departure_date if tour else None,
-            return_date=tour.return_date if tour else None,
-            duration_days=trip.duration_days if trip else None,
-            travelers=len(booking.participants) or 1,
-            meeting_point=None,
-            hero_image=trip.cover_image if trip else None,
+        if EmailService.has_notification_been_sent(db, booking.id, "payment_receipt", recipient, payment.id):
+            return False
+
+        trip, _tour = EmailService._booking_trip_and_tour(db, booking)
+        effective_lang = lang or booking.source_language or "en"
+        trip_name = (trip.title if trip else None) or "Your trip"
+        trip_url = f"{settings.TRIPS_SITE_URL}/trips/{trip.slug}" if trip and trip.slug else None
+        invoice_url = f"{settings.APP_URL}/we-travel/api/v1/public/bookings/{booking.id}/invoice.pdf"
+
+        subject, html = payment_receipt_email(
+            customer_name=payment.customer_name or (user.full_name if user else None) or recipient,
+            trip_name=trip_name,
             booking_id=booking.id,
             amount_paid=payment.amount,
             currency=payment.currency or "EUR",
             payment_method=payment.method or "card",
             transaction_id=payment.stripe_payment_intent_id or payment.provider_ref,
-            trip_url=f"{settings.TRIPS_SITE_URL}/trips/{trip.slug}" if trip and trip.slug else None,
+            pending_balance=booking.balance_due or 0.0,
+            paid_at=payment.created_at,
+            receipt_url=payment.receipt_url,
+            trip_url=trip_url,
+            invoice_url=invoice_url,
+            lang=effective_lang,
         )
-        EmailService._send(user.email, subject, html)
+        ok = EmailService._send(recipient, subject, html)
+        EmailService.record_notification(
+            db, booking.id, "regular", "payment_receipt", recipient, payment.id, effective_lang,
+            status="sent" if ok else "failed"
+        )
+        return ok
+
+    @staticmethod
+    def send_payment_reminder(
+        db: Session,
+        booking_id: str,
+        amount_due: float,
+        due_date: Optional[datetime],
+        currency: str = "EUR",
+        installment_name: Optional[str] = None,
+        is_auto_charge: bool = False,
+        pending_balance: Optional[float] = None,
+        schedule_row_id: Optional[str] = None,
+        booking_type: str = "regular",
+        lang: Optional[str] = None,
+    ) -> bool:
+        """Sends payment reminder 1 week before the next payment is due.
+        Deduplicated by schedule_row_id or due date string."""
+        from .email_templates import payment_reminder_email
+
+        ref_id = schedule_row_id or (due_date.strftime("%Y-%m-%d") if due_date else "final_balance")
+
+        if booking_type == "mot":
+            b = db.query(models.MOTBooking).filter(models.MOTBooking.id == booking_id).first()
+            if not b or not b.customer_email or b.status == models.MOTBookingStatus.CANCELLED:
+                return False
+            recipient = b.customer_email
+            if EmailService.has_notification_been_sent(db, b.id, "payment_reminder", recipient, ref_id):
+                return False
+
+            cfg = b.config or (db.query(models.MOTTripConfig).filter(models.MOTTripConfig.id == b.config_id).first() if b.config_id else None)
+            trip_name = (cfg.title if cfg else None) or "Your Custom Journey"
+            trip_url = f"{settings.TRIPS_SITE_URL}/make-your-own-trip/{cfg.slug}" if cfg and cfg.slug else None
+            effective_lang = lang or b.source_language or "en"
+
+            subject, html = payment_reminder_email(
+                customer_name=b.customer_name or "Traveler",
+                trip_name=trip_name,
+                booking_id=b.id,
+                amount_due=amount_due,
+                due_date=due_date,
+                currency=currency,
+                installment_name=installment_name,
+                is_auto_charge=is_auto_charge,
+                pending_balance=pending_balance or b.pending_balance,
+                trip_url=trip_url,
+                lang=effective_lang,
+            )
+            ok = EmailService._send(recipient, subject, html)
+            EmailService.record_notification(
+                db, b.id, "mot", "payment_reminder", recipient, ref_id, effective_lang,
+                status="sent" if ok else "failed"
+            )
+            return ok
+
+        # Regular booking
+        booking = BookingCRUD.get_by_id(db, booking_id)
+        if not booking or booking.status == models.BookingStatus.CANCELLED:
+            return False
+        user = UserCRUD.get_by_id(db, booking.customer_id)
+        if not user or not user.email:
+            return False
+        recipient = user.email
+        if EmailService.has_notification_been_sent(db, booking.id, "payment_reminder", recipient, ref_id):
+            return False
+
+        trip, _tour = EmailService._booking_trip_and_tour(db, booking)
+        trip_name = (trip.title if trip else None) or "Your trip"
+        trip_url = f"{settings.TRIPS_SITE_URL}/trips/{trip.slug}" if trip and trip.slug else None
+        effective_lang = lang or booking.source_language or "en"
+
+        subject, html = payment_reminder_email(
+            customer_name=user.full_name or user.email,
+            trip_name=trip_name,
+            booking_id=booking.id,
+            amount_due=amount_due,
+            due_date=due_date,
+            currency=currency,
+            installment_name=installment_name or "Remaining balance",
+            is_auto_charge=is_auto_charge,
+            pending_balance=pending_balance or booking.balance_due,
+            trip_url=trip_url,
+            lang=effective_lang,
+        )
+        ok = EmailService._send(recipient, subject, html)
+        EmailService.record_notification(
+            db, booking.id, "regular", "payment_reminder", recipient, ref_id, effective_lang,
+            status="sent" if ok else "failed"
+        )
+        return ok
+
+    @staticmethod
+    def send_pre_departure_reminder(
+        db: Session,
+        booking_id: str,
+        trip_name: str,
+        departure_date: datetime,
+        destination: Optional[str] = None,
+        booking_type: str = "regular",
+        lang: Optional[str] = None,
+    ) -> int:
+        """Sends the exact 7-day pre-departure reminder email to all confirmed participants
+        for a particular trip. Deduplicated by departure date string."""
+        from .email_templates import pre_departure_reminder_email
+
+        dep_str = departure_date.strftime("%Y-%m-%d") if departure_date else "7d"
+        recipients_sent = 0
+
+        if booking_type == "mot":
+            booking = db.query(models.MOTBooking).filter(models.MOTBooking.id == booking_id).first()
+            if not booking or booking.status == models.MOTBookingStatus.CANCELLED:
+                return 0
+            effective_lang = lang or booking.source_language or "en"
+            cfg = booking.config or (db.query(models.MOTTripConfig).filter(models.MOTTripConfig.id == booking.config_id).first() if booking.config_id else None)
+            trip_url = f"{settings.TRIPS_SITE_URL}/make-your-own-trip/{cfg.slug}" if cfg and cfg.slug else None
+
+            # Gather all participant emails
+            email_targets = []
+            if booking.customer_email:
+                email_targets.append((booking.customer_name or "Traveler", booking.customer_email))
+            try:
+                import json
+                pax_list = json.loads(booking.passenger_details_json or "[]")
+                for p in pax_list:
+                    p_email = p.get("email")
+                    p_name = f"{p.get('first_name', '')} {p.get('last_name', '')}".strip() or "Traveler"
+                    if p_email and p_email.lower() != (booking.customer_email or "").lower():
+                        email_targets.append((p_name, p_email))
+            except Exception:
+                pass
+
+            for name, email in email_targets:
+                if EmailService.has_notification_been_sent(db, booking.id, "departure_reminder_7d", email, dep_str):
+                    continue
+                subject, html = pre_departure_reminder_email(
+                    customer_name=name,
+                    trip_name=trip_name,
+                    departure_date=departure_date,
+                    destination=destination,
+                    booking_id=booking.id,
+                    trip_url=trip_url,
+                    lang=effective_lang,
+                )
+                ok = EmailService._send(email, subject, html)
+                EmailService.record_notification(
+                    db, booking.id, "mot", "departure_reminder_7d", email, dep_str, effective_lang,
+                    status="sent" if ok else "failed"
+                )
+                if ok:
+                    recipients_sent += 1
+            return recipients_sent
+
+        # Regular booking
+        booking = BookingCRUD.get_by_id(db, booking_id)
+        if not booking or booking.status != models.BookingStatus.CONFIRMED:
+            return 0
+        user = UserCRUD.get_by_id(db, booking.customer_id)
+        effective_lang = lang or booking.source_language or "en"
+        trip, _tour = EmailService._booking_trip_and_tour(db, booking)
+        trip_url = f"{settings.TRIPS_SITE_URL}/trips/{trip.slug}" if trip and trip.slug else None
+
+        email_targets = []
+        if user and user.email:
+            email_targets.append((user.full_name or "Traveler", user.email))
+        for p in booking.participants:
+            if p.email and (not user or p.email.lower() != user.email.lower()):
+                email_targets.append((f"{p.first_name} {p.last_name}".strip() or "Traveler", p.email))
+
+        for name, email in email_targets:
+            if EmailService.has_notification_been_sent(db, booking.id, "departure_reminder_7d", email, dep_str):
+                continue
+            subject, html = pre_departure_reminder_email(
+                customer_name=name,
+                trip_name=trip_name,
+                departure_date=departure_date,
+                destination=destination,
+                booking_id=booking.id,
+                trip_url=trip_url,
+                lang=effective_lang,
+            )
+            ok = EmailService._send(email, subject, html)
+            EmailService.record_notification(
+                db, booking.id, "regular", "departure_reminder_7d", email, dep_str, effective_lang,
+                status="sent" if ok else "failed"
+            )
+            if ok:
+                recipients_sent += 1
+        return recipients_sent
+
+    @staticmethod
+    def send_departure_reminders(db: Session, target_days: int = 7) -> dict:
+        """Finds all trips and MOT bookings departing in exactly target_days (default 7 days)
+        and sends the 7-day pre-departure reminder email to all confirmed participants."""
+        from datetime import date as dt_date
+        today = dt_date.today()
+        target_departure = today + timedelta(days=target_days)
+        sent_count = 0
+        trips_processed = 0
+
+        # 1. Regular trips: query tours departing on target_departure
+        tours = db.query(models.Tour).filter(
+            models.Tour.status == "scheduled",
+            models.Tour.departure_date.isnot(None),
+        ).all()
+
+        for tour in tours:
+            dep_date = tour.departure_date.date() if hasattr(tour.departure_date, "date") else tour.departure_date
+            if dep_date != target_departure:
+                continue
+
+            trip = tour.trip or (db.query(models.Trip).filter(models.Trip.id == tour.trip_id).first() if tour.trip_id else None)
+            trip_title = (trip.title if trip else None) or "Your Architectural Journey"
+            destination = (trip.destination if trip else None) or ""
+
+            # Only confirmed bookings for this tour
+            confirmed_bookings = db.query(models.Booking).filter(
+                models.Booking.tour_id == tour.id,
+                models.Booking.status == models.BookingStatus.CONFIRMED,
+            ).all()
+
+            for b in confirmed_bookings:
+                n = EmailService.send_pre_departure_reminder(
+                    db, b.id, trip_title, tour.departure_date, destination=destination, booking_type="regular"
+                )
+                sent_count += n
+            trips_processed += 1
+
+        # 2. MOT bookings departing on target_departure
+        mot_confirmed_statuses = [
+            models.MOTBookingStatus.FULLY_PAID,
+            models.MOTBookingStatus.PAID_DEPOSIT,
+        ]
+        mot_bookings = db.query(models.MOTBooking).filter(
+            models.MOTBooking.status.in_(mot_confirmed_statuses),
+            models.MOTBooking.start_date.isnot(None),
+        ).all()
+
+        for mb in mot_bookings:
+            dep_date = mb.start_date.date() if hasattr(mb.start_date, "date") else mb.start_date
+            if dep_date != target_departure:
+                continue
+            cfg = mb.config or (db.query(models.MOTTripConfig).filter(models.MOTTripConfig.id == mb.config_id).first() if mb.config_id else None)
+            trip_title = (cfg.title if cfg else None) or "Your Custom Journey"
+            destination = (cfg.destination if cfg else None) or ""
+
+            n = EmailService.send_pre_departure_reminder(
+                db, mb.id, trip_title, mb.start_date, destination=destination, booking_type="mot"
+            )
+            sent_count += n
+            trips_processed += 1
+
+        return {"trips_processed": trips_processed, "emails_sent": sent_count, "target_days": target_days}
+
+    @staticmethod
+    def send_payment_reminders(db: Session, lookahead_days: int = 7) -> dict:
+        """Finds installments and balances due in exactly lookahead_days (1 week) and sends
+        payment reminder emails to participants."""
+        from datetime import date as dt_date
+        today = dt_date.today()
+        target_due = today + timedelta(days=lookahead_days)
+        reminders_sent = 0
+
+        # 1. MOT payment schedules due in 7 days
+        mot_due = db.query(models.MOTPaymentSchedule).filter(
+            models.MOTPaymentSchedule.status.in_([models.MOTScheduleStatus.PENDING, models.MOTScheduleStatus.DUE]),
+            models.MOTPaymentSchedule.due_date == target_due,
+            models.MOTPaymentSchedule.amount > 0,
+        ).all()
+
+        for s in mot_due:
+            b = s.mot_booking
+            if not b or b.status == models.MOTBookingStatus.CANCELLED:
+                continue
+            auto = bool(getattr(b, "auto_charge_enabled", False) and getattr(b, "stripe_payment_method_id", None))
+            ok = EmailService.send_payment_reminder(
+                db=db,
+                booking_id=b.id,
+                amount_due=s.amount,
+                due_date=datetime.combine(s.due_date, datetime.min.time()),
+                currency=s.currency or "EUR",
+                installment_name=s.name or "Upcoming installment",
+                is_auto_charge=auto,
+                pending_balance=b.pending_balance,
+                schedule_row_id=s.id,
+                booking_type="mot",
+                lang=b.source_language,
+            )
+            if ok:
+                s.status = models.MOTScheduleStatus.DUE
+                s.reminder_sent_at = datetime.now(timezone.utc)
+                reminders_sent += 1
+
+        # 2. Regular trips with balance due 30 days before departure (reminder sent 37 days before departure)
+        # i.e. when balance due date (departure - 30d) == target_due (today + 7d)
+        regular_bookings = db.query(models.Booking).filter(
+            models.Booking.status == models.BookingStatus.CONFIRMED,
+            models.Booking.balance_due > 0,
+        ).all()
+
+        for b in regular_bookings:
+            tour = b.tour or (db.query(models.Tour).filter(models.Tour.id == b.tour_id).first() if b.tour_id else None)
+            if not tour or not tour.departure_date:
+                continue
+            dep_date = tour.departure_date.date() if hasattr(tour.departure_date, "date") else tour.departure_date
+            balance_due_date = dep_date - timedelta(days=30)
+            if balance_due_date == target_due:
+                ok = EmailService.send_payment_reminder(
+                    db=db,
+                    booking_id=b.id,
+                    amount_due=b.balance_due,
+                    due_date=datetime.combine(balance_due_date, datetime.min.time()),
+                    currency="EUR",
+                    installment_name="Remaining Balance",
+                    is_auto_charge=False,
+                    pending_balance=b.balance_due,
+                    schedule_row_id=f"regular-balance-{b.id}-{balance_due_date.strftime('%Y%m%d')}",
+                    booking_type="regular",
+                    lang=b.source_language,
+                )
+                if ok:
+                    reminders_sent += 1
+
+        db.commit()
+        return {"reminders_sent": reminders_sent, "lookahead_days": lookahead_days}
+
+    @staticmethod
+    def run_all_scheduled_reminders(db: Session) -> dict:
+        """Master job called by periodic scheduler: runs 7-day pre-departure reminders
+        and 1-week payment reminders across all bookings."""
+        dep_res = EmailService.send_departure_reminders(db, target_days=7)
+        pay_res = EmailService.send_payment_reminders(db, lookahead_days=7)
+        return {
+            "pre_departure": dep_res,
+            "payment_reminders": pay_res,
+        }
 
     @staticmethod
     def send_invoice(db: Session, booking_id: str):
@@ -1149,8 +1659,15 @@ class PayPalWebhookService:
                     booking = BookingCRUD.get_by_id(db, payment.booking_id)
                     if booking:
                         BookingCRUD.update_status(db, booking, models.BookingStatus.CONFIRMED)
-                        EmailService.send_payment_receipt(db, payment.id)
-                        EmailService.send_invoice(db, booking.id)
+                        try:
+                            EmailService.send_booking_confirmation(db, booking.id)
+                        except Exception as err:
+                            logger.warning("Error sending booking confirmation email: %s", err)
+                        try:
+                            EmailService.send_payment_receipt(db, payment.id)
+                            EmailService.send_invoice(db, booking.id)
+                        except Exception as email_err:
+                            logger.warning("Error sending receipt/invoice email: %s", email_err)
                     enqueue_and_broadcast(db, "payment.completed", {
                         "id": payment.id, "booking_id": payment.booking_id, "amount": payment.amount,
                     })

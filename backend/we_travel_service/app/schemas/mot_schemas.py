@@ -550,6 +550,7 @@ class MOTCheckoutRequest(BaseModel):
     bank_return_url: Optional[str] = Field(None, max_length=1000)
     discount_code: Optional[str] = None
     promotion_password: Optional[str] = None
+    language: Optional[str] = Field("en", max_length=16)
 
     @field_validator("passengers")
     def _non_empty(cls, v):
