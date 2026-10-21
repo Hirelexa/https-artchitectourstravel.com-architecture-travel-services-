@@ -691,18 +691,24 @@ def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> di
             # Backfill/repair any missing translation fields from ENG
             if lang_code != "ENG":
                 needs_update = False
-                if not title and eng_title:
-                    title = translator.translate_text(eng_title, lang_code)
-                    trans.title = title
-                    needs_update = True
-                if not subtitle and eng_subtitle:
-                    subtitle = translator.translate_text(eng_subtitle, lang_code)
-                    trans.subtitle = subtitle
-                    needs_update = True
-                if not body and eng_body:
-                    body = translator.translate_text(eng_body, lang_code)
-                    trans.body = body
-                    needs_update = True
+                if (not title or title == eng_title) and eng_title:
+                    translated_title = translator.translate_text(eng_title, lang_code)
+                    if translated_title and translated_title != eng_title:
+                        title = translated_title
+                        trans.title = title
+                        needs_update = True
+                if (not subtitle or subtitle == eng_subtitle) and eng_subtitle:
+                    translated_subtitle = translator.translate_text(eng_subtitle, lang_code)
+                    if translated_subtitle and translated_subtitle != eng_subtitle:
+                        subtitle = translated_subtitle
+                        trans.subtitle = subtitle
+                        needs_update = True
+                if (not body or body == eng_body) and eng_body:
+                    translated_body = translator.translate_text(eng_body, lang_code)
+                    if translated_body and translated_body != eng_body:
+                        body = translated_body
+                        trans.body = body
+                        needs_update = True
                 if needs_update:
                     try:
                         db.commit()
@@ -771,18 +777,24 @@ def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> di
                 # Backfill/repair any missing translation fields from ENG
                 if lang_code != "ENG":
                     needs_it_update = False
-                    if not item_title and eng_it_title:
-                        item_title = translator.translate_text(eng_it_title, lang_code)
-                        it_trans.title = item_title
-                        needs_it_update = True
-                    if not item_subtitle and eng_it_subtitle:
-                        item_subtitle = translator.translate_text(eng_it_subtitle, lang_code)
-                        it_trans.subtitle = item_subtitle
-                        needs_it_update = True
-                    if not item_body and eng_it_body:
-                        item_body = translator.translate_text(eng_it_body, lang_code)
-                        it_trans.body = item_body
-                        needs_it_update = True
+                    if (not item_title or item_title == eng_it_title) and eng_it_title:
+                        translated_title = translator.translate_text(eng_it_title, lang_code)
+                        if translated_title and translated_title != eng_it_title:
+                            item_title = translated_title
+                            it_trans.title = item_title
+                            needs_it_update = True
+                    if (not item_subtitle or item_subtitle == eng_it_subtitle) and eng_it_subtitle:
+                        translated_subtitle = translator.translate_text(eng_it_subtitle, lang_code)
+                        if translated_subtitle and translated_subtitle != eng_it_subtitle:
+                            item_subtitle = translated_subtitle
+                            it_trans.subtitle = item_subtitle
+                            needs_it_update = True
+                    if (not item_body or item_body == eng_it_body) and eng_it_body:
+                        translated_body = translator.translate_text(eng_it_body, lang_code)
+                        if translated_body and translated_body != eng_it_body:
+                            item_body = translated_body
+                            it_trans.body = item_body
+                            needs_it_update = True
                     if needs_it_update:
                         try:
                             db.commit()
