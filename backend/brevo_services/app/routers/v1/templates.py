@@ -1,5 +1,5 @@
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Header
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -14,10 +14,24 @@ router = APIRouter()
 @router.get("", response_model=List[schemas.TemplateResponse])
 def list_templates(
     include_archived: bool = False,
+    lang: Optional[str] = None,
+    accept_language: Optional[str] = Header(None),
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_current_user),
 ):
-    return crud.TemplateCRUD.get_all(db, include_archived=include_archived)
+    templates = crud.TemplateCRUD.get_all(db, include_archived=include_archived)
+    target_lang = lang or accept_language
+    if target_lang and target_lang.strip().lower() not in ("en", "eng"):
+        from ...translator import translate_text
+        res = []
+        for t in templates:
+            t_copy = schemas.TemplateResponse.model_validate(t)
+            t_copy.name = translate_text(t.name, target_lang) or t.name
+            t_copy.description = translate_text(t.description, target_lang) if t.description else None
+            t_copy.subject = translate_text(t.subject, target_lang) or t.subject
+            res.append(t_copy)
+        return res
+    return templates
 
 
 @router.post("/{template_id}/archive", response_model=schemas.TemplateResponse)

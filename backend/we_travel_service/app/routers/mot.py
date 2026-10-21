@@ -301,12 +301,24 @@ def public_confirm_payment(req: S.MOTConfirmPaymentRequest, db: Session = Depend
 # ════════════════════════════════════════════════════════════════════════
 @router.get("/admin/trips", response_model=list[S.MOTTripListItem],
             dependencies=[Depends(require_admin)])
-def admin_list_trips(db: Session = Depends(get_db)):
+def admin_list_trips(lang: Optional[str] = Query(None), db: Session = Depends(get_db)):
     rows = db.query(models.MOTTripConfig).order_by(
         models.MOTTripConfig.updated_at.desc().nullslast(),
         models.MOTTripConfig.created_at.desc().nullslast(),
     ).all()
-    return [S.MOTTripListItem(**svc.list_item(c)) for c in rows]
+    items = [svc.list_item(c) for c in rows]
+    if lang:
+        from ..utils.mot_translation import get_ready_mot_overlay, translate_mot_trip_list_item
+        translated = []
+        for item in items:
+            overlay = get_ready_mot_overlay(db, item["id"], lang, list_only=True)
+            if overlay:
+                item = {**item, **overlay}
+            else:
+                item = translate_mot_trip_list_item(db, item, lang)
+            translated.append(item)
+        items = translated
+    return [S.MOTTripListItem(**item) for item in items]
 
 
 @router.post("/admin/trips", response_model=S.MOTTripAdminOut,
@@ -328,8 +340,17 @@ def admin_create_trip(body: S.MOTTripCreate, db: Session = Depends(get_db)):
 
 @router.get("/admin/trips/{trip_id}", response_model=S.MOTTripAdminOut,
             dependencies=[Depends(require_admin)])
-def admin_get_trip(trip_id: str, db: Session = Depends(get_db)):
-    return S.MOTTripAdminOut(**svc.serialize_trip(_cfg_by_id(db, trip_id)))
+def admin_get_trip(trip_id: str, lang: Optional[str] = Query(None), db: Session = Depends(get_db)):
+    cfg = _cfg_by_id(db, trip_id)
+    data = svc.serialize_trip(cfg)
+    if lang:
+        from ..utils.mot_translation import get_ready_mot_overlay, translate_mot_trip_detail
+        overlay = get_ready_mot_overlay(db, cfg.id, lang)
+        if overlay:
+            data = {**data, **overlay}
+        else:
+            data = translate_mot_trip_detail(db, data, lang)
+    return S.MOTTripAdminOut(**data)
 
 
 @router.put("/admin/trips/{trip_id}", response_model=S.MOTTripAdminOut,
@@ -488,7 +509,9 @@ def admin_put_highlights(trip_id: str, rows: list[S.MOTHighlightIn], db: Session
             dependencies=[Depends(require_admin)])
 def admin_list_bookings(
     page: int = Query(1, ge=1), limit: int = Query(20, ge=1, le=100),
-    config_id: str | None = None, db: Session = Depends(get_db),
+    config_id: str | None = None,
+    lang: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
 ):
     q = db.query(models.MOTBooking)
     if config_id:
@@ -497,10 +520,16 @@ def admin_list_bookings(
     rows = (q.order_by(models.MOTBooking.created_at.desc().nullslast())
               .offset((page - 1) * limit).limit(limit).all())
     items = []
+    from ..utils.mot_translation import get_ready_mot_overlay
     for b in rows:
+        title = b.config.title if b.config else None
+        if lang and b.config:
+            overlay = get_ready_mot_overlay(db, b.config.id, lang, list_only=True)
+            if overlay and overlay.get("title"):
+                title = overlay["title"]
         items.append(S.MOTBookingListItem(
             id=b.id, reference=b.reference,
-            trip_title=b.config.title if b.config else None,
+            trip_title=title,
             customer_name=b.customer_name, customer_email=b.customer_email,
             start_date=b.start_date, num_pax=b.num_pax, currency=b.currency or "EUR",
             grand_total=b.grand_total or 0.0, paid_amount=b.paid_amount or 0.0,

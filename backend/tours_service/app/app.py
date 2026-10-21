@@ -253,6 +253,16 @@ async def lifespan(app: FastAPI):
             print(f"[Warning] Failed to migrate/seed decoupled CMS forms: {e}")
         finally:
             db.close()
+
+        # 4. Ensure Tours CMS sections and default copy are seeded
+        try:
+            db = SessionLocal()
+            from .seed_cms_content import seed_tours_cms
+            seed_tours_cms(db)
+        except Exception as e:
+            print(f"[Warning] Failed to seed Tours CMS sections: {e}")
+        finally:
+            db.close()
     except Exception as e:
         print(f"[Warning] Failed to initialize CMS translation migration: {e}")
 
