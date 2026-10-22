@@ -1479,6 +1479,9 @@ class MOTTripConfig(Base):
     pre_night_price_per_person = Column(Float, default=0.0)         # optional "extra night before the trip" price p.p.
     booking_conditions_json = Column(Text, nullable=True)          # {"lines": [...]}
     cancellation_terms_json = Column(Text, nullable=True)          # {"policy_lines": [...]}
+    included_json           = Column(Text, nullable=True)          # ["Guided architectural visits", ...]
+    not_included_json       = Column(Text, nullable=True)          # ["International flights", ...]
+    transportation          = Column(String(200), nullable=True)   # e.g. "Private Coach", "Flight, Train"
     payment_schedule_template_json = Column(Text, nullable=True)   # [{"name","kind","offset_days","percent"|"amount"}]
 
     # ── package-level selection: the customer picks one of these on the wizard;

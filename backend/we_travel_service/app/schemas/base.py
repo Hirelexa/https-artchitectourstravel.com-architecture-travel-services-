@@ -1461,6 +1461,18 @@ class CmsPageResponse(BaseModel):
         from_attributes = True
 
 
+class CmsPageCreate(BaseModel):
+    slug: str
+    title: Optional[str] = None
+    is_published: Optional[bool] = True
+
+
+class CmsPageUpdate(BaseModel):
+    slug: Optional[str] = None
+    title: Optional[str] = None
+    is_published: Optional[bool] = None
+
+
 class CmsFormFieldUpsert(BaseModel):
     name: Optional[str] = None
     label: Optional[str] = None

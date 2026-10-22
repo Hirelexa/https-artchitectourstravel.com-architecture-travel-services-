@@ -535,6 +535,47 @@ class CmsPageCRUD:
         return page
 
     @staticmethod
+    def create(db: Session, data: dict) -> models.CmsPage:
+        ensure_cms_schema(db)
+        slug = (data.get("slug") or "").strip().strip("/").lower()
+        if not slug:
+            raise ValueError("Page slug cannot be empty")
+        existing = CmsPageCRUD.get_by_slug(db, slug)
+        if existing:
+            raise ValueError(f"Page with slug '{slug}' already exists")
+        title = data.get("title")
+        is_published = data.get("is_published", True)
+        page = models.CmsPage(slug=slug, title=title, is_published=is_published)
+        db.add(page)
+        db.commit()
+        db.refresh(page)
+        return page
+
+    @staticmethod
+    def update(db: Session, page: models.CmsPage, data: dict) -> models.CmsPage:
+        ensure_cms_schema(db)
+        if "slug" in data and data["slug"]:
+            new_slug = data["slug"].strip().strip("/").lower()
+            if new_slug != page.slug:
+                existing = CmsPageCRUD.get_by_slug(db, new_slug)
+                if existing and existing.id != page.id:
+                    raise ValueError(f"Page with slug '{new_slug}' already exists")
+                page.slug = new_slug
+        if "title" in data:
+            page.title = data["title"]
+        if "is_published" in data:
+            page.is_published = data["is_published"]
+        db.commit()
+        db.refresh(page)
+        return page
+
+    @staticmethod
+    def delete(db: Session, page: models.CmsPage):
+        ensure_cms_schema(db)
+        db.delete(page)
+        db.commit()
+
+    @staticmethod
     def upsert_section(db: Session, page: models.CmsPage, section_key: str, data: dict, lang: str = "ENG") -> models.CmsSection:
         ensure_cms_schema(db)
         lang_code = normalize_cms_lang(lang)
@@ -3322,9 +3363,9 @@ def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> di
         
         trans = db.query(models.CmsSectionTranslation).filter_by(section_id=sec.id, language=lang_code).first()
         if trans:
-            title = trans.title
-            subtitle = trans.subtitle
-            body = trans.body
+            title = trans.title if trans.title is not None else sec.title
+            subtitle = trans.subtitle if trans.subtitle is not None else sec.subtitle
+            body = trans.body if trans.body is not None else sec.body
             if trans.image_url is not None:
                 image_url = trans.image_url
             else:
@@ -3383,9 +3424,9 @@ def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> di
             
             it_trans = db.query(models.CmsSectionItemTranslation).filter_by(item_id=item.id, language=lang_code).first()
             if it_trans:
-                item_title = it_trans.title
-                item_subtitle = it_trans.subtitle
-                item_body = it_trans.body
+                item_title = it_trans.title if it_trans.title is not None else item.title
+                item_subtitle = it_trans.subtitle if it_trans.subtitle is not None else item.subtitle
+                item_body = it_trans.body if it_trans.body is not None else item.body
                 if it_trans.image_url is not None:
                     item_image = it_trans.image_url
                 else:

@@ -1,10 +1,20 @@
+from __future__ import annotations
+DEFAULT_CANCELLATION_TERMS = [
+    "More than 90 days - 15% of the price",
+    "65 to 90 days - 25% of the price",
+    "32 to 64 days - 75% of the price",
+    "15 to 31 days - 85% of the price",
+    "7 to 14 days - 95% of the price",
+    "Less than 7 days - 100% of the price",
+    "Once air tickets are issued, they will generate 100% of the expenses, unless the rate permits changes or full or partial refunds.",
+]
+
 """Business logic for the standalone "Make Your Own Trip" (MOT) product.
 
 Pricing is server-authoritative and issued as a short-lived *quote token*
 (`mot_price_quotes`). Checkout references the quote id, so hotel / flight /
 add-on prices can never be tampered with from the client.
 """
-from __future__ import annotations
 
 import json
 import logging
@@ -107,7 +117,10 @@ def serialize_trip(cfg: models.MOTTripConfig) -> dict:
         "deposit_per_person": cfg.deposit_per_person or 0.0,
         "pre_night_price_per_person": cfg.pre_night_price_per_person or 0.0,
         "booking_conditions": _lines(cfg.booking_conditions_json),
-        "cancellation_terms": _lines(cfg.cancellation_terms_json),
+        "cancellation_terms": _lines(cfg.cancellation_terms_json) or list(DEFAULT_CANCELLATION_TERMS),
+        "included": _lines(getattr(cfg, "included_json", None)),
+        "not_included": _lines(getattr(cfg, "not_included_json", None)),
+        "transportation": getattr(cfg, "transportation", "") or "",
         "payment_schedule_template": _loads(cfg.payment_schedule_template_json, []),
         "packages": _packages(cfg),
         "duration_flex_days": int(getattr(cfg, "duration_flex_days", 0) or 0),
@@ -324,7 +337,7 @@ def derive_config_from_trip(db: Session, trip) -> models.MOTTripConfig:
         starting_price=starting_price,
         season_months_json=json.dumps(months or _DEFAULT_SEASON),
         start_weekdays_json=json.dumps(weekdays or _DEFAULT_WEEKDAYS),
-        booking_lead_days=14,
+        booking_lead_days=90,
         min_pax=trip.min_pax or 1,
         max_pax=trip.max_pax or 20,
         activity_level=models.ActivityLevel.MEDIUM,
@@ -332,7 +345,10 @@ def derive_config_from_trip(db: Session, trip) -> models.MOTTripConfig:
         deposit_per_person=deposit,
         pre_night_price_per_person=0.0,
         booking_conditions_json=json.dumps({"lines": trip_crud._metadata_string_list(meta.get("bookingConditions"))}),
-        cancellation_terms_json=json.dumps({"policy_lines": trip_crud._metadata_string_list(meta.get("cancellation"))}),
+        cancellation_terms_json=json.dumps({"policy_lines": trip_crud._metadata_string_list(meta.get("cancellation")) or DEFAULT_CANCELLATION_TERMS}),
+        included_json=json.dumps(trip_crud._metadata_string_list(meta.get("includedItems")) or (trip_crud._split_lines(trip.includes) if hasattr(trip, "includes") else [])),
+        not_included_json=json.dumps(trip_crud._metadata_string_list(meta.get("notIncludedItems")) or (trip_crud._split_lines(trip.excludes) if hasattr(trip, "excludes") else [])),
+        transportation=meta.get("transportation") or (meta.get("transport") and meta.get("transport")[0].get("mode") if isinstance(meta.get("transport"), list) and meta.get("transport") and isinstance(meta.get("transport")[0], dict) else None) or None,
         payment_schedule_template_json=json.dumps([
             {"name": "Hotels & flights", "kind": "at_reservation", "offset_days": 0},
             {"name": "Final balance", "kind": "final", "offset_days": 30},
