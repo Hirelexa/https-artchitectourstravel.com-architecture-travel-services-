@@ -1,5 +1,5 @@
-from typing import List
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, UploadFile, File
+from typing import List, Optional
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, UploadFile, File, Header
 
 from sqlalchemy.orm import Session
 
@@ -19,8 +19,20 @@ def _to_campaign_response(db: Session, obj: models.Campaign) -> schemas.Campaign
 
 
 @router.get("", response_model=List[schemas.CampaignResponse])
-def list_campaigns(db: Session = Depends(get_db), current_user: CurrentUser = Depends(get_current_user)):
-    return [_to_campaign_response(db, c) for c in crud.CampaignCRUD.get_all(db)]
+def list_campaigns(
+    lang: Optional[str] = None,
+    accept_language: Optional[str] = Header(None),
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(get_current_user),
+):
+    campaigns = [_to_campaign_response(db, c) for c in crud.CampaignCRUD.get_all(db)]
+    target_lang = lang or accept_language
+    if target_lang and target_lang.strip().lower() not in ("en", "eng"):
+        from ...translator import translate_text
+        for c in campaigns:
+            c.name = translate_text(c.name, target_lang) or c.name
+            c.subject = translate_text(c.subject, target_lang) or c.subject
+    return campaigns
 
 
 @router.post("", response_model=schemas.CampaignResponse, status_code=201)
