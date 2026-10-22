@@ -1,4 +1,6 @@
 import os
+import asyncio
+import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -66,6 +68,27 @@ async def lifespan(app: FastAPI):
             # CMS sections: language-independent structured media config
             # (trips home hero = one image / one video / three videos)
             conn.execute(text("ALTER TABLE we_travel.cms_sections ADD COLUMN IF NOT EXISTS media_json TEXT"))
+
+            # MOT & Booking notifications ledger
+            conn.execute(text("ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS source_language VARCHAR(16)"))
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS we_travel.booking_notifications (
+                    id VARCHAR PRIMARY KEY,
+                    booking_id VARCHAR NOT NULL,
+                    booking_type VARCHAR(20) DEFAULT 'regular',
+                    notification_type VARCHAR(50) NOT NULL,
+                    recipient_email VARCHAR(255) NOT NULL,
+                    reference_id VARCHAR(255),
+                    language VARCHAR(10) DEFAULT 'en',
+                    status VARCHAR(20) DEFAULT 'sent',
+                    error_message TEXT,
+                    sent_at TIMESTAMPTZ DEFAULT now()
+                )
+            """))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_we_travel_booking_notifications_booking_id ON we_travel.booking_notifications (booking_id)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_we_travel_booking_notifications_type ON we_travel.booking_notifications (notification_type)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_we_travel_booking_notifications_recipient ON we_travel.booking_notifications (recipient_email)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_we_travel_booking_notifications_ref ON we_travel.booking_notifications (reference_id)"))
 
             # Base backfill updates
             conn.execute(text("UPDATE we_travel.trips SET customizable = TRUE WHERE customizable IS NULL OR customizable = FALSE"))
@@ -259,8 +282,30 @@ async def lifespan(app: FastAPI):
             db.close()
     except Exception as init_err:
         print(f"[Warning] Lifespan database session initialization failed: {init_err}")
-        
+
+    async def _periodic_reminder_loop():
+        """Periodically sweeps 7-day pre-departure reminders and 7-day payment reminders."""
+        # Initial wait of 20 seconds after app startup
+        await asyncio.sleep(20)
+        while True:
+            try:
+                from .db_config import SessionLocal
+                from .services import EmailService
+                db = SessionLocal()
+                try:
+                    EmailService.run_all_scheduled_reminders(db, target_days=7)
+                finally:
+                    db.close()
+            except asyncio.CancelledError:
+                break
+            except Exception as loop_err:
+                logging.getLogger("uvicorn.error").warning("[Reminder Sweep] Error running scheduled reminders: %s", loop_err)
+            # Sweep every 1 hour (3600 seconds)
+            await asyncio.sleep(3600)
+
+    reminder_task = asyncio.create_task(_periodic_reminder_loop())
     yield
+    reminder_task.cancel()
 
 app = FastAPI(title="Artchitectours API", version="1.0.0", lifespan=lifespan)
 

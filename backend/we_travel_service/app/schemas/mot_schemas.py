@@ -136,7 +136,7 @@ class MOTTripWriteBase(BaseModel):
     starting_price: float = Field(0.0, ge=0.0)
     season_months: List[str] = []
     start_weekdays: List[str] = []
-    booking_lead_days: int = Field(0, ge=0, le=365)
+    booking_lead_days: int = Field(90, ge=0, le=365)
     min_pax: int = Field(1, ge=1, le=100)
     max_pax: int = Field(20, ge=1, le=100)
     activity_level: str = Field("MEDIUM", pattern=_ACTIVITY)
@@ -146,6 +146,9 @@ class MOTTripWriteBase(BaseModel):
     pre_night_price_per_person: float = Field(0.0, ge=0.0)
     booking_conditions: List[str] = []
     cancellation_terms: List[str] = []
+    included: List[str] = []
+    not_included: List[str] = []
+    transportation: Optional[str] = None
     payment_schedule_template: List[PaymentTemplateRow] = []
     packages: List[MOTPackageRow] = []
     duration_flex_days: int = Field(0, ge=0, le=60)
@@ -219,6 +222,9 @@ class MOTTripAdminOut(BaseModel):
     pre_night_price_per_person: float = 0.0
     booking_conditions: List[str] = []
     cancellation_terms: List[str] = []
+    included: List[str] = []
+    not_included: List[str] = []
+    transportation: Optional[str] = None
     payment_schedule_template: List[PaymentTemplateRow] = []
     packages: List[MOTPackageRow] = []
     duration_flex_days: int = 0
@@ -275,6 +281,9 @@ class MOTTripPublicOut(BaseModel):
     pre_night_price_per_person: float = 0.0
     booking_conditions: List[str] = []
     cancellation_terms: List[str] = []
+    included: List[str] = []
+    not_included: List[str] = []
+    transportation: Optional[str] = None
     packages: List[MOTPackageRow] = []
     duration_flex_days: int = 0
     extra_night_land_price_per_person: float = 0.0
@@ -550,6 +559,7 @@ class MOTCheckoutRequest(BaseModel):
     bank_return_url: Optional[str] = Field(None, max_length=1000)
     discount_code: Optional[str] = None
     promotion_password: Optional[str] = None
+    language: Optional[str] = Field("en", max_length=16)
 
     @field_validator("passengers")
     def _non_empty(cls, v):

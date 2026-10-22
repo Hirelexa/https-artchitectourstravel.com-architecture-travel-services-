@@ -239,6 +239,37 @@ def add_task(
     return TripCRUD.add_task(db, trip_id, data)
 
 
+@router.put("/{trip_id}/tasks/{task_id}", response_model=schemas.ParticipantTaskResponse)
+def update_task(
+    trip_id: str,
+    task_id: str,
+    data: schemas.ParticipantTaskUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if not TripCRUD.get_by_id(db, trip_id):
+        raise HTTPException(status_code=404, detail="Trip not found")
+    task = TripCRUD.get_task(db, trip_id, task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return TripCRUD.update_task(db, task, data.model_dump(exclude_unset=True))
+
+
+@router.delete("/{trip_id}/tasks/{task_id}", status_code=204)
+def delete_task(
+    trip_id: str,
+    task_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if not TripCRUD.get_by_id(db, trip_id):
+        raise HTTPException(status_code=404, detail="Trip not found")
+    task = TripCRUD.get_task(db, trip_id, task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail="Task not found")
+    TripCRUD.delete_task(db, task)
+
+
 @router.post("/{trip_id}/itinerary", response_model=schemas.ItineraryResponse, status_code=201)
 def add_itinerary_day(
     trip_id: str,
@@ -256,6 +287,37 @@ def get_itinerary(trip_id: str, db: Session = Depends(get_db)):
     if not TripCRUD.get_by_id(db, trip_id):
         raise HTTPException(status_code=404, detail="Trip not found")
     return ItineraryCRUD.get_by_trip(db, trip_id)
+
+
+@router.put("/{trip_id}/itinerary/{itinerary_id}", response_model=schemas.ItineraryResponse)
+def update_itinerary_day(
+    trip_id: str,
+    itinerary_id: str,
+    data: schemas.ItineraryUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if not TripCRUD.get_by_id(db, trip_id):
+        raise HTTPException(status_code=404, detail="Trip not found")
+    item = ItineraryCRUD.get_by_id(db, trip_id, itinerary_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Itinerary day not found")
+    return ItineraryCRUD.update(db, item, data.model_dump(exclude_unset=True))
+
+
+@router.delete("/{trip_id}/itinerary/{itinerary_id}", status_code=204)
+def delete_itinerary_day(
+    trip_id: str,
+    itinerary_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if not TripCRUD.get_by_id(db, trip_id):
+        raise HTTPException(status_code=404, detail="Trip not found")
+    item = ItineraryCRUD.get_by_id(db, trip_id, itinerary_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Itinerary day not found")
+    ItineraryCRUD.delete(db, item)
 
 
 def _require_admin(current_user: User):

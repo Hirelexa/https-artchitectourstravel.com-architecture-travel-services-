@@ -1,10 +1,20 @@
+from __future__ import annotations
+DEFAULT_CANCELLATION_TERMS = [
+    "More than 90 days - 15% of the price",
+    "65 to 90 days - 25% of the price",
+    "32 to 64 days - 75% of the price",
+    "15 to 31 days - 85% of the price",
+    "7 to 14 days - 95% of the price",
+    "Less than 7 days - 100% of the price",
+    "Once air tickets are issued, they will generate 100% of the expenses, unless the rate permits changes or full or partial refunds.",
+]
+
 """Business logic for the standalone "Make Your Own Trip" (MOT) product.
 
 Pricing is server-authoritative and issued as a short-lived *quote token*
 (`mot_price_quotes`). Checkout references the quote id, so hotel / flight /
 add-on prices can never be tampered with from the client.
 """
-from __future__ import annotations
 
 import json
 import logging
@@ -107,7 +117,10 @@ def serialize_trip(cfg: models.MOTTripConfig) -> dict:
         "deposit_per_person": cfg.deposit_per_person or 0.0,
         "pre_night_price_per_person": cfg.pre_night_price_per_person or 0.0,
         "booking_conditions": _lines(cfg.booking_conditions_json),
-        "cancellation_terms": _lines(cfg.cancellation_terms_json),
+        "cancellation_terms": _lines(cfg.cancellation_terms_json) or list(DEFAULT_CANCELLATION_TERMS),
+        "included": _lines(getattr(cfg, "included_json", None)),
+        "not_included": _lines(getattr(cfg, "not_included_json", None)),
+        "transportation": getattr(cfg, "transportation", "") or "",
         "payment_schedule_template": _loads(cfg.payment_schedule_template_json, []),
         "packages": _packages(cfg),
         "duration_flex_days": int(getattr(cfg, "duration_flex_days", 0) or 0),
@@ -324,7 +337,7 @@ def derive_config_from_trip(db: Session, trip) -> models.MOTTripConfig:
         starting_price=starting_price,
         season_months_json=json.dumps(months or _DEFAULT_SEASON),
         start_weekdays_json=json.dumps(weekdays or _DEFAULT_WEEKDAYS),
-        booking_lead_days=14,
+        booking_lead_days=90,
         min_pax=trip.min_pax or 1,
         max_pax=trip.max_pax or 20,
         activity_level=models.ActivityLevel.MEDIUM,
@@ -332,7 +345,10 @@ def derive_config_from_trip(db: Session, trip) -> models.MOTTripConfig:
         deposit_per_person=deposit,
         pre_night_price_per_person=0.0,
         booking_conditions_json=json.dumps({"lines": trip_crud._metadata_string_list(meta.get("bookingConditions"))}),
-        cancellation_terms_json=json.dumps({"policy_lines": trip_crud._metadata_string_list(meta.get("cancellation"))}),
+        cancellation_terms_json=json.dumps({"policy_lines": trip_crud._metadata_string_list(meta.get("cancellation")) or DEFAULT_CANCELLATION_TERMS}),
+        included_json=json.dumps(trip_crud._metadata_string_list(meta.get("includedItems")) or (trip_crud._split_lines(trip.includes) if hasattr(trip, "includes") else [])),
+        not_included_json=json.dumps(trip_crud._metadata_string_list(meta.get("notIncludedItems")) or (trip_crud._split_lines(trip.excludes) if hasattr(trip, "excludes") else [])),
+        transportation=meta.get("transportation") or (meta.get("transport") and meta.get("transport")[0].get("mode") if isinstance(meta.get("transport"), list) and meta.get("transport") and isinstance(meta.get("transport")[0], dict) else None) or None,
         payment_schedule_template_json=json.dumps([
             {"name": "Hotels & flights", "kind": "at_reservation", "offset_days": 0},
             {"name": "Final balance", "kind": "final", "offset_days": 30},
@@ -874,6 +890,7 @@ def checkout(db: Session, req: S.MOTCheckoutRequest,
         flight_mode=flight_mode,
         flight_notes=req.flight_notes,
         payment_plan=getattr(q_req, "payment_plan", "deposit"),
+        source_language=getattr(req, "language", None) or "en",
         status=models.MOTBookingStatus.RESERVED,
         payment_status="pending",
         approval_status="pending",
@@ -1010,6 +1027,25 @@ def send_mot_booking_emails(db: Session, booking: models.MOTBooking) -> None:
         selected_addons = _loads(booking.selected_addons_json, [])
         flights_data = _loads(booking.selected_flights_json, None)
         schedule_data = [_schedule_out(s).model_dump() for s in booking.schedule] if booking.schedule else []
+
+        # 0. Send Multilingual Booking Confirmation & Payment Receipt Emails
+        try:
+            EmailService.send_booking_confirmation(db, booking.id, booking_type="mot")
+        except Exception as exc:
+            logger.warning("Failed to send MOT booking confirmation email (%s): %s", booking.id, exc)
+
+        if (booking.paid_amount or 0.0) > 0 or booking.payment_status in ("paid", "deposit_paid"):
+            try:
+                EmailService.send_payment_receipt(
+                    db,
+                    booking_type="mot",
+                    booking_id=booking.id,
+                    amount_paid=booking.paid_amount,
+                    payment_method=booking.payment_provider or "card",
+                    transaction_id=booking.stripe_payment_intent_id,
+                )
+            except Exception as exc:
+                logger.warning("Failed to send MOT payment receipt email (%s): %s", booking.id, exc)
 
         # 1. Send Trip Ticket / Voucher Email
         trip_subj, trip_html = trip_ticket_email(
@@ -1615,17 +1651,19 @@ def run_schedule_reminders(db: Session, horizon_days: int = 5) -> dict:
         auto = bool(b and getattr(b, "auto_charge_enabled", False) and getattr(b, "stripe_payment_method_id", None))
         if EmailService and b and b.customer_email:
             try:
-                tail = (f"This amount will be charged automatically to your card on "
-                        f"{s.due_date.isoformat()}."
-                        if auto else
-                        f"Please make the payment by {s.due_date.isoformat()}.")
-                EmailService._send(
-                    to=b.customer_email,
-                    subject=f"Payment due for your trip {b.reference or ''}".strip(),
-                    body=(f"Hello {b.customer_name or ''},\n\n"
-                          f"A payment of {s.currency} {s.amount:.2f} for your trip "
-                          f"is due on {s.due_date.isoformat()}.\n{tail}\n\n"
-                          f"Reference: {b.reference}\n"),
+                due_dt = datetime.combine(s.due_date, datetime.min.time()) if s.due_date else None
+                EmailService.send_payment_reminder(
+                    db=db,
+                    booking_id=b.id,
+                    amount_due=s.amount,
+                    due_date=due_dt,
+                    currency=s.currency or b.currency or "EUR",
+                    installment_name=s.name or "Installment",
+                    is_auto_charge=auto,
+                    pending_balance=b.pending_balance,
+                    schedule_row_id=s.id,
+                    booking_type="mot",
+                    lang=b.source_language or "en",
                 )
             except Exception as exc:  # noqa: BLE001
                 logger.warning("MOT reminder email failed (%s): %s", b.id if b else "?", exc)

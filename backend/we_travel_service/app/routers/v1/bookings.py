@@ -139,3 +139,16 @@ def get_invoice(
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
     return invoice
+
+
+@router.post("/run-reminders")
+def trigger_scheduled_reminders(
+    target_days: int = 7,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role != UserRole.ADMIN:
+        raise HTTPException(status_code=403, detail="Admin only")
+    from ...services import EmailService
+    return EmailService.run_all_scheduled_reminders(db, target_days=target_days)
+
