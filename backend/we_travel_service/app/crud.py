@@ -535,6 +535,47 @@ class CmsPageCRUD:
         return page
 
     @staticmethod
+    def create(db: Session, data: dict) -> models.CmsPage:
+        ensure_cms_schema(db)
+        slug = (data.get("slug") or "").strip().strip("/").lower()
+        if not slug:
+            raise ValueError("Page slug cannot be empty")
+        existing = CmsPageCRUD.get_by_slug(db, slug)
+        if existing:
+            raise ValueError(f"Page with slug '{slug}' already exists")
+        title = data.get("title")
+        is_published = data.get("is_published", True)
+        page = models.CmsPage(slug=slug, title=title, is_published=is_published)
+        db.add(page)
+        db.commit()
+        db.refresh(page)
+        return page
+
+    @staticmethod
+    def update(db: Session, page: models.CmsPage, data: dict) -> models.CmsPage:
+        ensure_cms_schema(db)
+        if "slug" in data and data["slug"]:
+            new_slug = data["slug"].strip().strip("/").lower()
+            if new_slug != page.slug:
+                existing = CmsPageCRUD.get_by_slug(db, new_slug)
+                if existing and existing.id != page.id:
+                    raise ValueError(f"Page with slug '{new_slug}' already exists")
+                page.slug = new_slug
+        if "title" in data:
+            page.title = data["title"]
+        if "is_published" in data:
+            page.is_published = data["is_published"]
+        db.commit()
+        db.refresh(page)
+        return page
+
+    @staticmethod
+    def delete(db: Session, page: models.CmsPage):
+        ensure_cms_schema(db)
+        db.delete(page)
+        db.commit()
+
+    @staticmethod
     def upsert_section(db: Session, page: models.CmsPage, section_key: str, data: dict, lang: str = "ENG") -> models.CmsSection:
         ensure_cms_schema(db)
         lang_code = normalize_cms_lang(lang)
@@ -912,12 +953,21 @@ class TripCRUD:
 
     @staticmethod
     def update(db: Session, trip: models.Trip, data: dict) -> models.Trip:
+        new_id = data.pop("new_id", None)
+        if new_id and new_id != trip.id:
+            existing = db.query(models.Trip).filter(models.Trip.id == new_id).first()
+            if existing:
+                from fastapi import HTTPException
+                raise HTTPException(status_code=400, detail=f"Trip ID '{new_id}' is already taken.")
+            trip.id = new_id
+
         for k, v in data.items():
             if k == "status" and v:
                 val = v.value if hasattr(v, "value") else v
                 if isinstance(val, str):
                     v = val.upper()
-            setattr(trip, k, v)
+            if hasattr(trip, k):
+                setattr(trip, k, v)
         db.commit()
         db.refresh(trip)
         return trip
@@ -1000,6 +1050,28 @@ class TripCRUD:
         db.commit()
         db.refresh(db_task)
         return db_task
+
+    @staticmethod
+    def get_task(db: Session, trip_id: str, task_id: str) -> Optional[models.ParticipantTask]:
+        return (
+            db.query(models.ParticipantTask)
+            .filter(models.ParticipantTask.id == task_id, models.ParticipantTask.trip_id == trip_id)
+            .first()
+        )
+
+    @staticmethod
+    def update_task(db: Session, task: models.ParticipantTask, data: dict) -> models.ParticipantTask:
+        for k, v in data.items():
+            if hasattr(task, k):
+                setattr(task, k, v)
+        db.commit()
+        db.refresh(task)
+        return task
+
+    @staticmethod
+    def delete_task(db: Session, task: models.ParticipantTask):
+        db.delete(task)
+        db.commit()
 
 
 # ════════════════════════════════════════
@@ -1084,12 +1156,34 @@ class ItineraryCRUD:
         )
 
     @staticmethod
+    def get_by_id(db: Session, trip_id: str, itinerary_id: str) -> Optional[models.Itinerary]:
+        return (
+            db.query(models.Itinerary)
+            .filter(models.Itinerary.trip_id == trip_id, models.Itinerary.id == itinerary_id)
+            .first()
+        )
+
+    @staticmethod
     def create(db: Session, trip_id: str, data: dict) -> models.Itinerary:
         item = models.Itinerary(trip_id=trip_id, **data)
         db.add(item)
         db.commit()
         db.refresh(item)
         return item
+
+    @staticmethod
+    def update(db: Session, item: models.Itinerary, data: dict) -> models.Itinerary:
+        for k, v in data.items():
+            if v is not None:
+                setattr(item, k, v)
+        db.commit()
+        db.refresh(item)
+        return item
+
+    @staticmethod
+    def delete(db: Session, item: models.Itinerary):
+        db.delete(item)
+        db.commit()
 
 
 # ════════════════════════════════════════
@@ -3269,9 +3363,9 @@ def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> di
         
         trans = db.query(models.CmsSectionTranslation).filter_by(section_id=sec.id, language=lang_code).first()
         if trans:
-            title = trans.title
-            subtitle = trans.subtitle
-            body = trans.body
+            title = trans.title if trans.title is not None else sec.title
+            subtitle = trans.subtitle if trans.subtitle is not None else sec.subtitle
+            body = trans.body if trans.body is not None else sec.body
             if trans.image_url is not None:
                 image_url = trans.image_url
             else:
@@ -3330,9 +3424,9 @@ def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> di
             
             it_trans = db.query(models.CmsSectionItemTranslation).filter_by(item_id=item.id, language=lang_code).first()
             if it_trans:
-                item_title = it_trans.title
-                item_subtitle = it_trans.subtitle
-                item_body = it_trans.body
+                item_title = it_trans.title if it_trans.title is not None else item.title
+                item_subtitle = it_trans.subtitle if it_trans.subtitle is not None else item.subtitle
+                item_body = it_trans.body if it_trans.body is not None else item.body
                 if it_trans.image_url is not None:
                     item_image = it_trans.image_url
                 else:

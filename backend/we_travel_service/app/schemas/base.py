@@ -313,9 +313,16 @@ class ParticipantTaskBase(BaseModel):
     title: str
     description: Optional[str] = None
     is_mandatory: Optional[bool] = False
+    stage: Optional[str] = "registration"
 
 class ParticipantTaskCreate(ParticipantTaskBase):
     pass
+
+class ParticipantTaskUpdate(BaseModel):
+    title: Optional[str] = None
+    description: Optional[str] = None
+    is_mandatory: Optional[bool] = None
+    stage: Optional[str] = None
 
 class ParticipantTaskResponse(ParticipantTaskBase):
     id: str
@@ -369,6 +376,8 @@ class TripUpdate(BaseModel):
     customizable: Optional[bool] = None
     duration: Optional[str] = None
     waitlist_enabled: Optional[bool] = None
+    trip_ref: Optional[str] = None
+    new_id: Optional[str] = None
 
 class TripResponse(TripBase):
     id: str
@@ -514,6 +523,12 @@ class ItineraryDocResponse(BaseModel):
 class ItineraryCreate(BaseModel):
     day_number: int
     title: str
+    description: Optional[str] = None
+    overnight_city: Optional[str] = None
+
+class ItineraryUpdate(BaseModel):
+    day_number: Optional[int] = None
+    title: Optional[str] = None
     description: Optional[str] = None
     overnight_city: Optional[str] = None
 
@@ -1444,6 +1459,18 @@ class CmsPageResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class CmsPageCreate(BaseModel):
+    slug: str
+    title: Optional[str] = None
+    is_published: Optional[bool] = True
+
+
+class CmsPageUpdate(BaseModel):
+    slug: Optional[str] = None
+    title: Optional[str] = None
+    is_published: Optional[bool] = None
 
 
 class CmsFormFieldUpsert(BaseModel):

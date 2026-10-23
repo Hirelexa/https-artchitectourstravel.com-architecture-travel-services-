@@ -211,3 +211,95 @@ def duplicate_doc(
         raise HTTPException(status_code=404, detail="Itinerary not found")
     new_doc = ItineraryDocCRUD.duplicate(db, doc)
     return _fmt(db, new_doc)
+
+
+@router.post("/extract-site")
+def extract_site_info(
+    data: dict,
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_optional_user),
+):
+    url = (data.get("url") or "").strip()
+    if not url:
+        raise HTTPException(status_code=400, detail="URL is required")
+
+    lower = url.lower()
+    if any(lower.endswith(ext) for ext in [".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif", ".svg"]):
+        return {
+            "title": "",
+            "description": "",
+            "images": [url],
+            "url": url,
+            "success": True
+        }
+
+    fetch_url = url
+    if not fetch_url.startswith("http://") and not fetch_url.startswith("https://"):
+        fetch_url = "https://" + fetch_url
+
+    images = []
+    title = ""
+    description = ""
+    address = ""
+    phone = ""
+
+    try:
+        import requests
+        from bs4 import BeautifulSoup
+        from urllib.parse import urljoin, urlparse
+        import urllib3
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+        headers = {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        }
+        resp = requests.get(fetch_url, headers=headers, timeout=8, verify=False)
+        if resp.status_code == 200:
+            soup = BeautifulSoup(resp.text, "html.parser")
+            og_title = soup.find("meta", property="og:title") or soup.find("meta", attrs={"name": "twitter:title"})
+            if og_title and og_title.get("content"):
+                title = og_title["content"].strip()
+            elif soup.title and soup.title.string:
+                title = soup.title.string.strip()
+
+            og_desc = soup.find("meta", property="og:description") or soup.find("meta", attrs={"name": "description"})
+            if og_desc and og_desc.get("content"):
+                description = og_desc["content"].strip()
+
+            og_img = soup.find("meta", property="og:image") or soup.find("meta", attrs={"name": "twitter:image"})
+            if og_img and og_img.get("content"):
+                img_candidate = urljoin(fetch_url, og_img["content"].strip())
+                if img_candidate not in images:
+                    images.append(img_candidate)
+
+            for img_tag in soup.find_all("img"):
+                src = img_tag.get("src") or img_tag.get("data-src") or img_tag.get("srcset")
+                if src:
+                    if " " in src:
+                        src = src.split(" ")[0]
+                    full_src = urljoin(fetch_url, src.strip())
+                    if full_src.startswith("http") and not any(ic in full_src.lower() for ic in ["icon", "logo", "tracker", "1x1", "pixel", "svg", "badge"]):
+                        if full_src not in images:
+                            images.append(full_src)
+                    if len(images) >= 6:
+                        break
+    except Exception as e:
+        print(f"Failed to scrape website {url}: {e}")
+
+    if not images:
+        images = [
+            "/destinations/architecture_trip.jpg",
+            "/destinations/trip-copenhagen.jpg"
+        ]
+
+    return {
+        "title": title,
+        "description": description,
+        "address": address,
+        "phone": phone,
+        "website": fetch_url,
+        "images": images,
+        "url": fetch_url,
+        "success": True
+    }
+

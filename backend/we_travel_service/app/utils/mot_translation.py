@@ -38,7 +38,7 @@ def normalize_language(lang: Optional[str]) -> Optional[str]:
 
 def _extract_all_translatable_strings(detail: dict) -> list[str]:
     vals: list[str] = []
-    for k in ("title", "destination", "country", "summary"):
+    for k in ("title", "destination", "country", "summary", "transportation"):
         v = detail.get(k)
         if isinstance(v, str) and v.strip():
             vals.append(v)
@@ -46,6 +46,12 @@ def _extract_all_translatable_strings(detail: dict) -> list[str]:
         if isinstance(c, str) and c.strip():
             vals.append(c)
     for c in detail.get("cancellation_terms") or []:
+        if isinstance(c, str) and c.strip():
+            vals.append(c)
+    for c in detail.get("included") or []:
+        if isinstance(c, str) and c.strip():
+            vals.append(c)
+    for c in detail.get("not_included") or []:
         if isinstance(c, str) and c.strip():
             vals.append(c)
     for p in detail.get("packages") or []:
@@ -91,7 +97,7 @@ def build_mot_overlay(db: Session, english_detail: dict, store_lang: str) -> dic
         return t_map.get(val, val)
 
     overlay: dict = {}
-    for k in ("title", "destination", "country", "summary"):
+    for k in ("title", "destination", "country", "summary", "transportation"):
         if k in english_detail and english_detail[k] is not None:
             overlay[k] = _t(english_detail[k])
 

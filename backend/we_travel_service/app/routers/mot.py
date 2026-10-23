@@ -82,7 +82,7 @@ def _apply_write(db: Session, cfg: models.MOTTripConfig, body: S.MOTTripWriteBas
         "deposit_per_person", "pre_night_price_per_person", "is_mot_enabled",
         "duration_flex_days", "extra_night_land_price_per_person",
         "flight_service_fee", "flight_card_fee_percent",
-        "co2_min_amount", "co2_max_amount",
+        "co2_min_amount", "co2_max_amount", "transportation",
     }
     for key in simple & data.keys():
         setattr(cfg, key, data[key])
@@ -107,6 +107,10 @@ def _apply_write(db: Session, cfg: models.MOTTripConfig, body: S.MOTTripWriteBas
         cfg.booking_conditions_json = json.dumps({"lines": data["booking_conditions"]})
     if "cancellation_terms" in data:
         cfg.cancellation_terms_json = json.dumps({"policy_lines": data["cancellation_terms"]})
+    if "included" in data:
+        cfg.included_json = json.dumps(data["included"])
+    if "not_included" in data:
+        cfg.not_included_json = json.dumps(data["not_included"])
     if "hotels" in data:
         cfg.hotels_json = json.dumps([
             h.model_dump(mode="json") if hasattr(h, "model_dump") else h
@@ -435,7 +439,7 @@ def admin_put_addons(trip_id: str, rows: list[S.MOTAddonIn], db: Session = Depen
             setattr(target, k, getattr(r, k))
         target.pricing_type = models.AddonPricingType(r.pricing_type)
         target.category = models.AddonCategory(r.category)
-        target.sort_order = r.sort_order or i
+        target.sort_order = r.sort_order if r.sort_order is not None else i
     db.commit()
     db.refresh(cfg)
     try:

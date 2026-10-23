@@ -57,9 +57,29 @@ def update_post(
 
 
 # ─── CMS Pages (generic page/section content, e.g. homepage hero) ─────
+SYSTEM_PAGES = {
+    "home", "trips", "club", "services", "about", "contact",
+    "global-header", "global-footer", "calendar", "discounts",
+    "tailor-made", "workshops", "talks", "csr", "events", "tour-packages"
+}
+
 @router.get("/pages", response_model=List[schemas.CmsPageResponse])
 def list_cms_pages(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     return CmsPageCRUD.get_all(db)
+
+
+@router.post("/pages", response_model=schemas.CmsPageResponse, status_code=201)
+def create_cms_page(
+    data: schemas.CmsPageCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    try:
+        page = CmsPageCRUD.create(db, data.model_dump())
+        from ...crud import get_translated_page_dict
+        return get_translated_page_dict(db, page, "ENG")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
 
 
 @router.get("/pages/{slug}", response_model=schemas.CmsPageResponse)
@@ -69,6 +89,38 @@ def get_cms_page(slug: str, lang: str = "ENG", db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Page not found")
     from ...crud import get_translated_page_dict
     return get_translated_page_dict(db, page, lang)
+
+
+@router.put("/pages/{slug}", response_model=schemas.CmsPageResponse)
+def update_cms_page(
+    slug: str,
+    data: schemas.CmsPageUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    page = CmsPageCRUD.get_by_slug(db, slug)
+    if not page:
+        raise HTTPException(status_code=404, detail="Page not found")
+    try:
+        page = CmsPageCRUD.update(db, page, data.model_dump(exclude_none=True))
+        from ...crud import get_translated_page_dict
+        return get_translated_page_dict(db, page, "ENG")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.delete("/pages/{slug}", status_code=204)
+def delete_cms_page(
+    slug: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    if slug.lower() in SYSTEM_PAGES:
+        raise HTTPException(status_code=400, detail=f"Cannot delete system page '{slug}'")
+    page = CmsPageCRUD.get_by_slug(db, slug)
+    if not page:
+        raise HTTPException(status_code=404, detail="Page not found")
+    CmsPageCRUD.delete(db, page)
 
 
 @router.put("/pages/{slug}/sections/{section_key}", response_model=schemas.CmsSectionResponse)

@@ -307,6 +307,7 @@ class ParticipantTask(Base):
     title        = Column(String)
     description  = Column(Text, nullable=True)
     is_mandatory = Column(Boolean, default=False)
+    stage        = Column(String(50), default="registration")
 
     trip = relationship("Trip", back_populates="tasks")
 
@@ -440,6 +441,30 @@ class Refund(Base):
     status     = Column(String, default="pending")
 
     payment = relationship("Payment", back_populates="refunds")
+
+
+class BookingNotification(Base):
+    """Ledger of transactional / reminder emails sent for bookings (both regular trips
+    and Make Your Own Trip). Guarantees strict deduplication across retries, background
+    sweeps, and rescheduled trips."""
+    __tablename__ = "booking_notifications"
+    __table_args__ = (
+        UniqueConstraint(
+            "booking_id", "notification_type", "reference_id", "recipient_email",
+            name="uq_booking_notification_ledger",
+        ),
+    )
+
+    id                = Column(String, primary_key=True, default=generate_uuid)
+    booking_id        = Column(String, index=True, nullable=False)
+    booking_type      = Column(String(20), default="regular")  # "regular" or "mot"
+    notification_type = Column(String(50), index=True, nullable=False)  # "booking_confirmation", "payment_receipt", "payment_reminder", "departure_reminder_7d"
+    recipient_email   = Column(String(255), index=True, nullable=False)
+    reference_id      = Column(String(255), index=True, nullable=True)  # payment_id, schedule_row_id, or departure_date string "YYYY-MM-DD"
+    language          = Column(String(10), default="en")
+    status            = Column(String(20), default="sent")  # "sent" or "failed"
+    error_message     = Column(Text, nullable=True)
+    sent_at           = Column(DateTime(timezone=True), server_default=func.now())
 
 
 class SupplierPayment(Base):
@@ -1454,6 +1479,9 @@ class MOTTripConfig(Base):
     pre_night_price_per_person = Column(Float, default=0.0)         # optional "extra night before the trip" price p.p.
     booking_conditions_json = Column(Text, nullable=True)          # {"lines": [...]}
     cancellation_terms_json = Column(Text, nullable=True)          # {"policy_lines": [...]}
+    included_json           = Column(Text, nullable=True)          # ["Guided architectural visits", ...]
+    not_included_json       = Column(Text, nullable=True)          # ["International flights", ...]
+    transportation          = Column(String(200), nullable=True)   # e.g. "Private Coach", "Flight, Train"
     payment_schedule_template_json = Column(Text, nullable=True)   # [{"name","kind","offset_days","percent"|"amount"}]
 
     # ── package-level selection: the customer picks one of these on the wizard;
@@ -1584,6 +1612,7 @@ class MOTBooking(Base):
     customer_name          = Column(String(200), nullable=True)
     customer_email         = Column(String(200), nullable=True)
     customer_phone         = Column(String(60), nullable=True)
+    source_language        = Column(String(16), nullable=True)
 
     start_date             = Column(DateTime(timezone=True), nullable=False)
     end_date               = Column(DateTime(timezone=True), nullable=False)

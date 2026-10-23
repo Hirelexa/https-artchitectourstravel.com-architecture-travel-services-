@@ -276,3 +276,20 @@ def mot_payment_schedule_reminders():
             print(f"[Worker] MOT reminders: {result}")
     finally:
         db.close()
+
+
+@celery.task(name="tasks.scheduled_departure_and_payment_reminders")
+def scheduled_departure_and_payment_reminders():
+    """Beat-scheduled: sweeps 7-day pre-departure reminders and 7-day payment reminders."""
+    from backend.we_travel_service.app.db_config import SessionLocal as WTSessionLocal
+    from backend.we_travel_service.app.services import EmailService
+
+    db = WTSessionLocal()
+    try:
+        result = EmailService.run_all_scheduled_reminders(db, target_days=7)
+        print(f"[Worker] Scheduled reminders result: {result}")
+    except Exception as e:
+        print(f"[Worker] Error running scheduled reminders: {e}")
+    finally:
+        db.close()
+
