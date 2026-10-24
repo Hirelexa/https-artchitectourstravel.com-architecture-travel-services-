@@ -25,4 +25,10 @@ def build_credentials() -> dict:
             "Aramix credentials missing — set ARAMIX_AGENCY_ID / ARAMIX_USER_ID / "
             "ARAMIX_PASSWORD in .env (TEST credentials from Servivuelo)."
         )
-    return {"AgencyID": agency, "UserID": user, "Password": password}
+    try:
+        agency_id = int(agency)
+        user_id = int(user)
+    except (ValueError, TypeError):
+        agency_id = agency
+        user_id = user
+    return {"AgencyID": agency_id, "UserID": user_id, "Password": str(password)}
