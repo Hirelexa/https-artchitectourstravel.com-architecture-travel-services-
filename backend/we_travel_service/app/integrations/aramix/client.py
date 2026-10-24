@@ -10,6 +10,7 @@ The zeep client is built lazily and cached — importing this module never touch
 the network, so the app boots even when Aramix is unreachable/unconfigured.
 """
 import logging
+import os
 import threading
 
 from ...config import settings
@@ -39,10 +40,16 @@ def _build_zeep_client():
         operation_timeout=settings.ARAMIX_TIMEOUT_SECONDS,
     )
     zsettings = ZeepSettings(strict=False, xml_huge_tree=True)
+    local_wsdl = os.path.join(os.path.dirname(__file__), "ServiceAereo.wsdl")
+    wsdl_source = local_wsdl if os.path.exists(local_wsdl) else (settings.ARAMIX_WSDL_URL or "https://wspublico.aramix.es/v1_0/ServiceAereo.svc?singleWsdl")
     try:
-        client = Client(settings.ARAMIX_WSDL_URL, transport=transport, settings=zsettings)
+        client = Client(wsdl_source, transport=transport, settings=zsettings)
     except Exception as exc:
-        raise AramixUnavailable(f"could not load Aramix WSDL ({settings.ARAMIX_WSDL_URL}): {exc}")
+        fallback_url = "https://wspublico.aramix.es/v1_0/ServiceAereo.svc?singleWsdl"
+        try:
+            client = Client(fallback_url, transport=transport, settings=zsettings)
+        except Exception:
+            raise AramixUnavailable(f"could not load Aramix WSDL ({wsdl_source}): {exc}")
 
     try:
         client.service._binding_options["address"] = settings.ARAMIX_SERVICE_URL
