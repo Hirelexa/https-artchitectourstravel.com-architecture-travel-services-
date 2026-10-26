@@ -99,6 +99,14 @@ def create_booking(booking_data: schemas.BookingCreateSchema, db: Session = Depe
 
     total_price = (base_price * passenger_count) + addon_total
 
+    # Enforce minimum 20-day booking advance requirement
+    min_date = date.today() + timedelta(days=20)
+    if start_date_val and start_date_val < min_date:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Bookings must be made at least 20 days in advance. Earliest available date is {min_date.isoformat()}."
+        )
+
     # 2. Lock slots in Catalogue Service
     try:
         lock_response = httpx.put(

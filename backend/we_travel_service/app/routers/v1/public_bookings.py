@@ -223,6 +223,32 @@ def create_public_booking(
         raise HTTPException(status_code=404, detail="Trip not found")
 
     tour = _get_or_create_tour(db, trip, data.travelers, data.tourId, data.departureDate)
+
+    # Enforce minimum 20-day booking advance requirement
+    today_date = datetime.utcnow().date()
+    min_advance_date = today_date + timedelta(days=20)
+    dep_date_to_check = None
+    if data.departureDate:
+        try:
+            dep_date_to_check = datetime.fromisoformat(data.departureDate.replace("Z", "+00:00")).date()
+        except Exception:
+            try:
+                dep_date_to_check = datetime.strptime(data.departureDate[:10], "%Y-%m-%d").date()
+            except Exception:
+                pass
+    elif tour and tour.departure_date:
+        dep_date_to_check = (
+            tour.departure_date.date()
+            if isinstance(tour.departure_date, datetime)
+            else tour.departure_date
+        )
+
+    if dep_date_to_check and dep_date_to_check < min_advance_date:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Bookings must be made at least 20 days in advance. Earliest available date is {min_advance_date.isoformat()}."
+        )
+
     if (tour.available_slots - tour.booked_slots) < data.travelers:
         raise HTTPException(status_code=400, detail="Not enough slots available for this departure")
 
