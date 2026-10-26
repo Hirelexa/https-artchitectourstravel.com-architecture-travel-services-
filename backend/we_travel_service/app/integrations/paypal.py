@@ -2,6 +2,7 @@ import logging
 import threading
 import time
 import uuid
+from typing import Optional
 
 import httpx
 
@@ -108,13 +109,16 @@ class PayPalClient:
         raise PayPalUnavailableError(f"PayPal did not respond ({type(last_error).__name__})") from last_error
 
     @classmethod
-    def create_order(cls, amount: float, currency: str = "USD") -> dict:
+    def create_order(cls, amount: float, currency: str = "USD", custom_id: Optional[str] = None) -> dict:
+        unit = {"amount": {"currency_code": currency, "value": f"{amount:.2f}"}}
+        if custom_id:
+            unit["custom_id"] = str(custom_id)
         resp = cls._request(
             "POST", "/v2/checkout/orders",
             request_id=uuid.uuid4().hex,
             json={
                 "intent": "CAPTURE",
-                "purchase_units": [{"amount": {"currency_code": currency, "value": f"{amount:.2f}"}}],
+                "purchase_units": [unit],
             },
         )
         resp.raise_for_status()
