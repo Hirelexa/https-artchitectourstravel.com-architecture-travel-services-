@@ -304,6 +304,85 @@ def translate_trip_list_item(db: Session, trip: dict, lang: str | None) -> dict:
                 m["value"] = translate_text(db, m.get("value"), lang)
     return trip
 
+_TASK_TRANSLATIONS = {
+    "es": {
+        "Participant information": "Información de los participantes",
+        "Passport document picture": "Foto del documento de pasaporte",
+        "Right after checkout": "Justo después del pago",
+        "Tell us about you": "Cuéntanos sobre ti",
+        "What is your relation with architecture ?": "¿Cuál es su relación con la arquitectura?",
+        "I am an active Architect": "Soy un arquitecto en activo",
+        "I am a retired Architect": "Soy un arquitecto jubilado",
+        "I am an Architecture lover": "Soy un amante de la arquitectura",
+        "What is your highlight of the itinerary ?": "¿Cuál es su momento destacado del itinerario?",
+        "Are you confortable in english ?": "¿Se siente cómodo en inglés?",
+        "English is not a problem for me": "El inglés no es un problema para mí",
+        "I can understand english": "Puedo entender inglés",
+        "Not at all": "Para nada",
+        "Tell us about your health": "Cuéntanos sobre tu salud",
+        "Do you have mobility difficulties ?": "¿Tiene dificultades de movilidad?",
+        "Do you have any dietary restrictions ?": "¿Tiene alguna restricción dietética?",
+        "Do you have any health problems ?": "¿Tiene algún problema de salud?",
+        "Do you want to share an emergency contact ?": "¿Desea compartir un contacto de emergencia?",
+    },
+    "fr": {
+        "Participant information": "Informations sur les participants",
+        "Passport document picture": "Photo du passeport",
+        "Right after checkout": "Juste après la réservation",
+        "Tell us about you": "Parlez-nous de vous",
+        "What is your relation with architecture ?": "Quelle est votre relation avec l'architecture ?",
+        "I am an active Architect": "Je suis un architecte en activité",
+        "I am a retired Architect": "Je suis un architecte à la retraite",
+        "I am an Architecture lover": "Je suis un passionné d'architecture",
+        "What is your highlight of the itinerary ?": "Quel est votre coup de cœur de l'itinéraire ?",
+        "Are you confortable in english ?": "Êtes-vous à l'aise en anglais ?",
+        "English is not a problem for me": "L'anglais n'est pas un problème pour moi",
+        "I can understand english": "Je comprends l'anglais",
+        "Not at all": "Pas du tout",
+        "Tell us about your health": "Parlez-nous de votre santé",
+        "Do you have mobility difficulties ?": "Avez-vous des difficultés de mobilité ?",
+        "Do you have any dietary restrictions ?": "Avez-vous des restrictions alimentaires ?",
+        "Do you have any health problems ?": "Avez-vous des problèmes de santé ?",
+        "Do you want to share an emergency contact ?": "Souhaitez-vous partager un contact d'urgence ?",
+    },
+}
+
+def translate_task_string(db: Session, text: str | None, lang: str | None) -> str | None:
+    if not text or not lang:
+        return text
+    target = SUPPORTED_LANGUAGES.get(lang.lower(), lang.lower())
+    match = _TASK_TRANSLATIONS.get(target, {}).get(text.strip())
+    if match:
+        return match
+    return translate_text(db, text, lang)
+
+def translate_post_booking_tasks(db: Session, tasks: list, lang: str | None) -> list:
+    if not lang or not tasks:
+        return tasks
+    translated_tasks = []
+    for task in tasks:
+        if isinstance(task, dict):
+            t_copy = dict(task)
+            t_copy["title"] = translate_task_string(db, task.get("title"), lang)
+            t_copy["subtitle"] = translate_task_string(db, task.get("subtitle"), lang)
+            t_copy["dueText"] = translate_task_string(db, task.get("dueText"), lang)
+            if "questions" in task and isinstance(task["questions"], list):
+                translated_qs = []
+                for q in task["questions"]:
+                    if isinstance(q, dict):
+                        q_copy = dict(q)
+                        q_copy["label"] = translate_task_string(db, q.get("label"), lang)
+                        if "options" in q and isinstance(q["options"], list):
+                            q_copy["options"] = [translate_task_string(db, opt, lang) for opt in q["options"]]
+                        translated_qs.append(q_copy)
+                    else:
+                        translated_qs.append(q)
+                t_copy["questions"] = translated_qs
+            translated_tasks.append(t_copy)
+        else:
+            translated_tasks.append(task)
+    return translated_tasks
+
 def translate_trip_detail(db: Session, trip: dict, lang: str | None) -> dict:
     if not lang:
         return trip
@@ -333,6 +412,9 @@ def translate_trip_detail(db: Session, trip: dict, lang: str | None) -> dict:
     for field in ["bookingConditions", "cancellation", "included", "notIncluded", "addons"]:
         if field in trip and isinstance(trip[field], list):
             trip[field] = [translate_text(db, item, lang) for item in trip[field]]
+
+    if "postBookingTasks" in trip and isinstance(trip["postBookingTasks"], list):
+        trip["postBookingTasks"] = translate_post_booking_tasks(db, trip["postBookingTasks"], lang)
 
     return trip
 

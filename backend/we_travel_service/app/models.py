@@ -49,6 +49,16 @@ class PackageType(str, enum.Enum):
     SHARED = "Shared"
     PRIVATE = "Private"
 
+    @classmethod
+    def _missing_(cls, value):
+        if isinstance(value, str):
+            val_upper = value.upper()
+            if val_upper == "SHARED":
+                return cls.SHARED
+            if val_upper == "PRIVATE":
+                return cls.PRIVATE
+        return cls.SHARED
+
 class UserRole(str, enum.Enum):
     ADMIN = "admin"
     MANAGER = "manager"
@@ -441,6 +451,33 @@ class Refund(Base):
     status     = Column(String, default="pending")
 
     payment = relationship("Payment", back_populates="refunds")
+
+
+class PaymentLink(Base):
+    __tablename__ = "payment_links"
+    id                         = Column(String, primary_key=True, default=generate_uuid)
+    token                      = Column(String, unique=True, index=True, nullable=False)
+    client_name                = Column(String, nullable=False)
+    client_email               = Column(String, nullable=False)
+    client_phone               = Column(String, nullable=True)
+    tour_reference             = Column(String, nullable=True)
+    description                = Column(Text, nullable=True)
+    amount                     = Column(Float, nullable=False)
+    currency                   = Column(String, default="EUR", nullable=False)
+    status                     = Column(String, default="pending", index=True, nullable=False)  # pending, paid, expired, failed, cancelled
+    expires_at                 = Column(DateTime(timezone=True), nullable=False)
+    paid_at                    = Column(DateTime(timezone=True), nullable=True)
+    payment_method             = Column(String, nullable=True)
+    provider_ref               = Column(String, nullable=True)
+    stripe_payment_intent_id   = Column(String, nullable=True, index=True)
+    stripe_checkout_session_id = Column(String, nullable=True)
+    paypal_order_id            = Column(String, nullable=True, index=True)
+    payment_id                 = Column(String, ForeignKey("payments.id"), nullable=True)
+    created_by                 = Column(String, nullable=True)
+    created_at                 = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at                 = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    payment = relationship("Payment", foreign_keys=[payment_id])
 
 
 class BookingNotification(Base):

@@ -596,6 +596,71 @@ def seed_db():
         db.close()
 
 
+def seed_sample_payment_links():
+    """Seed sample payment links (pending, paid, expired) idempotently for testing."""
+    from .app.models import PaymentLink
+    from datetime import datetime, timedelta, timezone
+    db = SessionLocal()
+    try:
+        existing = db.query(PaymentLink).filter(PaymentLink.token == "sample-payment-link-demo").first()
+        if not existing:
+            now = datetime.now(timezone.utc)
+            sample_links = [
+                PaymentLink(
+                    id="sample-link-active-001",
+                    token="sample-payment-link-demo",
+                    client_name="Claudia Vance",
+                    client_email="claudia@example.com",
+                    client_phone="+34 612 345 678",
+                    tour_reference="BCN-GAUDI-2026",
+                    description="Private Architectural Tour of Barcelona Modernism (2 Guests)",
+                    amount=350.0,
+                    currency="EUR",
+                    status="pending",
+                    expires_at=now + timedelta(days=7),
+                    created_by="system",
+                ),
+                PaymentLink(
+                    id="sample-link-paid-002",
+                    token="sample-payment-link-paid",
+                    client_name="Marcus Aurelius",
+                    client_email="marcus@example.com",
+                    tour_reference="ROM-CLASSIC-2026",
+                    description="Roman Classical Architecture & Forum Guided Tour",
+                    amount=520.0,
+                    currency="EUR",
+                    status="paid",
+                    expires_at=now + timedelta(days=5),
+                    paid_at=now - timedelta(hours=2),
+                    payment_method="card",
+                    provider_ref="pi_3N4DemoStripePaidRef123",
+                    created_by="system",
+                ),
+                PaymentLink(
+                    id="sample-link-expired-003",
+                    token="sample-payment-link-expired",
+                    client_name="Elena Rostova",
+                    client_email="elena@example.com",
+                    tour_reference="VEN-BIENNALE-2026",
+                    description="Venice Biennale Architecture Preview Pass",
+                    amount=280.0,
+                    currency="EUR",
+                    status="expired",
+                    expires_at=now - timedelta(days=1),
+                    created_by="system",
+                ),
+            ]
+            for pl in sample_links:
+                db.add(pl)
+            db.commit()
+            print("Seeded sample payment links (pending, paid, expired).")
+    except Exception as e:
+        db.rollback()
+        print(f"[Warning] Failed to seed sample payment links: {e}")
+    finally:
+        db.close()
+
+
 def seed_mot_trips():
     """Seed the standalone 'Make Your Own Trip' catalogue (idempotent by slug)."""
     from .app.models import (
