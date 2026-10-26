@@ -1,8 +1,9 @@
 import json
 import re
+import uuid
 from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import func, text, String
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 from typing import List, Optional
 from . import models, schemas
 from . import media_storage
@@ -918,18 +919,48 @@ class TripCRUD:
             and trip.end_date.replace(tzinfo=trip.end_date.tzinfo or timezone.utc) < datetime.now(timezone.utc)
         ):
             trip.status = models.TripStatus.PAST
-            db.commit()
-            db.refresh(trip)
+            try:
+                db.commit()
+                db.refresh(trip)
+            except Exception:
+                db.rollback()
         return trip
 
     @staticmethod
     def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.Trip]:
-        trips = db.query(models.Trip).order_by(models.Trip.created_at.desc()).offset(skip).limit(limit).all()
-        return [TripCRUD._complete_if_past(db, t) for t in trips]
+        trips = (
+            db.query(models.Trip)
+            .options(selectinload(models.Trip.packages), selectinload(models.Trip.tasks))
+            .order_by(models.Trip.created_at.desc().nullslast())
+            .offset(skip)
+            .limit(limit)
+            .all()
+        )
+        now_utc = datetime.now(timezone.utc)
+        dirty = False
+        for trip in trips:
+            if (
+                trip.end_date
+                and trip.status in (models.TripStatus.UPCOMING, models.TripStatus.ACTIVE)
+                and trip.end_date.replace(tzinfo=trip.end_date.tzinfo or timezone.utc) < now_utc
+            ):
+                trip.status = models.TripStatus.PAST
+                dirty = True
+        if dirty:
+            try:
+                db.commit()
+            except Exception:
+                db.rollback()
+        return trips
 
     @staticmethod
     def get_by_id(db: Session, trip_id: str) -> Optional[models.Trip]:
-        trip = db.query(models.Trip).filter(models.Trip.id == trip_id).first()
+        trip = (
+            db.query(models.Trip)
+            .options(selectinload(models.Trip.packages), selectinload(models.Trip.tasks))
+            .filter(models.Trip.id == trip_id)
+            .first()
+        )
         if trip:
             trip = TripCRUD._complete_if_past(db, trip)
         return trip
@@ -943,8 +974,17 @@ class TripCRUD:
                 val = val.value
             if isinstance(val, str):
                 data["status"] = val.upper()
-        seq_val = db.execute(text("SELECT nextval('we_travel.trip_ref_seq')")).scalar()
-        data["trip_ref"] = f"TRIP {seq_val:06d}"
+        dest_id = data.get("destination_id")
+        if dest_id:
+            dest_exists = db.query(models.Destination.id).filter(models.Destination.id == dest_id).first()
+            if not dest_exists:
+                data["destination_id"] = None
+        try:
+            seq_val = db.execute(text("SELECT nextval('we_travel.trip_ref_seq')")).scalar()
+            data["trip_ref"] = f"TRIP {seq_val:06d}"
+        except Exception:
+            db.rollback()
+            data["trip_ref"] = f"TRIP {uuid.uuid4().hex[:6].upper()}"
         db_trip = models.Trip(**data)
         db.add(db_trip)
         db.commit()
@@ -960,6 +1000,11 @@ class TripCRUD:
                 from fastapi import HTTPException
                 raise HTTPException(status_code=400, detail=f"Trip ID '{new_id}' is already taken.")
             trip.id = new_id
+
+        if "destination_id" in data and data["destination_id"]:
+            dest_exists = db.query(models.Destination.id).filter(models.Destination.id == data["destination_id"]).first()
+            if not dest_exists:
+                data["destination_id"] = None
 
         for k, v in data.items():
             if k == "status" and v:
@@ -1564,6 +1609,176 @@ class PaymentCRUD:
         db.commit()
         db.refresh(payment)
         return payment
+
+
+class PaymentLinkCRUD:
+    @staticmethod
+    def create(db: Session, data: dict, created_by: Optional[str] = None) -> models.PaymentLink:
+        import secrets
+        from datetime import datetime, timedelta, timezone
+        
+        token = secrets.token_urlsafe(32)
+        while db.query(models.PaymentLink).filter(models.PaymentLink.token == token).first():
+            token = secrets.token_urlsafe(32)
+            
+        expires_at = data.get("expires_at")
+        if not expires_at:
+            hours = int(data.get("expires_in_hours") or 72)
+            expires_at = datetime.now(timezone.utc) + timedelta(hours=hours)
+
+        import uuid
+        link = models.PaymentLink(
+            id=data.get("id") or str(uuid.uuid4()),
+            token=token,
+            client_name=data["client_name"],
+            client_email=data["client_email"],
+            client_phone=data.get("client_phone"),
+            tour_reference=data.get("tour_reference"),
+            description=data.get("description"),
+            amount=float(data["amount"]),
+            currency=(data.get("currency") or "EUR").upper(),
+            status="pending",
+            expires_at=expires_at,
+            created_by=created_by,
+        )
+        db.add(link)
+        db.commit()
+        db.refresh(link)
+        return link
+
+    @staticmethod
+    def get_by_id(db: Session, link_id: str) -> Optional[models.PaymentLink]:
+        clean_id = (link_id or "").strip()
+        if not clean_id:
+            return None
+        link = db.query(models.PaymentLink).filter(
+            (models.PaymentLink.id == clean_id) | (models.PaymentLink.token == clean_id)
+        ).first()
+        if link:
+            PaymentLinkCRUD._auto_check_expiry(db, link)
+        return link
+
+    @staticmethod
+    def get_by_token(db: Session, token: str) -> Optional[models.PaymentLink]:
+        clean_token = (token or "").strip()
+        if not clean_token:
+            return None
+        link = db.query(models.PaymentLink).filter(
+            (models.PaymentLink.token == clean_token) | (models.PaymentLink.id == clean_token)
+        ).first()
+        if link:
+            PaymentLinkCRUD._auto_check_expiry(db, link)
+        return link
+
+    @staticmethod
+    def _auto_check_expiry(db: Session, link: models.PaymentLink) -> models.PaymentLink:
+        from datetime import datetime, timezone
+        now = datetime.now(timezone.utc)
+        if link.status == "pending" and link.expires_at:
+            exp = link.expires_at if link.expires_at.tzinfo else link.expires_at.replace(tzinfo=timezone.utc)
+            if now > exp:
+                link.status = "expired"
+                db.commit()
+                db.refresh(link)
+        return link
+
+    @staticmethod
+    def list(
+        db: Session,
+        skip: int = 0,
+        limit: int = 100,
+        status: Optional[str] = None,
+        search: Optional[str] = None,
+    ) -> List[models.PaymentLink]:
+        from datetime import datetime, timezone
+        now = datetime.now(timezone.utc)
+        db.query(models.PaymentLink).filter(
+            models.PaymentLink.status == "pending",
+            models.PaymentLink.expires_at < now,
+        ).update({"status": "expired"}, synchronize_session=False)
+        db.commit()
+
+        q = db.query(models.PaymentLink)
+        if status and status.lower() != "all":
+            q = q.filter(models.PaymentLink.status == status.lower())
+        if search:
+            term = f"%{search.strip()}%"
+            q = q.filter(
+                (models.PaymentLink.client_name.ilike(term)) |
+                (models.PaymentLink.client_email.ilike(term)) |
+                (models.PaymentLink.tour_reference.ilike(term)) |
+                (models.PaymentLink.provider_ref.ilike(term))
+            )
+        return q.order_by(models.PaymentLink.created_at.desc()).offset(skip).limit(limit).all()
+
+    @staticmethod
+    def count(
+        db: Session,
+        status: Optional[str] = None,
+        search: Optional[str] = None,
+    ) -> int:
+        q = db.query(models.PaymentLink)
+        if status and status.lower() != "all":
+            q = q.filter(models.PaymentLink.status == status.lower())
+        if search:
+            term = f"%{search.strip()}%"
+            q = q.filter(
+                (models.PaymentLink.client_name.ilike(term)) |
+                (models.PaymentLink.client_email.ilike(term)) |
+                (models.PaymentLink.tour_reference.ilike(term)) |
+                (models.PaymentLink.provider_ref.ilike(term))
+            )
+        return q.count()
+
+    @staticmethod
+    def cancel(db: Session, link: models.PaymentLink) -> models.PaymentLink:
+        if link.status == "pending":
+            link.status = "cancelled"
+            db.commit()
+            db.refresh(link)
+        return link
+
+    @staticmethod
+    def mark_paid(
+        db: Session,
+        link: models.PaymentLink,
+        payment_method: str,
+        provider_ref: str,
+        raw_metadata: Optional[str] = None,
+    ) -> models.PaymentLink:
+        from datetime import datetime, timezone
+        if link.status == "paid":
+            return link
+            
+        link.status = "paid"
+        link.paid_at = datetime.now(timezone.utc)
+        link.payment_method = payment_method
+        link.provider_ref = provider_ref
+        
+        try:
+            import uuid
+            payment = models.Payment(
+                id=str(uuid.uuid4()),
+                amount=link.amount,
+                currency=link.currency,
+                method=payment_method,
+                status="completed",
+                provider_ref=provider_ref,
+                customer_name=link.client_name,
+                customer_email=link.client_email,
+                raw_metadata=raw_metadata,
+            )
+            if payment_method == "stripe":
+                payment.stripe_payment_intent_id = provider_ref
+            db.add(payment)
+            db.flush()
+            link.payment_id = payment.id
+        except Exception as e:
+            print(f"[Warning] Failed to log payment ledger entry for payment link {link.id}: {e}")
+
+        db.commit()
+        db.refresh(link)
+        return link
 
 
 class SupplierPaymentCRUD:
@@ -2528,7 +2743,9 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
 def _normalize_public_status(trip: models.Trip, return_date: Optional[str] = None) -> str:
     raw = getattr(trip.status, "value", str(trip.status or "")).strip().lower()
     if raw in ("past", "deactive", "deactivated", "inactive", "completed", "archived", "draft", "daft"):
-        return "Completed"
+        return "Past"
+    if raw in ("full",):
+        return "Full"
     if raw in ("sold out", "cancelled", "closed"):
         return "Sold out"
 
@@ -2538,7 +2755,7 @@ def _normalize_public_status(trip: models.Trip, return_date: Optional[str] = Non
     if return_date:
         try:
             if str(return_date)[:10] < today_str:
-                return "Completed"
+                return "Past"
         except Exception:
             pass
 
@@ -2546,17 +2763,17 @@ def _normalize_public_status(trip: models.Trip, return_date: Optional[str] = Non
     if trip.end_date:
         try:
             if trip.end_date.strftime("%Y-%m-%d") < today_str:
-                return "Completed"
+                return "Past"
             # A deliberately-set *future* end_date means an upcoming edition is
             # planned; prior departures already being in the past must not drag
-            # the trip back to "Completed" below.
+            # the trip back to "Past" below.
             return "Open"
         except Exception:
             pass
 
     # Check all tour departures (mirrors the admin portal's getEffectiveTripStatus date logic):
-    # If there ARE tours scheduled, and ALL of their return dates have passed → Completed.
-    # If some future tours still exist → Open.
+    # If there ARE tours scheduled, and ALL of their return dates have passed → Past.
+    # If some future tours still exist → check if they are full or open.
     tours_with_dates = [
         t for t in trip.tours
         if t.departure_date and getattr(t, "status", None) not in ("cancelled",)
@@ -2568,47 +2785,57 @@ def _normalize_public_status(trip: models.Trip, return_date: Optional[str] = Non
         ]
         if not future_tours:
             # All departures are in the past
-            return "Completed"
+            return "Past"
+        # Check if all upcoming tours have reached maximum traveller capacity
+        if all((t.available_slots or 0) > 0 and (t.booked_slots or 0) >= (t.available_slots or 0) for t in future_tours):
+            return "Full"
 
     # Check trip start_date as fallback
     if trip.start_date and not trip.end_date:
         try:
             if trip.start_date.strftime("%Y-%m-%d") < today_str:
-                return "Completed"
+                return "Past"
         except Exception:
             pass
 
-    # Check trip_metadata dates — many WordPress-imported trips store their dates
-    # ONLY in metadata. We consider a trip "Completed" here only when metadata
-    # gives a date carrying an explicit 4-digit year that is in the past:
-    #   - the structured return_date / departure_date keys (admin portal), or
-    #   - a year inside the free-text return_time_text / departure_text fields
-    #     (the WordPress import's "From 28th of December 2024" style strings).
-    # A bare months[] value ("october", no year) is deliberately NOT used to
-    # infer completion any more: it was being resolved against the *current*
-    # year, which flipped genuinely-future trips (e.g. a May-2027 departure
-    # stored as months=["may"]) to "Completed" every time that month passed in
-    # the current year, and kept genuinely-finished ones "Open".
-    if trip.trip_metadata and not tours_with_dates:
+    # Check trip_metadata dates and departures
+    metadata = _parse_trip_metadata(trip)
+    if metadata and not tours_with_dates:
         try:
-            meta = json.loads(trip.trip_metadata) if isinstance(trip.trip_metadata, str) else trip.trip_metadata
             end_date_str = None
-            if meta.get("return_date"):
-                end_date_str = str(meta["return_date"])[:10]
-            elif meta.get("departure_date"):
-                end_date_str = str(meta["departure_date"])[:10]
+            if metadata.get("return_date"):
+                end_date_str = str(metadata["return_date"])[:10]
+            elif metadata.get("departure_date"):
+                end_date_str = str(metadata["departure_date"])[:10]
             else:
-                # Pull the latest explicit year mentioned in the free-text date
-                # fields; treat it as past only if that whole year is already over.
                 import re as _re
-                text = f"{meta.get('return_time_text') or ''} {meta.get('departure_text') or ''}"
+                text = f"{metadata.get('return_time_text') or ''} {metadata.get('departure_text') or ''}"
                 years = [int(y) for y in _re.findall(r"\b(20\d{2})\b", text)]
                 if years and max(years) < datetime.now(timezone.utc).year:
                     end_date_str = f"{max(years)}-12-31"
             if end_date_str and end_date_str[:10] < today_str:
-                return "Completed"
+                return "Past"
         except Exception:
             pass
+
+    # Check metadata departures for capacity
+    meta_departures = metadata.get("departures") or []
+    if meta_departures:
+        future_meta = [
+            d for d in meta_departures
+            if isinstance(d, dict) and d.get("date") and str(d["date"])[:10] >= today_str
+        ]
+        if future_meta and all(
+            (d.get("capacity") or 0) > 0 and (d.get("booked") or 0) >= (d.get("capacity") or 0)
+            for d in future_meta
+        ):
+            return "Full"
+
+    # Check trip max_pax if specified and total booked
+    if trip.max_pax and trip.max_pax > 0:
+        total_booked = sum(t.booked_slots or 0 for t in trip.tours)
+        if total_booked >= trip.max_pax:
+            return "Full"
 
     if raw in ("upcoming", "active", "open"):
         return "Open"
@@ -2625,8 +2852,10 @@ def _booking_cta_label(metadata: dict, status: str, price: Optional[str]) -> Opt
     explicit = metadata.get("ctaLabel")
     if explicit:
         return explicit
-    if status == "Completed":
+    if status in ("Completed", "Past"):
         return "Book This Tour"
+    if status == "Full":
+        return "Tour Full"
     if price:
         return "Book Now"
     return None
@@ -2635,9 +2864,9 @@ def _booking_cta_label(metadata: dict, status: str, price: Optional[str]) -> Opt
 _PUBLIC_STATUS_MAP = {
     models.TripStatus.UPCOMING: "Open",
     models.TripStatus.ACTIVE: "Open",
-    models.TripStatus.DRAFT: "Completed",
-    models.TripStatus.PAST: "Completed",
-    models.TripStatus.ARCHIVED: "Completed",
+    models.TripStatus.DRAFT: "Past",
+    models.TripStatus.PAST: "Past",
+    models.TripStatus.ARCHIVED: "Past",
     models.TripStatus.CANCELLED: "Sold out",
 }
 
@@ -3099,6 +3328,103 @@ def _trip_departures(trip: models.Trip) -> list:
     return departures
 
 
+
+_DEFAULT_POST_BOOKING_TASKS = [
+    {
+        "id": "default-task-participant-info",
+        "title": "Participant information",
+        "subtitle": "Information collected after checkout",
+        "dueText": "Right after checkout",
+        "remindersText": "Auto-reminders active",
+        "questions": [
+            {
+                "id": "q-passport-pic",
+                "type": "file",
+                "label": "Passport document picture",
+                "required": True,
+                "editable": True,
+            }
+        ],
+    },
+    {
+        "id": "default-task-about-you",
+        "title": "Tell us about you",
+        "subtitle": "Information collected after checkout",
+        "dueText": "Right after checkout",
+        "remindersText": "Auto-reminders active",
+        "questions": [
+            {
+                "id": "q-arch-relation",
+                "type": "radio",
+                "label": "What is your relation with architecture ?",
+                "required": True,
+                "editable": True,
+                "options": [
+                    "I am an active Architect",
+                    "I am a retired Architect",
+                    "I am an Architecture lover",
+                ],
+            },
+            {
+                "id": "q-itinerary-highlight",
+                "type": "text",
+                "label": "What is your highlight of the itinerary ?",
+                "required": True,
+                "editable": True,
+            },
+            {
+                "id": "q-comfortable-english",
+                "type": "radio",
+                "label": "Are you confortable in english ?",
+                "required": True,
+                "editable": True,
+                "options": [
+                    "English is not a problem for me",
+                    "I can understand english",
+                    "Not at all",
+                ],
+            },
+        ],
+    },
+    {
+        "id": "default-task-health",
+        "title": "Tell us about your health",
+        "subtitle": "Information collected after checkout",
+        "dueText": "Right after checkout",
+        "remindersText": "Auto-reminders active",
+        "questions": [
+            {
+                "id": "q-mobility-diff",
+                "type": "text",
+                "label": "Do you have mobility difficulties ?",
+                "required": True,
+                "editable": True,
+            },
+            {
+                "id": "q-dietary-rest",
+                "type": "text",
+                "label": "Do you have any dietary restrictions ?",
+                "required": True,
+                "editable": True,
+            },
+            {
+                "id": "q-health-prob",
+                "type": "text",
+                "label": "Do you have any health problems ?",
+                "required": True,
+                "editable": True,
+            },
+            {
+                "id": "q-emergency-contact",
+                "type": "text",
+                "label": "Do you want to share an emergency contact ?",
+                "required": True,
+                "editable": True,
+            },
+        ],
+    },
+]
+
 def trip_to_public_detail(trip: models.Trip, related_slugs: list, db: Optional[Session] = None) -> dict:
     metadata = _parse_trip_metadata(trip)
     item = trip_to_public_list_item(trip, related_slugs, db)
@@ -3125,6 +3451,7 @@ def trip_to_public_detail(trip: models.Trip, related_slugs: list, db: Optional[S
     item["addonsDetailed"] = _wizard_addons_detailed(metadata)
     item["checkoutQuestions"] = metadata.get("checkoutQuestions") or []
     item["tasks"] = _trip_tasks_detailed_or_fallback(trip, metadata)
+    item["postBookingTasks"] = metadata.get("postBookingTasks") or _DEFAULT_POST_BOOKING_TASKS
     item["departures"] = _trip_departures(trip)
     return item
 

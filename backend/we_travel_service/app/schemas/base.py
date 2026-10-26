@@ -277,8 +277,8 @@ class ResourceResponse(ResourceBase):
 
 
 class TripPackageBase(BaseModel):
-    name: str
-    price: float
+    name: Optional[str] = "Package"
+    price: Optional[float] = 0.0
     type: Optional[PackageType] = PackageType.SHARED
     min_pax: Optional[int] = None
     max_pax: Optional[int] = None
@@ -310,7 +310,7 @@ class TripPackageResponse(TripPackageBase):
 
 
 class ParticipantTaskBase(BaseModel):
-    title: str
+    title: Optional[str] = ""
     description: Optional[str] = None
     is_mandatory: Optional[bool] = False
     stage: Optional[str] = "registration"
@@ -383,7 +383,7 @@ class TripResponse(TripBase):
     id: str
     trip_ref: Optional[str] = None
     translations_ready: Optional[bool] = False
-    created_at: datetime
+    created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
     packages: List[TripPackageResponse] = []
     tasks: List[ParticipantTaskResponse] = []
@@ -696,6 +696,64 @@ class RefundResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class PaymentLinkCreate(BaseModel):
+    client_name: str
+    client_email: str
+    client_phone: Optional[str] = None
+    tour_reference: Optional[str] = None
+    description: Optional[str] = None
+    amount: float
+    currency: str = "EUR"
+    expires_in_hours: Optional[int] = 72
+    expires_at: Optional[datetime] = None
+
+
+class PaymentLinkResponse(BaseModel):
+    id: str
+    token: str
+    client_name: str
+    client_email: str
+    client_phone: Optional[str] = None
+    tour_reference: Optional[str] = None
+    description: Optional[str] = None
+    amount: float
+    currency: str
+    status: str
+    expires_at: datetime
+    paid_at: Optional[datetime] = None
+    payment_method: Optional[str] = None
+    provider_ref: Optional[str] = None
+    payment_url: Optional[str] = None
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+class PaymentLinkPublicResponse(BaseModel):
+    token: str
+    client_name: str
+    client_email: str
+    tour_reference: Optional[str] = None
+    description: Optional[str] = None
+    amount: float
+    currency: str
+    status: str
+    expires_at: datetime
+    paid_at: Optional[datetime] = None
+    provider_ref: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+class PaymentLinkConfirmRequest(BaseModel):
+    payment_method: str = "card"
+    provider_ref: str
+    raw_metadata: Optional[str] = None
 
 
 class InvoiceResponse(BaseModel):
@@ -1737,6 +1795,7 @@ class PublicTourDetail(PublicTourListItem):
     addonsDetailed: List[PublicAddonOut] = []
     checkoutQuestions: List[dict] = []
     tasks: List[dict] = []
+    postBookingTasks: List[dict] = []
 
 class PublicTourListResponse(BaseModel):
     data: List[PublicTourListItem]

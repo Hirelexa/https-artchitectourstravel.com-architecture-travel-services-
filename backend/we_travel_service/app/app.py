@@ -9,7 +9,7 @@ from .routers.v1 import (
     auth, crm, trips, tours, bookings, payments,
     portal, content, ai, analytics, uploads, users, network,
     itinerary_docs, library_blocks, public_tours, public_destinations, public_bookings,
-    marketing, site_reviews, resources, suppliers, guides, site_stats, public_settings,
+    marketing, site_reviews, resources, suppliers, guides, site_stats, public_settings, payment_links,
 )
 from .realtime import models as realtime_models  # noqa: F401 - registers webhook_outbox/webhook_inbox on Base
 from .realtime.receiver import router as webhooks_router
@@ -37,6 +37,33 @@ async def lifespan(app: FastAPI):
             conn.execute(text("UPDATE we_travel.itinerary_docs SET status = 'Shared' WHERE UPPER(status::text) = 'SHARED'"))
             conn.execute(text("UPDATE we_travel.itinerary_docs SET status = 'Confirmed' WHERE UPPER(status::text) = 'CONFIRMED'"))
             conn.execute(text("ALTER TABLE we_travel.payments ADD COLUMN IF NOT EXISTS customer_email VARCHAR"))
+            conn.execute(text("""
+                CREATE TABLE IF NOT EXISTS we_travel.payment_links (
+                    id VARCHAR PRIMARY KEY,
+                    token VARCHAR UNIQUE NOT NULL,
+                    client_name VARCHAR NOT NULL,
+                    client_email VARCHAR NOT NULL,
+                    client_phone VARCHAR,
+                    tour_reference VARCHAR,
+                    description TEXT,
+                    amount DOUBLE PRECISION NOT NULL,
+                    currency VARCHAR NOT NULL DEFAULT 'EUR',
+                    status VARCHAR NOT NULL DEFAULT 'pending',
+                    expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+                    paid_at TIMESTAMP WITH TIME ZONE,
+                    payment_method VARCHAR,
+                    provider_ref VARCHAR,
+                    stripe_payment_intent_id VARCHAR,
+                    stripe_checkout_session_id VARCHAR,
+                    paypal_order_id VARCHAR,
+                    payment_id VARCHAR,
+                    created_by VARCHAR,
+                    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+                )
+            """))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS idx_payment_links_token ON we_travel.payment_links(token)"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS idx_payment_links_status ON we_travel.payment_links(status)"))
             
             # Migration to add new metadata columns to trips
             conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS customizable BOOLEAN DEFAULT FALSE"))
@@ -363,6 +390,8 @@ app.include_router(public_bookings.router, prefix="/api/v1/public/bookings", tag
 app.include_router(public_settings.router, prefix="/api/v1/public/settings", tags=["Public Settings"])
 app.include_router(bookings.router,  prefix="/api/v1/bookings",   tags=["Bookings"])
 app.include_router(payments.router,  prefix="/api/v1/payments",   tags=["Payments"])
+app.include_router(payment_links.admin_router, prefix="/api/v1/payments/links", tags=["Payment Links Admin"])
+app.include_router(payment_links.public_router, prefix="/api/v1/public/payment-links", tags=["Public Payment Links"])
 app.include_router(suppliers.router, prefix="/api/v1/suppliers",  tags=["Suppliers"])
 app.include_router(guides.router,    prefix="/api/v1/guides",     tags=["Guides"])
 app.include_router(site_stats.router,prefix="/api/v1/site-stats", tags=["Site Stats"])

@@ -35,7 +35,7 @@ _PARAM_TO_STORE = {
 _DETAIL_KEYS = [
     "title", "city", "country", "continent", "dates", "month", "price", "meta",
     "description", "program", "highlights", "hotels",
-    "included", "notIncluded", "addons", "bookingConditions", "cancellation",
+    "included", "notIncluded", "addons", "bookingConditions", "cancellation", "postBookingTasks",
 ]
 _LIST_KEYS = ["title", "city", "country", "continent", "dates", "month", "price", "meta"]
 

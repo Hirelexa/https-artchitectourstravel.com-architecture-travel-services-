@@ -167,23 +167,30 @@ class TripService:
         Tour row from it — after that, Manage Dates/the Calendar own it (this
         never runs again once the trip has at least one Tour, so it won't touch
         or duplicate whatever the admin has already scheduled by hand)."""
-        if not trip.start_date:
-            return
-        tours = db.query(models.Tour).filter(models.Tour.trip_id == trip.id).all()
-        if tours:
-            for tour in tours:
-                if tour.status != "cancelled":
-                    tour.departure_date = trip.start_date
-                    tour.return_date = trip.end_date or trip.start_date
-            db.commit()
-            return
-        TourCRUD.create(db, {
-            "trip_id": trip.id,
-            "departure_date": trip.start_date,
-            "return_date": trip.end_date or trip.start_date,
-            "available_slots": trip.max_pax or 10,
-            "status": "scheduled",
-        })
+        try:
+            if not trip.start_date:
+                return
+            tours = db.query(models.Tour).filter(models.Tour.trip_id == trip.id).all()
+            if tours:
+                for tour in tours:
+                    if tour.status != "cancelled":
+                        tour.departure_date = trip.start_date
+                        tour.return_date = trip.end_date or trip.start_date
+                db.commit()
+                return
+            TourCRUD.create(db, {
+                "trip_id": trip.id,
+                "departure_date": trip.start_date,
+                "return_date": trip.end_date or trip.start_date,
+                "available_slots": trip.max_pax or 10,
+                "status": "scheduled",
+            })
+        except Exception as e:
+            logger.warning("_sync_departure_from_dates failed for trip %s: %s", getattr(trip, 'id', None), e)
+            try:
+                db.rollback()
+            except Exception:
+                pass
 
     @staticmethod
     def update_trip(db: Session, trip: models.Trip, data: dict) -> models.Trip:
@@ -550,6 +557,19 @@ class PaymentService:
                 # Extract receipt URL if available
                 charges = intent.get("charges", {}).get("data", [])
                 receipt_url = charges[0].get("receipt_url") if charges else intent.get("receipt_url")
+
+                # Check if this intent belongs to a personalized payment link
+                plink_id = intent.get("metadata", {}).get("payment_link_id")
+                plink_token = intent.get("metadata", {}).get("payment_link_token")
+                if plink_id or plink_token:
+                    link = None
+                    if plink_id:
+                        link = db.query(models.PaymentLink).filter(models.PaymentLink.id == plink_id).first()
+                    if not link and plink_token:
+                        link = db.query(models.PaymentLink).filter(models.PaymentLink.token == plink_token).first()
+                    if link and link.status != "paid":
+                        from .crud import PaymentLinkCRUD
+                        PaymentLinkCRUD.mark_paid(db, link, "stripe", intent_id or "stripe_webhook")
 
                 payments = []
                 if intent_id:
@@ -1651,6 +1671,15 @@ class PayPalWebhookService:
                 payment = db.query(models.Payment).filter(models.Payment.provider_ref == capture_id).first()
             if not payment and order_id:
                 payment = db.query(models.Payment).filter(models.Payment.provider_ref == order_id).first()
+            # Check if this PayPal event belongs to a personalized payment link
+            custom_id = resource.get("custom_id")
+            if custom_id and str(custom_id).startswith("plink:"):
+                plink_tok = str(custom_id).split(":", 1)[1]
+                link = db.query(models.PaymentLink).filter(models.PaymentLink.token == plink_tok).first()
+                if link and link.status != "paid":
+                    from .crud import PaymentLinkCRUD
+                    PaymentLinkCRUD.mark_paid(db, link, "paypal", capture_id or order_id or "paypal_webhook")
+
             if payment:
                 if capture_id and payment.provider_ref != capture_id:
                     payment.provider_ref = capture_id
