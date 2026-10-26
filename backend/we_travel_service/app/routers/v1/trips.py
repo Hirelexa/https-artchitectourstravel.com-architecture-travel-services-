@@ -19,12 +19,13 @@ router = APIRouter()
 
 
 def _trip_event_payload(trip) -> dict:
+    status_val = trip.status.value if hasattr(trip.status, "value") else str(trip.status) if trip.status else None
     return {
         "id": trip.id,
         "title": trip.title,
         "slug": trip.slug,
         "destination": trip.destination,
-        "status": trip.status.value if trip.status else None,
+        "status": status_val,
         "cover_image": trip.cover_image,
         "start_date": trip.start_date.isoformat() if trip.start_date else None,
         "end_date": trip.end_date.isoformat() if trip.end_date else None,
@@ -50,17 +51,24 @@ def create_trip(
         raise HTTPException(status_code=500, detail=f"Failed to create trip: {e}")
     # Notifies trip-service/tours_service (webhook) and this service's own admin
     # UI (local SSE broadcast) so the new trip appears everywhere instantly.
-    enqueue_and_broadcast(db, "trip.created", _trip_event_payload(trip))
+    try:
+        enqueue_and_broadcast(db, "trip.created", _trip_event_payload(trip))
+    except Exception as e:
+        logger.warning("enqueue_and_broadcast trip.created failed: %s", e)
     return trip
 
 
 @router.get("", response_model=List[schemas.TripResponse])
 def list_trips(skip: int = 0, limit: int = 100, lang: Optional[str] = None, db: Session = Depends(get_db)):
-    trips = TripCRUD.get_all(db, skip=skip, limit=limit)
-    if lang:
-        from ...utils.translator import translate_trip_list_item
-        data = [schemas.TripResponse.model_validate(t).model_dump() for t in trips]
-        return [translate_trip_list_item(db, item, lang) for item in data]
+    safe_limit = min(limit, 5000) if limit > 0 else 100
+    trips = TripCRUD.get_all(db, skip=skip, limit=safe_limit)
+    if lang and str(lang).strip().lower() not in ("en", "eng", "english"):
+        try:
+            from ...utils.translator import translate_trip_list_item
+            data = [schemas.TripResponse.model_validate(t).model_dump() for t in trips]
+            return [translate_trip_list_item(db, item, lang) for item in data]
+        except Exception as e:
+            logger.warning("Trip list translation failed for lang %s: %s", lang, e)
     return trips
 
 
@@ -103,7 +111,10 @@ def update_trip(
         mark_stale_if_source_changed(db, trip, background_tasks)
     except Exception:  # noqa: BLE001
         logger.exception("trip %s translation staleness check failed", trip_id)
-    enqueue_and_broadcast(db, "trip.updated", _trip_event_payload(trip))
+    try:
+        enqueue_and_broadcast(db, "trip.updated", _trip_event_payload(trip))
+    except Exception as e:
+        logger.warning("enqueue_and_broadcast trip.updated failed: %s", e)
     return trip
 
 

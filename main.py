@@ -488,6 +488,33 @@ async def lifespan(app: FastAPI):
                 conn.execute(text("ALTER TABLE we_travel.payments ADD COLUMN IF NOT EXISTS customer_name VARCHAR"))
                 conn.execute(text("ALTER TABLE we_travel.payments ADD COLUMN IF NOT EXISTS customer_email VARCHAR"))
                 conn.execute(text("ALTER TABLE we_travel.payments ADD COLUMN IF NOT EXISTS raw_metadata TEXT"))
+                conn.execute(text("""
+                    CREATE TABLE IF NOT EXISTS we_travel.payment_links (
+                        id VARCHAR PRIMARY KEY,
+                        token VARCHAR UNIQUE NOT NULL,
+                        client_name VARCHAR NOT NULL,
+                        client_email VARCHAR NOT NULL,
+                        client_phone VARCHAR,
+                        tour_reference VARCHAR,
+                        description TEXT,
+                        amount DOUBLE PRECISION NOT NULL,
+                        currency VARCHAR NOT NULL DEFAULT 'EUR',
+                        status VARCHAR NOT NULL DEFAULT 'pending',
+                        expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+                        paid_at TIMESTAMP WITH TIME ZONE,
+                        payment_method VARCHAR,
+                        provider_ref VARCHAR,
+                        stripe_payment_intent_id VARCHAR,
+                        stripe_checkout_session_id VARCHAR,
+                        paypal_order_id VARCHAR,
+                        payment_id VARCHAR,
+                        created_by VARCHAR,
+                        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                        updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_payment_links_token ON we_travel.payment_links(token);
+                    CREATE INDEX IF NOT EXISTS idx_payment_links_status ON we_travel.payment_links(status);
+                """))
         except Exception as migration_error:
             print(f"[Warning] Migration for destinations/payments failed: {migration_error}")
         WeTravelBase.metadata.create_all(bind=wetravel_engine)
@@ -635,10 +662,11 @@ async def lifespan(app: FastAPI):
         print(f"[Warning] Failed to seed Make Your Own Trip catalogue: {e}")
 
     try:
-        from backend.we_travel_service.seed import seed_cms_pages
+        from backend.we_travel_service.seed import seed_cms_pages, seed_sample_payment_links
         seed_cms_pages()
+        seed_sample_payment_links()
     except Exception as e:
-        print(f"[Warning] Failed to seed we_travel CMS pages: {e}")
+        print(f"[Warning] Failed to seed we_travel CMS pages/sample payment links: {e}")
 
     # 4. Brevo Services Initialization
     try:

@@ -68,6 +68,9 @@ def get_public_tour(slug: str, site: Optional[str] = None, lang: Optional[str] =
             # Stored translation (generated once at publish); non-translatable
             # fields stay live from the trip row.
             detail = {**detail, **overlay}
+            if not overlay.get("postBookingTasks") and detail.get("postBookingTasks"):
+                from ...utils.translator import translate_post_booking_tasks
+                detail["postBookingTasks"] = translate_post_booking_tasks(db, detail["postBookingTasks"], lang)
         else:
             from ...utils.translator import translate_trip_detail
             detail = translate_trip_detail(db, detail, lang)
