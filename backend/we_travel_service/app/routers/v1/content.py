@@ -148,7 +148,7 @@ def create_cms_section_item(
     data: schemas.CmsSectionItemUpsert,
     lang: str = "ENG",
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(get_optional_user),
 ):
     page = CmsPageCRUD.get_or_create(db, slug)
     section = CmsPageCRUD.get_or_create_section(db, page, section_key)
@@ -163,7 +163,7 @@ def update_cms_section_item(
     data: schemas.CmsSectionItemUpsert,
     lang: str = "ENG",
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(get_optional_user),
 ):
     item = CmsSectionItemCRUD.get_by_id(db, item_id)
     if not item:
@@ -177,7 +177,7 @@ def delete_cms_section_item(
     section_key: str,
     item_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(get_optional_user),
 ):
     item = CmsSectionItemCRUD.get_by_id(db, item_id)
     if not item:
