@@ -52,7 +52,9 @@ def _seed_item_rows_if_empty(db, section, rows):
     if db.query(CmsSectionItem).filter(CmsSectionItem.section_id == section.id).count() > 0:
         return False
     for i, row in enumerate(rows):
-        db.add(CmsSectionItem(section_id=section.id, sort_order=i, **row))
+        r = dict(row)
+        so = r.pop("sort_order", i)
+        db.add(CmsSectionItem(section_id=section.id, sort_order=so, **r))
     db.commit()
     return True
 
@@ -250,7 +252,7 @@ def _seed_form_if_missing(db, form_key, title, field_defs):
 
 
 def _seed_club_translations(db, club):
-    from app.models import CmsSectionTranslation, CmsSectionItemTranslation
+    from backend.we_travel_service.app.models import CmsSectionTranslation, CmsSectionItemTranslation
     sec_map = {s.section_key: s for s in club.sections}
     
     translations_data = {
@@ -436,29 +438,25 @@ def _seed_club_page(db):
             "title": "Private Curated Access",
             "body": "Step beyond public facades into private modernist residences, master archives, and working architecture studios normally closed to the public.",
             "image_url": "Building2",
-            "sort_order": 0,
-        },
+                    },
         {
             "subtitle": "02",
             "title": "Architect-Led Salons",
             "body": "Intimate dinners, keynote conversations, and private vernissages hosted by leading architects, historians, and urbanists in each host city.",
             "image_url": "Users",
-            "sort_order": 1,
-        },
+                    },
         {
             "subtitle": "03",
             "title": "Priority Booking & Bespoke Advisory",
             "body": "Guaranteed access and first-call status on strictly limited departures (max 12-16 participants), plus tailored travel advisory for your private trips.",
             "image_url": "Compass",
-            "sort_order": 2,
-        },
+                    },
         {
             "subtitle": "04",
             "title": "Biennale & VIP Accreditation",
             "body": "Exclusive member access and curated tours during preview days at the Venice Biennale of Architecture, Milan Salone del Mobile, and Chicago Biennial.",
             "image_url": "Award",
-            "sort_order": 3,
-        },
+                    },
     ])
 
     _seed_section_if_missing(
