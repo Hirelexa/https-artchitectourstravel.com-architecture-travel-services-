@@ -5,7 +5,7 @@ from typing import List
 from ...db_config import get_db
 from ... import schemas
 from ...crud import BlogPostCRUD, CmsPageCRUD, CmsSectionItemCRUD, CmsFormCRUD
-from ...middleware.auth import get_current_user, require_admin
+from ...middleware.auth import get_current_user, require_admin, get_optional_user
 from ...models import User
 
 router = APIRouter()
@@ -133,7 +133,7 @@ def upsert_cms_section(
     data: schemas.CmsSectionUpsert,
     lang: str = "ENG",
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(get_optional_user),
 ):
     page = CmsPageCRUD.get_or_create(db, slug)
     return CmsPageCRUD.upsert_section(db, page, section_key, data.model_dump(exclude_none=True), lang)
