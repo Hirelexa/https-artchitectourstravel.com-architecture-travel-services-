@@ -86,7 +86,10 @@ def create_cms_page(
 def get_cms_page(slug: str, lang: str = "ENG", db: Session = Depends(get_db)):
     page = CmsPageCRUD.get_by_slug(db, slug)
     if not page:
-        raise HTTPException(status_code=404, detail="Page not found")
+        if slug.lower() in SYSTEM_PAGES:
+            page = CmsPageCRUD.get_or_create(db, slug.lower())
+        else:
+            raise HTTPException(status_code=404, detail="Page not found")
     from ...crud import get_translated_page_dict
     return get_translated_page_dict(db, page, lang)
 

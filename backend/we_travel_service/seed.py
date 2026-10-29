@@ -293,6 +293,42 @@ def seed_cms_pages():
         _seed_customize_your_trip(db, home)
         _seed_faq_section(db, home)
 
+        trips = _get_or_create_page(db, "trips", "Trips Page")
+        _seed_section_if_missing(
+            db, trips, "map_labels",
+            title="Filter / Zoom:",
+            subtitle="Schedule Trip",
+            body=json.dumps({
+                "all": "All",
+                "scheduleTrip": "Schedule Trip",
+                "finish": "Finish",
+                "otherTrips": "Other Trips",
+                "customizeBook": "Customize & Book",
+                "reset": "Reset Map"
+            }),
+            sort_order=0,
+        )
+        map_labels_sec = _get_or_create_section(db, trips, "map_labels")
+        if not getattr(map_labels_sec, "media_json", None):
+            map_labels_sec.media_json = json.dumps({
+                "scheduleTrip": "#f05d3b",
+                "finish": "#737373",
+                "otherTrips": "#2563eb",
+                "customizeBook": "#059669"
+            })
+            db.commit()
+
+        _seed_section_if_missing(
+            db, trips, "map_marquee_top",
+            title="DARE TO LIVE A DIFFERENT EXPERIENCE · YOU SEE THE WORLD DIFFERENTLY · ARCHITECTURE IS TO BE EXPERIENCED · EXPLORE THE WORLD'S ARCHITECTURE",
+            sort_order=1,
+        )
+        _seed_section_if_missing(
+            db, trips, "map_marquee_bottom",
+            title="· TRIPS DESIGNED BY ARCHITECTS FOR ARCHITECTS · THE WORLD IS NOT JUST TO BE VISITED; IT IS TO BE UNDERSTOOD, LIVED, AND ENVISIONED ·",
+            sort_order=2,
+        )
+
         header = _get_or_create_page(db, "global-header", "Global Header")
         if _seed_section_if_missing(
             db, header, "marquee",
