@@ -136,6 +136,10 @@ async def lifespan(app: FastAPI):
                 conn.execute(tours_text("ALTER TABLE tours.inquiries ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP WITH TIME ZONE"))
                 conn.execute(tours_text("ALTER TABLE tours.inquiries ADD COLUMN IF NOT EXISTS assigned_user_id VARCHAR(64)"))
                 conn.execute(tours_text("ALTER TABLE tours.cms_sections ADD COLUMN IF NOT EXISTS media_json TEXT"))
+                conn.execute(tours_text("ALTER TABLE tours.destinations ADD COLUMN IF NOT EXISTS is_bookable BOOLEAN DEFAULT TRUE"))
+                conn.execute(tours_text("ALTER TABLE tours.destinations ADD COLUMN IF NOT EXISTS vat_rate DOUBLE PRECISION DEFAULT 0.0"))
+                conn.execute(tours_text("ALTER TABLE tours.destinations ADD COLUMN IF NOT EXISTS base_price_4h DOUBLE PRECISION DEFAULT 350.0"))
+                conn.execute(tours_text("ALTER TABLE tours.destinations ADD COLUMN IF NOT EXISTS base_price_8h DOUBLE PRECISION DEFAULT 700.0"))
         except Exception as migration_error:
             print(f"[Warning] Migration for tours.*.language failed: {migration_error}")
         ToursBase.metadata.create_all(bind=tours_engine)
@@ -570,6 +574,17 @@ async def lifespan(app: FastAPI):
                 conn.execute(text("ALTER TABLE we_travel.discounts ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ DEFAULT now()"))
                 conn.execute(text("ALTER TABLE we_travel.bookings ADD COLUMN IF NOT EXISTS discount_id VARCHAR"))
                 conn.execute(text("ALTER TABLE we_travel.cms_sections ADD COLUMN IF NOT EXISTS media_json TEXT"))
+                conn.execute(text("ALTER TABLE we_travel.participant_tasks ADD COLUMN IF NOT EXISTS stage VARCHAR(50) DEFAULT 'registration'"))
+                conn.execute(text("ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS source_language VARCHAR(16)"))
+                conn.execute(text("ALTER TABLE we_travel.cms_forms ADD COLUMN IF NOT EXISTS description TEXT"))
+                conn.execute(text("ALTER TABLE we_travel.cms_forms ADD COLUMN IF NOT EXISTS button_text VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.cms_forms ADD COLUMN IF NOT EXISTS success_message TEXT"))
+                conn.execute(text("ALTER TABLE we_travel.contacts ADD COLUMN IF NOT EXISTS crm_contact_id VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.contacts ADD COLUMN IF NOT EXISTS landline_phone VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.contacts ADD COLUMN IF NOT EXISTS company VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.contacts ADD COLUMN IF NOT EXISTS job_title VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.contacts ADD COLUMN IF NOT EXISTS address TEXT"))
+                conn.execute(text("ALTER TABLE we_travel.contacts ADD COLUMN IF NOT EXISTS description TEXT"))
 
                 # Base backfill updates
                 conn.execute(text("UPDATE we_travel.trips SET customizable = TRUE WHERE customizable IS NULL OR customizable = FALSE"))

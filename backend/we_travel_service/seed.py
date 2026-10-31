@@ -52,7 +52,9 @@ def _seed_item_rows_if_empty(db, section, rows):
     if db.query(CmsSectionItem).filter(CmsSectionItem.section_id == section.id).count() > 0:
         return False
     for i, row in enumerate(rows):
-        db.add(CmsSectionItem(section_id=section.id, sort_order=i, **row))
+        r = dict(row)
+        so = r.pop("sort_order", i)
+        db.add(CmsSectionItem(section_id=section.id, sort_order=so, **r))
     db.commit()
     return True
 
@@ -248,6 +250,235 @@ def _seed_form_if_missing(db, form_key, title, field_defs):
     return True
 
 
+
+def _seed_club_translations(db, club):
+    from backend.we_travel_service.app.models import CmsSectionTranslation, CmsSectionItemTranslation
+    sec_map = {s.section_key: s for s in club.sections}
+    
+    translations_data = {
+        "ESP": {
+            "sections": {
+                "hero": {
+                    "title": "CLUB Viajes de Arquitectura",
+                    "subtitle": "Un colectivo privado exclusivo que conecta a arquitectos, urbanistas y viajeros culturales exigentes con acceso a obras maestras privadas de todo el mundo.",
+                    "body": "Colectivo Exclusivo de Miembros"
+                },
+                "hero_cta": {
+                    "title": "Solicitar Membresía",
+                    "subtitle": "#join",
+                    "body": "Privilegios de Miembro",
+                    "image_url": "#privileges"
+                },
+                "privileges": {
+                    "title": "Por Qué Unirse al Club",
+                    "subtitle": "Privilegios y Beneficios",
+                    "body": "Diseñado para arquitectos, diseñadores, coleccionistas y viajeros que entienden las ciudades no como itinerarios turísticos, sino como obras maestras vivas del ingenio humano."
+                },
+                "membership_cta": {
+                    "title": "Solicitar Membresía del Club",
+                    "subtitle": "Membresía por Solicitud",
+                    "body": "La membresía en el CLUB Viajes de Arquitectura está seleccionada para garantizar salidas íntimas de alto nivel y una auténtica camaradería entre colegas. Las solicitudes se revisan en un plazo de 48 horas."
+                },
+                "membership_form": {
+                    "title": "Enviar Solicitud de Membresía",
+                    "subtitle": "Solicitud Recibida",
+                    "body": "Gracias. Nuestro director de admisiones revisará sus datos y se pondrá en contacto con usted con su invitación personal.",
+                    "image_url": "Enviar Otra Solicitud"
+                }
+            },
+            "items": [
+                {
+                    "subtitle": "01",
+                    "title": "Acceso Privado Comisariado",
+                    "body": "Acceda más allá de las fachadas públicas a residencias modernistas privadas, archivos maestros y estudios de arquitectura en activo habitualmente cerrados al público."
+                },
+                {
+                    "subtitle": "02",
+                    "title": "Encuentros con Arquitectos",
+                    "body": "Cenas íntimas, ponencias magistrales y vernissages privados organizados por destacados arquitectos, historiadores y urbanistas."
+                },
+                {
+                    "subtitle": "03",
+                    "title": "Reserva Prioritaria y Asesoría a Medida",
+                    "body": "Acceso garantizado y trato preferente en salidas estrictamente limitadas (máx. 12-16 personas), además de asesoría personalizada para sus viajes privados."
+                },
+                {
+                    "subtitle": "04",
+                    "title": "Bienales y Acreditación VIP",
+                    "body": "Acceso exclusivo para miembros y visitas guiadas durante las jornadas de inauguración de la Bienal de Venecia, Salone del Mobile de Milán y Bienal de Chicago."
+                }
+            ]
+        },
+        "FRA": {
+            "sections": {
+                "hero": {
+                    "title": "CLUB Voyages d'Architecture",
+                    "subtitle": "Un collectif privé exclusif reliant architectes, urbanistes et voyageurs passionnés aux chefs-d'œuvre architecturaux privés du monde entier.",
+                    "body": "Cercle Privé de Membres"
+                },
+                "hero_cta": {
+                    "title": "Demander l'Adhésion",
+                    "subtitle": "#join",
+                    "body": "Privilèges des Membres",
+                    "image_url": "#privileges"
+                },
+                "privileges": {
+                    "title": "Pourquoi Rejoindre le Club",
+                    "subtitle": "Privilèges et Avantages",
+                    "body": "Conçu pour les architectes, designers, collectionneurs et voyageurs qui considèrent les villes non comme de simples circuits touristiques, mais comme des chefs-d'œuvre vivants."
+                },
+                "membership_cta": {
+                    "title": "Demander l'Adhésion au Club",
+                    "subtitle": "Adhésion sur Candidature",
+                    "body": "L'adhésion au CLUB Voyages d'Architecture est sélectionnée pour garantir des départs confidentiels de haut niveau et une réelle émulation entre pairs. Les candidatures sont examinées sous 48 heures."
+                },
+                "membership_form": {
+                    "title": "Envoyer la Candidature",
+                    "subtitle": "Candidature Reçue",
+                    "body": "Merci. Notre directeur des admissions examinera votre dossier et vous contactera avec votre invitation personnelle.",
+                    "image_url": "Soumettre une Autre Demande"
+                }
+            },
+            "items": [
+                {
+                    "subtitle": "01",
+                    "title": "Accès Privé Curaté",
+                    "body": "Franchissez les portes habituellement fermées : résidences modernistes privées, fonds d'archives rares et ateliers d'architectes renommés."
+                },
+                {
+                    "subtitle": "02",
+                    "title": "Salons avec Architectes",
+                    "body": "Dîners d'exception, conférences privées et vernissages animés par des architectes, critiques et historiens éminents."
+                },
+                {
+                    "subtitle": "03",
+                    "title": "Réservations Prioritaires et Conciergerie",
+                    "body": "Accès prioritaire garanti sur nos départs confidentiels en petits comités (12 à 16 voyageurs), et conseils sur mesure pour vos voyages privés."
+                },
+                {
+                    "subtitle": "04",
+                    "title": "Biennales et Accréditations VIP",
+                    "body": "Accès réservé et visites exclusives pendant les journées d'inauguration de la Biennale de Venise, du Salone del Mobile de Milan et de la Biennale de Chicago."
+                }
+            ]
+        }
+    }
+
+    for lang_code, ldata in translations_data.items():
+        for skey, sfields in ldata["sections"].items():
+            sec = sec_map.get(skey)
+            if not sec:
+                continue
+            trans = db.query(CmsSectionTranslation).filter_by(section_id=sec.id, language=lang_code).first()
+            if not trans:
+                trans = CmsSectionTranslation(
+                    section_id=sec.id,
+                    language=lang_code,
+                    title=sfields.get("title"),
+                    subtitle=sfields.get("subtitle"),
+                    body=sfields.get("body"),
+                    image_url=sfields.get("image_url")
+                )
+                db.add(trans)
+        
+        priv_sec = sec_map.get("privileges")
+        if priv_sec and priv_sec.items:
+            sorted_items = sorted(priv_sec.items, key=lambda x: x.sort_order)
+            for idx, item_data in enumerate(ldata["items"]):
+                if idx < len(sorted_items):
+                    item = sorted_items[idx]
+                    it_trans = db.query(CmsSectionItemTranslation).filter_by(item_id=item.id, language=lang_code).first()
+                    if not it_trans:
+                        it_trans = CmsSectionItemTranslation(
+                            item_id=item.id,
+                            language=lang_code,
+                            title=item_data.get("title"),
+                            subtitle=item_data.get("subtitle"),
+                            body=item_data.get("body"),
+                            image_url=item.image_url,
+                            link_url=item.link_url
+                        )
+                        db.add(it_trans)
+    db.commit()
+
+
+def _seed_club_page(db):
+    club = _get_or_create_page(db, "club", "Club Page")
+
+    _seed_section_if_missing(
+        db, club, "hero",
+        title="Architecture Trips CLUB",
+        subtitle="An exclusive private collective connecting architects, urbanists, and discerning cultural travellers with access to private masterpieces worldwide.",
+        body="Private Members Collective",
+        image_url="https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=1920&q=80",
+        sort_order=0,
+    )
+
+    _seed_section_if_missing(
+        db, club, "hero_cta",
+        title="Apply for Membership",
+        subtitle="#join",
+        body="Member Privileges",
+        image_url="#privileges",
+        sort_order=1,
+    )
+
+    _seed_section_if_missing(
+        db, club, "privileges",
+        title="Why Join the Club",
+        subtitle="Privileges & Benefits",
+        body="Designed for architects, designers, collectors, and travellers who view cities not as tourist itineraries, but as living masterworks of human genius.",
+        sort_order=2,
+    )
+
+    privileges_sec = _get_or_create_section(db, club, "privileges")
+    _seed_item_rows_if_empty(db, privileges_sec, [
+        {
+            "subtitle": "01",
+            "title": "Private Curated Access",
+            "body": "Step beyond public facades into private modernist residences, master archives, and working architecture studios normally closed to the public.",
+            "image_url": "Building2",
+                    },
+        {
+            "subtitle": "02",
+            "title": "Architect-Led Salons",
+            "body": "Intimate dinners, keynote conversations, and private vernissages hosted by leading architects, historians, and urbanists in each host city.",
+            "image_url": "Users",
+                    },
+        {
+            "subtitle": "03",
+            "title": "Priority Booking & Bespoke Advisory",
+            "body": "Guaranteed access and first-call status on strictly limited departures (max 12-16 participants), plus tailored travel advisory for your private trips.",
+            "image_url": "Compass",
+                    },
+        {
+            "subtitle": "04",
+            "title": "Biennale & VIP Accreditation",
+            "body": "Exclusive member access and curated tours during preview days at the Venice Biennale of Architecture, Milan Salone del Mobile, and Chicago Biennial.",
+            "image_url": "Award",
+                    },
+    ])
+
+    _seed_section_if_missing(
+        db, club, "membership_cta",
+        title="Request Club Membership",
+        subtitle="Membership by Application",
+        body="Membership in the Architecture Trips CLUB is curated to ensure intimate, high-calibre departures and genuine peer camaraderie. Applications are reviewed within 48 hours.",
+        sort_order=3,
+    )
+
+    _seed_section_if_missing(
+        db, club, "membership_form",
+        title="Submit Membership Application",
+        subtitle="Application Received",
+        body="Thank you. Our membership admissions director will review your details and reach out with your personal invitation.",
+        image_url="Submit Another Inquiry",
+        sort_order=4,
+    )
+
+    db.refresh(club)
+    _seed_club_translations(db, club)
+
 def seed_cms_pages():
     """Seed the Trips website's CMS content from today's hardcoded copy, so
     wiring the frontend to the CMS API causes no visual regression."""
@@ -292,6 +523,42 @@ def seed_cms_pages():
         _seed_build_your_trip(db, home)
         _seed_customize_your_trip(db, home)
         _seed_faq_section(db, home)
+
+        trips = _get_or_create_page(db, "trips", "Trips Page")
+        _seed_section_if_missing(
+            db, trips, "map_labels",
+            title="Filter / Zoom:",
+            subtitle="Schedule Trip",
+            body=json.dumps({
+                "all": "All",
+                "scheduleTrip": "Schedule Trip",
+                "finish": "Finish",
+                "otherTrips": "Other Trips",
+                "customizeBook": "Customize & Book",
+                "reset": "Reset Map"
+            }),
+            sort_order=0,
+        )
+        map_labels_sec = _get_or_create_section(db, trips, "map_labels")
+        if not getattr(map_labels_sec, "media_json", None):
+            map_labels_sec.media_json = json.dumps({
+                "scheduleTrip": "#f05d3b",
+                "finish": "#737373",
+                "otherTrips": "#2563eb",
+                "customizeBook": "#059669"
+            })
+            db.commit()
+
+        _seed_section_if_missing(
+            db, trips, "map_marquee_top",
+            title="DARE TO LIVE A DIFFERENT EXPERIENCE · YOU SEE THE WORLD DIFFERENTLY · ARCHITECTURE IS TO BE EXPERIENCED · EXPLORE THE WORLD'S ARCHITECTURE",
+            sort_order=1,
+        )
+        _seed_section_if_missing(
+            db, trips, "map_marquee_bottom",
+            title="· TRIPS DESIGNED BY ARCHITECTS FOR ARCHITECTS · THE WORLD IS NOT JUST TO BE VISITED; IT IS TO BE UNDERSTOOD, LIVED, AND ENVISIONED ·",
+            sort_order=2,
+        )
 
         header = _get_or_create_page(db, "global-header", "Global Header")
         if _seed_section_if_missing(

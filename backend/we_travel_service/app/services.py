@@ -143,6 +143,8 @@ class TripService:
     def create_trip(db: Session, data: schemas.TripCreate) -> models.Trip:
         if not data.slug:
             data = data.model_copy(update={"slug": TripService._unique_slug(db, _slugify(data.title))})
+        else:
+            data = data.model_copy(update={"slug": TripService._unique_slug(db, _slugify(data.slug))})
         trip = TripCRUD.create(db, data)
         TripService._sync_departure_from_dates(db, trip)
         return trip
@@ -194,6 +196,14 @@ class TripService:
 
     @staticmethod
     def update_trip(db: Session, trip: models.Trip, data: dict) -> models.Trip:
+        if "slug" in data and data["slug"]:
+            target_slug = _slugify(data["slug"])
+            slug = target_slug
+            n = 2
+            while db.query(models.Trip).filter(models.Trip.slug == slug, models.Trip.id != trip.id).first():
+                slug = f"{target_slug}-{n}"
+                n += 1
+            data["slug"] = slug
         trip = TripCRUD.update(db, trip, data)
         TripService._sync_departure_from_dates(db, trip)
         return trip
