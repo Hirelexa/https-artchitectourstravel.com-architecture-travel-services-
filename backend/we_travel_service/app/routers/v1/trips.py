@@ -61,15 +61,19 @@ def create_trip(
 @router.get("", response_model=List[schemas.TripResponse])
 def list_trips(skip: int = 0, limit: int = 100, lang: Optional[str] = None, db: Session = Depends(get_db)):
     safe_limit = min(limit, 5000) if limit > 0 else 100
-    trips = TripCRUD.get_all(db, skip=skip, limit=safe_limit)
-    if lang and str(lang).strip().lower() not in ("en", "eng", "english"):
-        try:
-            from ...utils.translator import translate_trip_list_item
-            data = [schemas.TripResponse.model_validate(t).model_dump() for t in trips]
-            return [translate_trip_list_item(db, item, lang) for item in data]
-        except Exception as e:
-            logger.warning("Trip list translation failed for lang %s: %s", lang, e)
-    return trips
+    try:
+        trips = TripCRUD.get_all(db, skip=skip, limit=safe_limit)
+        if lang and str(lang).strip().lower() not in ("en", "eng", "english"):
+            try:
+                from ...utils.translator import translate_trip_list_item
+                data = [schemas.TripResponse.model_validate(t).model_dump() for t in trips]
+                return [translate_trip_list_item(db, item, lang) for item in data]
+            except Exception as e:
+                logger.warning("Trip list translation failed for lang %s: %s", lang, e)
+        return trips
+    except Exception as e:
+        logger.exception("Failed to list trips: %s", e)
+        raise HTTPException(status_code=500, detail=f"Failed to list trips: {e}")
 
 
 @router.get("/categories", response_model=List[str])
@@ -81,14 +85,20 @@ def list_trip_categories(db: Session = Depends(get_db)):
 
 @router.get("/{trip_id}", response_model=schemas.TripResponse)
 def get_trip(trip_id: str, lang: Optional[str] = None, db: Session = Depends(get_db)):
-    trip = TripCRUD.get_by_id(db, trip_id)
-    if not trip:
-        raise HTTPException(status_code=404, detail="Trip not found")
-    if lang:
-        from ...utils.translator import translate_trip_detail
-        data = schemas.TripResponse.model_validate(trip).model_dump()
-        return translate_trip_detail(db, data, lang)
-    return trip
+    try:
+        trip = TripCRUD.get_by_id(db, trip_id)
+        if not trip:
+            raise HTTPException(status_code=404, detail="Trip not found")
+        if lang:
+            from ...utils.translator import translate_trip_detail
+            data = schemas.TripResponse.model_validate(trip).model_dump()
+            return translate_trip_detail(db, data, lang)
+        return trip
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception("Failed to get trip %s: %s", trip_id, e)
+        raise HTTPException(status_code=500, detail=f"Failed to get trip: {e}")
 
 
 @router.put("/{trip_id}", response_model=schemas.TripResponse)

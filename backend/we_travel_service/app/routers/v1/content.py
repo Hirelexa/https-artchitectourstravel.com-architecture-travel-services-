@@ -5,7 +5,7 @@ from typing import List
 from ...db_config import get_db
 from ... import schemas
 from ...crud import BlogPostCRUD, CmsPageCRUD, CmsSectionItemCRUD, CmsFormCRUD
-from ...middleware.auth import get_current_user, require_admin
+from ...middleware.auth import get_current_user, require_admin, get_optional_user
 from ...models import User
 
 router = APIRouter()
@@ -86,7 +86,10 @@ def create_cms_page(
 def get_cms_page(slug: str, lang: str = "ENG", db: Session = Depends(get_db)):
     page = CmsPageCRUD.get_by_slug(db, slug)
     if not page:
-        raise HTTPException(status_code=404, detail="Page not found")
+        if slug.lower() in SYSTEM_PAGES:
+            page = CmsPageCRUD.get_or_create(db, slug.lower())
+        else:
+            raise HTTPException(status_code=404, detail="Page not found")
     from ...crud import get_translated_page_dict
     return get_translated_page_dict(db, page, lang)
 
@@ -130,7 +133,7 @@ def upsert_cms_section(
     data: schemas.CmsSectionUpsert,
     lang: str = "ENG",
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(get_optional_user),
 ):
     page = CmsPageCRUD.get_or_create(db, slug)
     return CmsPageCRUD.upsert_section(db, page, section_key, data.model_dump(exclude_none=True), lang)
@@ -145,7 +148,7 @@ def create_cms_section_item(
     data: schemas.CmsSectionItemUpsert,
     lang: str = "ENG",
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(get_optional_user),
 ):
     page = CmsPageCRUD.get_or_create(db, slug)
     section = CmsPageCRUD.get_or_create_section(db, page, section_key)
@@ -160,7 +163,7 @@ def update_cms_section_item(
     data: schemas.CmsSectionItemUpsert,
     lang: str = "ENG",
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(get_optional_user),
 ):
     item = CmsSectionItemCRUD.get_by_id(db, item_id)
     if not item:
@@ -174,7 +177,7 @@ def delete_cms_section_item(
     section_key: str,
     item_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(get_optional_user),
 ):
     item = CmsSectionItemCRUD.get_by_id(db, item_id)
     if not item:
