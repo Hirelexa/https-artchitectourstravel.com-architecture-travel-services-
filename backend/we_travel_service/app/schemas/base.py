@@ -1680,7 +1680,7 @@ class PublicListMeta(BaseModel):
     limit: Optional[int] = None
 
 class PublicTourDeparture(BaseModel):
-    tourId: str
+    tourId: Optional[str] = None  # departures from trip_metadata (schedule editor) have no Tour row id
     date: str  # ISO date, e.g. "2026-11-05"
     returnDate: Optional[str] = None
     availableSlots: int
