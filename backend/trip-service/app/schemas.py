@@ -188,7 +188,9 @@ class InquiryCreateSchema(BaseModel):
     inquiryType: Optional[str] = "Newsletter Subscription"
     message: Optional[str] = "Newsletter subscription request."
     language: Optional[str] = "English"
-    subscribeNewsletter: bool = True
+    # SEO-20 / GDPR: marketing consent is never implied. A client that omits the
+    # field must NOT be subscribed; only an explicit true opts the visitor in.
+    subscribeNewsletter: bool = False
     interests: Optional[str] = None
     country: Optional[str] = None
     favorite_destinations: Optional[str] = None

@@ -11,7 +11,9 @@ import logging
 import os
 logging.basicConfig(level=logging.INFO)
 from typing import List, Optional
-from fastapi import BackgroundTasks, FastAPI, Depends, HTTPException, Header, status
+import time
+
+from fastapi import BackgroundTasks, FastAPI, Depends, HTTPException, Header, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from backend.database import init_db, get_db, SessionLocal
@@ -209,8 +211,38 @@ def _verify_recaptcha(token: str) -> bool:
     return bool(result.get("success"))
 
 
+# SEO-20 anti-spam: the public inquiry endpoint had no throttling at all (tours_service's
+# equivalent allows 5 per minute per IP). Same in-memory policy here; a shared store
+# (Redis) is the next step if the service runs with several replicas.
+_INQUIRY_RATE_WINDOW_SECONDS = 60
+_INQUIRY_RATE_MAX = int(os.getenv("INQUIRY_RATE_MAX_PER_MINUTE", "5"))
+_inquiry_hits: dict = {}
+
+
+def _client_ip(request: Request) -> str:
+    forwarded = request.headers.get("x-forwarded-for")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else "unknown"
+
+
+def _inquiry_rate_limited(client_ip: str) -> bool:
+    now = time.time()
+    hits = [t for t in _inquiry_hits.get(client_ip, []) if now - t < _INQUIRY_RATE_WINDOW_SECONDS]
+    if len(hits) >= _INQUIRY_RATE_MAX:
+        _inquiry_hits[client_ip] = hits
+        return True
+    hits.append(now)
+    _inquiry_hits[client_ip] = hits
+    if len(_inquiry_hits) > 10000:  # bounded memory
+        _inquiry_hits.clear()
+    return False
+
+
 @app.post("/api/v1/trip/inquiries", response_model=schemas.InquiryResponseSchema, status_code=status.HTTP_201_CREATED)
-def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, request: Request, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    if _inquiry_rate_limited(_client_ip(request)):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many requests. Please try again in a minute.")
     # Forms with the reCAPTCHA widget send a token; forms without one are unaffected.
     if inquiry_in.recaptchaToken is not None and not _verify_recaptcha(inquiry_in.recaptchaToken):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="recaptcha_failed")

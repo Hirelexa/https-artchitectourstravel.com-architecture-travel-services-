@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from .db_config import engine, Base
+from .routers.v1 import images
 from .routers.v1 import (
     auth, crm, trips, tours, bookings, payments,
     portal, content, ai, analytics, uploads, users, network,
@@ -386,6 +387,8 @@ app.include_router(trips.router,     prefix="/api/v1/trips",      tags=["Trips"]
 app.include_router(tours.router,     prefix="/api/v1/tours",      tags=["Tours"])
 app.include_router(public_tours.router, prefix="/api/v1/public/tours", tags=["Public Tours"])
 app.include_router(public_destinations.router, prefix="/api/v1/public/destinations", tags=["Public Destinations"])
+# SEO-12: resized/re-encoded variants of catalogue and CMS images (see routers/v1/images.py)
+app.include_router(images.router, prefix="/api/v1/public/images", tags=["public-images"])
 app.include_router(public_bookings.router, prefix="/api/v1/public/bookings", tags=["Public Bookings"])
 app.include_router(public_settings.router, prefix="/api/v1/public/settings", tags=["Public Settings"])
 app.include_router(bookings.router,  prefix="/api/v1/bookings",   tags=["Bookings"])
