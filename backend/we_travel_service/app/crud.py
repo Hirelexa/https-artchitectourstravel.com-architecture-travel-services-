@@ -2,7 +2,7 @@ import json
 import re
 import uuid
 from datetime import date, datetime, timedelta, timezone
-from sqlalchemy import func, text, String
+from sqlalchemy import cast, func, text, String
 from sqlalchemy.orm import Session, selectinload
 from typing import List, Optional
 from . import models, schemas
@@ -3453,6 +3453,17 @@ def trip_to_public_detail(trip: models.Trip, related_slugs: list, db: Optional[S
     item["tasks"] = _trip_tasks_detailed_or_fallback(trip, metadata)
     item["postBookingTasks"] = metadata.get("postBookingTasks") or _DEFAULT_POST_BOOKING_TASKS
     item["departures"] = _trip_departures(trip)
+    # "Add custom paragraph" blocks from the trip wizard (Trip Page step) —
+    # shown on the trip page after "About this trip".
+    item["customParagraphs"] = [
+        {"title": str(p.get("title") or "").strip(), "content": str(p.get("content") or "").strip()}
+        for p in (metadata.get("customParagraphs") or [])
+        if isinstance(p, dict) and (str(p.get("content") or "").strip() or str(p.get("title") or "").strip())
+    ]
+    # Uploaded programme PDF (Trip Basics → "Programme (PDF)"). The site only
+    # needs to know one exists; the file itself is mailed by trip-service
+    # POST /leads/download behind the email form.
+    item["hasProgramPdf"] = bool(str(metadata.get("programPdf") or "").strip())
     return item
 
 

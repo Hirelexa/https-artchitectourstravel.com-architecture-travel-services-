@@ -203,6 +203,29 @@ class InquiryResponseSchema(BaseModel):
     status: str
 
 
+class LeadDownloadSchema(BaseModel):
+    """Email-gated PDF download on the trips website: the trips catalogue
+    (home page) or a programmed trip's programme (trip page). The PDF URL is
+    resolved server-side from the CMS / trip record — never taken from the
+    client — so this endpoint can't be used to mail arbitrary links."""
+    email: EmailStr
+    firstName: Optional[str] = None
+    lastName: Optional[str] = None
+    kind: str  # "catalogue" | "programme"
+    tripSlug: Optional[str] = None
+    language: Optional[str] = "English"
+    subscribeNewsletter: bool = False
+    recaptchaToken: Optional[str] = None
+
+
+class LeadDownloadResponseSchema(BaseModel):
+    id: str
+    status: str
+    downloadUrl: str
+    isPdf: bool
+    emailSent: bool
+
+
 class InquiryStatusUpdateSchema(BaseModel):
     status: str
 
