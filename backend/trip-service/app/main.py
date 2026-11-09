@@ -18,7 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from backend.database import init_db, get_db, SessionLocal
 from . import schemas, crud, wetravel
-from .email_service import send_welcome_email, send_inquiry_confirmation_email
+from .email_service import send_welcome_email, send_inquiry_confirmation_email, send_download_email
 from .realtime import models as realtime_models  # noqa: F401 - registers webhook_outbox/webhook_inbox on Base
 from .realtime.publisher import enqueue_and_broadcast
 from .realtime.receiver import router as webhooks_router
@@ -239,41 +239,11 @@ def _inquiry_rate_limited(client_ip: str) -> bool:
     return False
 
 
-@app.post("/api/v1/trip/inquiries", response_model=schemas.InquiryResponseSchema, status_code=status.HTTP_201_CREATED)
-def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, request: Request, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
-    if _inquiry_rate_limited(_client_ip(request)):
-        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many requests. Please try again in a minute.")
-    # Forms with the reCAPTCHA widget send a token; forms without one are unaffected.
-    if inquiry_in.recaptchaToken is not None and not _verify_recaptcha(inquiry_in.recaptchaToken):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="recaptcha_failed")
-    inquiry = crud.create_inquiry(db, inquiry_in, source="Trips Portal Inquiry")
-
-    # Dispatch confirmation email in the background (tours_service's inquiry
-    # endpoint already does this — trip-service's never did).
-    background_tasks.add_task(
-        send_inquiry_confirmation_email, inquiry_in.email, inquiry_in.firstName, inquiry_in.message
-    )
-
-    # Notify we_travel_service (webhook) and this service's own admin UI (local SSE
-    # broadcast) that a new "Get in Touch" submission arrived. we_travel_service's
-    # handler is a no-op on the data side — the CRM/Brevo upsert a few lines below
-    # already writes directly into we_travel.contacts/brevo.contacts since all
-    # three services share this Postgres instance — it exists purely to drive the
-    # live update in the WeTravel admin's contacts list.
-    enqueue_and_broadcast(db, "contact.created", {
-        "first_name": inquiry_in.firstName, "last_name": inquiry_in.lastName,
-        "email": inquiry_in.email, "phone": inquiry_in.phone, "source": "Trips Portal Inquiry",
-    }, targets={"we_travel"})
-
-    # 1. Opt-in to newsletter if checked
-    if inquiry_in.subscribeNewsletter:
-        try:
-            _, created = crud.create_newsletter_subscription(db, inquiry_in.email)
-            if created:
-                background_tasks.add_task(send_welcome_email, inquiry_in.email, inquiry_in.firstName)
-        except Exception as newsletter_err:
-            print("Newsletter subscription from inquiry opt-in failed:", newsletter_err)
-            
+def _sync_inquiry_contact(db: Session, inquiry, inquiry_in, source: str) -> None:
+    """Best-effort CRM/marketing sync shared by every lead-creating endpoint
+    (contact form inquiries, email-gated PDF downloads): resolves the contact,
+    adds it to the Brevo lists mapped to the inquiry type and emits the
+    automation triggers. Never raises."""
     # 2. Contact identity — one call resolves/creates both the CRM
     # (we_travel.contacts) and marketing (brevo.contacts) records, linked to
     # each other. `marketing_opt_in` is only passed as True when the visitor
@@ -290,7 +260,7 @@ def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, request: Request, ba
             last_name=inquiry_in.lastName,
             phone=inquiry_in.phone,
             language=inquiry_in.language,
-            source="Trips Portal Inquiry",
+            source=source,
             attributes={
                 "description": inquiry_in.message,
                 "tipo_de_cliente": "Viajes",
@@ -372,7 +342,164 @@ def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, request: Request, ba
         db.rollback()
         print("Contact identity resolution failed in trip-service:", crm_err)
 
+
+
+@app.post("/api/v1/trip/inquiries", response_model=schemas.InquiryResponseSchema, status_code=status.HTTP_201_CREATED)
+def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, request: Request, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    if _inquiry_rate_limited(_client_ip(request)):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many requests. Please try again in a minute.")
+    # Forms with the reCAPTCHA widget send a token; forms without one are unaffected.
+    if inquiry_in.recaptchaToken is not None and not _verify_recaptcha(inquiry_in.recaptchaToken):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="recaptcha_failed")
+    inquiry = crud.create_inquiry(db, inquiry_in, source="Trips Portal Inquiry")
+
+    # Dispatch confirmation email in the background (tours_service's inquiry
+    # endpoint already does this — trip-service's never did).
+    background_tasks.add_task(
+        send_inquiry_confirmation_email, inquiry_in.email, inquiry_in.firstName, inquiry_in.message
+    )
+
+    # Notify we_travel_service (webhook) and this service's own admin UI (local SSE
+    # broadcast) that a new "Get in Touch" submission arrived. we_travel_service's
+    # handler is a no-op on the data side — the CRM/Brevo upsert a few lines below
+    # already writes directly into we_travel.contacts/brevo.contacts since all
+    # three services share this Postgres instance — it exists purely to drive the
+    # live update in the WeTravel admin's contacts list.
+    enqueue_and_broadcast(db, "contact.created", {
+        "first_name": inquiry_in.firstName, "last_name": inquiry_in.lastName,
+        "email": inquiry_in.email, "phone": inquiry_in.phone, "source": "Trips Portal Inquiry",
+    }, targets={"we_travel"})
+
+    # 1. Opt-in to newsletter if checked
+    if inquiry_in.subscribeNewsletter:
+        try:
+            _, created = crud.create_newsletter_subscription(db, inquiry_in.email)
+            if created:
+                background_tasks.add_task(send_welcome_email, inquiry_in.email, inquiry_in.firstName)
+        except Exception as newsletter_err:
+            print("Newsletter subscription from inquiry opt-in failed:", newsletter_err)
+            
+    # 2. Contact identity, list memberships and automation triggers.
+    _sync_inquiry_contact(db, inquiry, inquiry_in, source="Trips Portal Inquiry")
+
     return {"id": f"inq_{inquiry.id.hex[:10]}", "status": inquiry.status}
+
+
+_TRIPS_SITE_URL = os.getenv("TRIPS_SITE_URL", "https://artchitectours-grid-journey.vercel.app").rstrip("/")
+
+
+def _resolve_download(db: Session, kind: str, trip_slug: Optional[str]) -> "tuple[str, bool, Optional[str]]":
+    """Returns (url, is_pdf, trip_title) for an email-gated download.
+
+    - catalogue: the PDF uploaded in Admin → Content → Home → "Catalogue PDF"
+      (we_travel CMS section `catalogue_download`, image_url = file URL);
+      without one, the catalogue page of the website.
+    - programme: the trip's uploaded programme PDF (trip_metadata.programPdf);
+      without one, the printable programme page built from the website data.
+    Read with raw SQL — trip-service shares the Postgres instance with
+    we_travel_service (same pattern as the brevo.* reads elsewhere here)."""
+    import json
+    from sqlalchemy import text
+
+    if kind == "catalogue":
+        row = db.execute(
+            text(
+                "SELECT s.image_url FROM we_travel.cms_sections s "
+                "JOIN we_travel.cms_pages p ON p.id = s.page_id "
+                "WHERE p.slug = 'home' AND s.section_key = 'catalogue_download' LIMIT 1"
+            )
+        ).fetchone()
+        pdf = (row[0] or "").strip() if row else ""
+        if pdf:
+            return pdf, True, None
+        return f"{_TRIPS_SITE_URL}/trips?type=catalog", False, None
+
+    if not trip_slug:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="tripSlug is required")
+    row = db.execute(
+        text("SELECT title, trip_metadata FROM we_travel.trips WHERE slug = :slug LIMIT 1"),
+        {"slug": trip_slug},
+    ).fetchone()
+    if not row:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found")
+    title, raw_meta = row[0], row[1]
+    meta = {}
+    if raw_meta:
+        try:
+            meta = json.loads(raw_meta) if isinstance(raw_meta, str) else dict(raw_meta)
+        except Exception:
+            meta = {}
+    pdf = str(meta.get("programPdf") or "").strip()
+    if pdf:
+        return pdf, True, title
+    return f"{_TRIPS_SITE_URL}/trips/{trip_slug}/programme?print=1", False, title
+
+
+@app.post(
+    "/api/v1/trip/leads/download",
+    response_model=schemas.LeadDownloadResponseSchema,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_download_lead(
+    lead_in: schemas.LeadDownloadSchema,
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Email-gated PDF download (trips catalogue / trip programme): stores the
+    lead as an inquiry, syncs the CRM/Brevo contact and emails the link."""
+    if lead_in.kind not in ("catalogue", "programme"):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="kind must be 'catalogue' or 'programme'")
+    if _inquiry_rate_limited(_client_ip(request)):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many requests. Please try again in a minute.")
+    if lead_in.recaptchaToken is not None and not _verify_recaptcha(lead_in.recaptchaToken):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="recaptcha_failed")
+
+    url, is_pdf, trip_title = _resolve_download(db, lead_in.kind, lead_in.tripSlug)
+    is_catalogue = lead_in.kind == "catalogue"
+    inquiry_in = schemas.InquiryCreateSchema(
+        firstName=lead_in.firstName or "",
+        lastName=lead_in.lastName or "",
+        email=lead_in.email,
+        destination=None if is_catalogue else trip_title,
+        inquiryType="Catalogue Download" if is_catalogue else "Programme Download",
+        message=(
+            "Downloaded the trips catalogue."
+            if is_catalogue
+            else f"Downloaded the programme of {trip_title} ({_TRIPS_SITE_URL}/trips/{lead_in.tripSlug})."
+        ),
+        language=lead_in.language or "English",
+        subscribeNewsletter=lead_in.subscribeNewsletter,
+    )
+    source = "Trips Portal PDF Download"
+    inquiry = crud.create_inquiry(db, inquiry_in, source=source)
+
+    # Sent synchronously so the visitor is told the truth about the email.
+    email_sent = send_download_email(
+        lead_in.email, lead_in.firstName, lead_in.kind, trip_title, url, is_pdf
+    )
+
+    enqueue_and_broadcast(db, "contact.created", {
+        "first_name": inquiry_in.firstName, "last_name": inquiry_in.lastName,
+        "email": inquiry_in.email, "phone": None, "source": source,
+    }, targets={"we_travel"})
+
+    if lead_in.subscribeNewsletter:
+        try:
+            _, created = crud.create_newsletter_subscription(db, lead_in.email)
+            if created:
+                send_welcome_email(lead_in.email, lead_in.firstName)
+        except Exception as newsletter_err:
+            print("Newsletter subscription from download opt-in failed:", newsletter_err)
+
+    _sync_inquiry_contact(db, inquiry, inquiry_in, source=source)
+
+    return {
+        "id": f"inq_{inquiry.id.hex[:10]}",
+        "status": inquiry.status,
+        "downloadUrl": url,
+        "isPdf": is_pdf,
+        "emailSent": bool(email_sent),
+    }
 
 
 @app.put("/api/v1/trip/inquiries/{inquiry_id}", response_model=schemas.InquiryListItemSchema)

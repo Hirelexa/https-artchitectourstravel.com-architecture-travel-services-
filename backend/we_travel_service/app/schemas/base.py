@@ -1796,6 +1796,8 @@ class PublicTourDetail(PublicTourListItem):
     checkoutQuestions: List[dict] = []
     tasks: List[dict] = []
     postBookingTasks: List[dict] = []
+    customParagraphs: List[dict] = []
+    hasProgramPdf: bool = False
 
 class PublicTourListResponse(BaseModel):
     data: List[PublicTourListItem]

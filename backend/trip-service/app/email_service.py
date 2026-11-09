@@ -126,3 +126,77 @@ def send_inquiry_confirmation_email(email: str, first_name: str | None = None, m
     </div>
     """.strip()
     return send_email(email, subject, body)
+
+
+def _download_email_fallback(kind: str, name: str, trip_title: str, url: str, is_pdf: bool) -> "tuple[str, str]":
+    from html import escape
+
+    if kind == "catalogue":
+        subject = "Your Artchitectours trips catalogue"
+        heading = f"Here is our trips catalogue, {escape(name)}"
+        intro = (
+            "Thank you for your interest in our architecture trips. Inside you will find every "
+            "itinerary we offer — all of them can be adapted to your group, dates and budget."
+        )
+        cta = "Download the catalogue" if is_pdf else "Browse the catalogue"
+    else:
+        subject = f"Programme: {trip_title}"
+        heading = f"The programme of {escape(trip_title)}"
+        intro = (
+            f"Hi {escape(name)}, here is the full day-by-day programme of this trip, with the "
+            "visits, hotels and practical information."
+        )
+        cta = "Download the programme" if is_pdf else "View the programme"
+    safe_url = escape(url, quote=True)
+    body = f"""
+    <div style="background:#F3F4F1; padding: 24px 12px; font-family: Arial, Helvetica, sans-serif;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px; margin:0 auto; background:#fff; border:1px solid #1F2937;">
+      <tr><td style="background:#1F2937; padding: 18px 24px;">
+        <span style="color:#fff; font-size:1rem; font-weight:800; letter-spacing:0.05em;">ARTCHITECTOURS</span>
+      </td></tr>
+      <tr><td style="padding: 32px 24px;">
+        <div style="font-size:1.4rem; font-weight:800; color:#1F2937; margin-bottom:12px; text-transform:uppercase;">{heading}</div>
+        <p style="margin: 0 0 24px; line-height: 1.6; color: #4B5563; font-size:0.95rem;">{intro}</p>
+        <a href="{safe_url}" style="display:inline-block; background:#f05d3b; color:#1F2937; font-weight:800; text-decoration:none; text-transform:uppercase; letter-spacing:0.1em; font-size:0.85rem; padding:14px 22px; border:1px solid #1F2937;">{cta} &rarr;</a>
+        <p style="margin: 24px 0 0; line-height: 1.6; color: #4B5563; font-size:0.85rem;">
+          Questions or want a tailor-made version? Just reply to this email or write to info@artchitectours.com.
+        </p>
+      </td></tr>
+      <tr><td style="background:#1F2937; padding: 20px 24px;">
+        <p style="margin:0 0 8px; font-size:0.72rem; color:#9CA3AF; line-height:1.6;">You received this email because you requested this document on our website.</p>
+        <p style="margin:0; font-size:0.72rem; color:#6B7280;">Artchitectours · Barcelona, Spain</p>
+      </td></tr>
+    </table>
+    </div>
+    """.strip()
+    return subject, body
+
+
+def send_download_email(
+    email: str,
+    first_name: str | None,
+    kind: str,
+    trip_title: str | None,
+    download_url: str,
+    is_pdf: bool,
+) -> bool:
+    """Lead-magnet email for the trips website's email-gated downloads.
+    Admin-editable via the predefined Brevo templates "Catalogue Download" /
+    "Programme Download"; falls back to the built-in HTML below."""
+    name = first_name or "there"
+    title = trip_title or "your trip"
+    template = _predefined_template("Catalogue Download" if kind == "catalogue" else "Programme Download")
+    if template:
+        from html import escape
+
+        subject, body = template
+        for key, plain, html_value in (
+            ("{{first_name}}", name, escape(name)),
+            ("{{trip_title}}", title, escape(title)),
+            ("{{download_url}}", download_url, escape(download_url, quote=True)),
+        ):
+            subject = subject.replace(key, plain)
+            body = body.replace(key, html_value)
+        return send_email(email, subject, body)
+    subject, body = _download_email_fallback(kind, name, title, download_url, is_pdf)
+    return send_email(email, subject, body)
