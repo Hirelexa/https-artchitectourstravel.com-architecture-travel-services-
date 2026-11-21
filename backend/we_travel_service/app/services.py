@@ -195,7 +195,25 @@ class TripService:
                 pass
 
     @staticmethod
+    def _is_catalogue_metadata(raw) -> bool:
+        """Catalogue trips ("Trip is Offered" = Catalogue in the admin wizard) are
+        kept in the inventory without dates."""
+        if isinstance(raw, str):
+            try:
+                raw = json.loads(raw)
+            except (ValueError, TypeError):
+                return False
+        return isinstance(raw, dict) and raw.get("tripOffered") == "catalogue"
+
+    @staticmethod
     def update_trip(db: Session, trip: models.Trip, data: dict) -> models.Trip:
+        # The route drops None values (exclude_none), so "no dates" can't be sent
+        # as null. When the admin saves a trip as Catalogue, clear any stored
+        # dates explicitly — otherwise a trip switched from dated to Catalogue
+        # keeps its old start/end date and the trips site keeps showing it.
+        if TripService._is_catalogue_metadata(data.get("trip_metadata")):
+            data["start_date"] = None
+            data["end_date"] = None
         if "slug" in data and data["slug"]:
             target_slug = _slugify(data["slug"])
             slug = target_slug
