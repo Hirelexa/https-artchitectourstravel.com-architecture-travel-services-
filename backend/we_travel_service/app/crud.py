@@ -2046,7 +2046,14 @@ class SupplierCRUD:
 class BlogPostCRUD:
     @staticmethod
     def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.BlogPost]:
-        return db.query(models.BlogPost).offset(skip).limit(limit).all()
+        # Newest first (stable for the admin list and the website's index).
+        return (
+            db.query(models.BlogPost)
+            .order_by(models.BlogPost.published_at.desc().nullslast(), models.BlogPost.created_at.desc())
+            .offset(skip)
+            .limit(limit)
+            .all()
+        )
 
     @staticmethod
     def get_by_slug(db: Session, slug: str) -> Optional[models.BlogPost]:

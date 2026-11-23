@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import date, datetime
 from typing import List, Optional
 from uuid import UUID
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
@@ -194,6 +194,15 @@ class InquiryCreateSchema(BaseModel):
     interests: Optional[str] = None
     country: Optional[str] = None
     favorite_destinations: Optional[str] = None
+    # Client feedback 23/11 §4 (Tours contact forms): own columns instead of
+    # being embedded in the message.
+    city: Optional[str] = Field(default=None, max_length=150)
+    preferredDate: Optional[date] = None
+    packageType: Optional[str] = Field(default=None, max_length=100)
+    duration: Optional[str] = Field(default=None, max_length=50)
+    # Which website/form sent it, e.g. "Tours Website · contact". Only values
+    # starting with a known website name are stored (see crud.create_inquiry).
+    source: Optional[str] = Field(default=None, max_length=80)
     # Google reCAPTCHA v2 token — sent by forms that show the widget (Catalog "Get My Budget").
     recaptchaToken: Optional[str] = None
 

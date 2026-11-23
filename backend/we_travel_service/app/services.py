@@ -3,7 +3,7 @@ import logging
 from datetime import datetime, timedelta, timezone
 from typing import Optional, List
 from sqlalchemy.orm import Session
-from sqlalchemy import text
+from sqlalchemy import func, text
 from sqlalchemy.exc import IntegrityError
 from fastapi import HTTPException, status
 import re
@@ -145,9 +145,43 @@ class TripService:
             data = data.model_copy(update={"slug": TripService._unique_slug(db, _slugify(data.title))})
         else:
             data = data.model_copy(update={"slug": TripService._unique_slug(db, _slugify(data.slug))})
+        link = TripService._tour_city_link(db, data.trip_metadata, data.destination, data.destination_id)
+        if link:
+            data = data.model_copy(update=link)
         trip = TripCRUD.create(db, data)
         TripService._sync_departure_from_dates(db, trip)
         return trip
+
+    @staticmethod
+    def _tour_city_link(db: Session, raw_meta, destination: Optional[str], destination_id: Optional[str]) -> Optional[dict]:
+        """Country → City → Tour (client feedback 23/11 §8.3).
+
+        A tour (trip_metadata.tripType == "tour") must be linked to a Tours
+        city record. When a client saves one without ``destination_id`` (older
+        admin builds, imports), link it to the Tours destination whose name
+        matches the city text. Returns the fields to update, or None."""
+        meta = raw_meta
+        if isinstance(meta, str):
+            try:
+                meta = json.loads(meta)
+            except (ValueError, TypeError):
+                meta = None
+        if not isinstance(meta, dict) or meta.get("tripType") != "tour":
+            return None
+        if destination_id:
+            dest = db.query(models.Destination).filter(models.Destination.id == destination_id).first()
+            if dest and (dest.destination_type or "tours") in ("tours", "both"):
+                return None
+        name = (destination or "").strip()
+        if not name:
+            return None
+        match = (
+            db.query(models.Destination)
+            .filter(func.lower(models.Destination.name) == name.lower())
+            .filter(models.Destination.destination_type.in_(["tours", "both"]))
+            .first()
+        )
+        return {"destination_id": match.id, "destination": match.name} if match else None
 
     @staticmethod
     def _unique_slug(db: Session, base: str) -> str:
@@ -222,6 +256,14 @@ class TripService:
                 slug = f"{target_slug}-{n}"
                 n += 1
             data["slug"] = slug
+        link = TripService._tour_city_link(
+            db,
+            data.get("trip_metadata", trip.trip_metadata),
+            data.get("destination", trip.destination),
+            data.get("destination_id", trip.destination_id),
+        )
+        if link:
+            data.update(link)
         trip = TripCRUD.update(db, trip, data)
         TripService._sync_departure_from_dates(db, trip)
         return trip

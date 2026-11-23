@@ -1024,10 +1024,13 @@ def get_cms_page(page_slug: str, request: Request, lang: str | None = None, db: 
 
 
 @app.put("/api/cms/pages/{page_slug}/sections/{section_key}", response_model=schemas.CmsSectionOut)
-def upsert_cms_section(page_slug: str, section_key: str, data_in: schemas.CmsSectionUpsert, request: Request, lang: str | None = None, db: Session = Depends(get_db)):
+def upsert_cms_section(page_slug: str, section_key: str, data_in: schemas.CmsSectionUpsert, request: Request, lang: str | None = None, translate: bool = True, db: Session = Depends(get_db)):
+    # translate=false: store this language only — no machine translation is
+    # generated for the other languages (used to import each language domain's
+    # original text, client feedback 23/11 §3.1).
     page = crud.get_or_create_cms_page(db, page_slug)
     lang_code = normalize_lang_code(lang)
-    sec = crud.upsert_cms_section(db, page, section_key, data_in.model_dump(exclude_none=True), lang_code)
+    sec = crud.upsert_cms_section(db, page, section_key, data_in.model_dump(exclude_none=True), lang_code, translate=translate)
     trans = db.query(models.CmsSectionTranslation).filter_by(section_id=sec.id, language=lang_code).first()
     res = {
         "id": sec.id,

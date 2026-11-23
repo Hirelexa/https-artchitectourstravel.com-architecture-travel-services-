@@ -1025,16 +1025,19 @@ class BlogPostCreate(BaseModel):
     categories: Optional[str] = None
     is_published: Optional[bool] = False
     tags: Optional[str] = None
+    cities: Optional[str] = None
     author_name: Optional[str] = None
 
 class BlogPostUpdate(BaseModel):
     title: Optional[str] = None
+    slug: Optional[str] = None
     body: Optional[str] = None
     excerpt: Optional[str] = None
     cover_image: Optional[str] = None
     categories: Optional[str] = None
     is_published: Optional[bool] = None
     tags: Optional[str] = None
+    cities: Optional[str] = None
     author_name: Optional[str] = None
 
 class BlogPostResponse(BlogPostCreate):

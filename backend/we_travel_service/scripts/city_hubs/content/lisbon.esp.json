@@ -1,0 +1,165 @@
+{
+ "city": "Lisbon",
+ "lang": "ESP",
+ "destination_slug": "lisbon",
+ "page_slug": "destination-lisbon",
+ "source_document": "Tours_en_Lisboa.md",
+ "sections": {
+  "hero": {
+   "body": "Portugal",
+   "title": "Lisboa",
+   "subtitle": "Los efectos de la Expo’98"
+  },
+  "intro": {
+   "title": "Tours de Arquitectura en Lisboa",
+   "body": "Lisboa es un palimpsesto arquitectónico. En sus siete colinas, las capas de historia se superponen creando un paisaje urbano único, donde la luz del Atlántico revela texturas y volúmenes en constante diálogo. Desde los cimientos romanos y el trazado orgánico de Alfama, herencia de su pasado morisco, hasta la audacia estructural de sus puentes y museos contemporáneos, la ciudad es un caso de estudio a cielo abierto. Nuestros **Tours de Arquitectura en Lisboa** son una inmersión profunda en este complejo tejido urbano, diseñados y guiados por **arquitectos locales** en activo.\n\nAquí, la arquitectura no es solo un telón de fondo, sino la protagonista. Analizamos la transición del románico de la Sé Catedral al gótico del Convento do Carmo, cuyas ruinas son hoy un poderoso monumento a la resiliencia de la ciudad. Estudiamos el estilo Manuelino, la exuberante expresión del poder marítimo portugués del siglo XVI, visible en los detalles náuticos del Monasterio de los Jerónimos. Profundizamos en la Baixa Pombalina, el primer ejemplo de construcción antisísmica a gran escala del mundo, un plan urbanístico revolucionario nacido de la tragedia del terremoto de 1755. Y exploramos cómo maestros del siglo XX y XXI, incluyendo tres premios Pritzker —Álvaro Siza, Eduardo Souto de Moura y Paulo Mendes da Rocha—, han dejado su huella, reinterpretando la tradición con un lenguaje global."
+  },
+  "audience": {
+   "title": "¿Para quién son estos Tours?",
+   "body": "Nuestros recorridos están diseñados para arquitectos, estudiantes de arquitectura, ingenieros y profesionales del sector que buscan un análisis riguroso sobre el terreno. Son ideales para viajeros con un profundo interés en la construcción que desean entender la ciudad más allá de la postal turística, explorando la materialidad del hormigón blanco de Aires Mateus, la lógica estructural de la \"gaiola pombalina\", la poética de la luz en la obra de Siza o la reinterpretación de la tradición cerámica en la fachada del MAAT."
+  },
+  "unique": {
+   "title": "¿Qué los hace únicos?",
+   "body": "La clave es la visión experta de nuestros guías. Al ser **arquitectos de Lisboa**, ofrecen un conocimiento técnico y contextual que no encontrarás en las guías tradicionales. La flexibilidad de un Tour privado nos permite adaptar cada itinerario a tus intereses específicos, ya sea un análisis monográfico de la obra de Álvaro Siza, un estudio detallado de la ingeniería pombalina o un recorrido por los proyectos de regeneración urbana más recientes. Explora esta página para descubrir nuestros recorridos y prepárate para leer la **arquitectura en Lisboa** en su idioma original."
+  },
+  "features": {
+   "title": "Características de nuestros Tours",
+   "body": "",
+   "items": [
+    {
+     "title": "Guías",
+     "body": "Todos nuestros guías son arquitectos locales en activo, con profundo conocimiento técnico y contextual."
+    },
+    {
+     "title": "Privacidad",
+     "body": "Tours 100% privados y personalizables para tu grupo. Nos adaptamos a tus intereses y ritmo."
+    },
+    {
+     "title": "Flexibilidad",
+     "body": "Adaptamos el día, la hora y el punto de encuentro a tus necesidades."
+    },
+    {
+     "title": "Idioma",
+     "body": "Español, portugués, inglés, francés e italiano."
+    },
+    {
+     "title": "Transporte",
+     "body": "Rutas a pie, en minibús o autocar según el itinerario y tamaño del grupo."
+    },
+    {
+     "title": "Enfoque",
+     "body": "Visión técnica y en profundidad, más allá del turismo convencional. Análisis de materiales, estructuras y contexto."
+    }
+   ]
+  },
+  "which_tour": {
+   "title": "¿Qué Tour por Lisboa es para ti?",
+   "items": [
+    {
+     "title": "Si buscas la esencia de la ciudad, su historia y la ingeniería que la salvó:",
+     "body": "el [Tour de Lisboa clásica](/tour/lisbon---classic-lisbon-12328) es tu punto de partida. Ideal para entender los cimientos sobre los que se asienta la Lisboa moderna."
+    },
+    {
+     "title": "Si te apasiona la arquitectura del siglo XXI y las grandes intervenciones urbanas:",
+     "body": "el Tour de Arquitectura contemporánea te mostrará la cara más moderna de la ciudad, un caso de estudio a nivel mundial."
+    },
+    {
+     "title": "Si te interesa el arte, la cultura y cómo los nuevos museos transforman la ciudad:",
+     "body": "el [Tour por el Eje de Museos](/tour/lisbon---axis-of-museums-12336) te ofrecerá una visión única de la relación entre patrimonio y vanguardia."
+    }
+   ]
+  },
+  "pros": {
+   "title": "Pros y contras de nuestros Tours",
+   "subtitle": "Pros",
+   "items": [
+    {
+     "title": "Visión experta de arquitectos de Lisboa que conocen cada detalle constructivo y contexto."
+    },
+    {
+     "title": "Totalmente personalizables a tus intereses y conocimientos previos."
+    },
+    {
+     "title": "Descubre lugares y detalles técnicos que no aparecen en las guías turísticas convencionales."
+    },
+    {
+     "title": "Grupos privados para una experiencia más íntima y personal, que permite el diálogo y el debate."
+    }
+   ]
+  },
+  "cons": {
+   "subtitle": "Contras",
+   "items": [
+    {
+     "title": "No son Tours panorámicos para ver \"de todo un poco\". Requieren un interés real en la arquitectura."
+    },
+    {
+     "title": "El precio es superior al de un Tour genérico en grupo grande, debido a la alta especialización del guía."
+    },
+    {
+     "title": "No se incluyen las entradas a los monumentos (se gestionan aparte para mantener la flexibilidad)."
+    }
+   ]
+  },
+  "tips": {
+   "title": "Consejos para disfrutar de tu Tour",
+   "items": [
+    {
+     "title": "Define tus intereses:",
+     "body": "¿Te atrae más la historia, la modernidad o la relación con el arte? Conocer tus preferencias nos ayudará a recomendarte los mejores Tours en Lisboa y personalizar la experiencia."
+    },
+    {
+     "title": "Llevar calzado cómodo es clave:",
+     "body": "Lisboa es la \"ciudad de las siete colinas\". Prepárate para caminar y subir cuestas para apreciar la mejor arquitectura de Lisboa desde todas sus perspectivas."
+    },
+    {
+     "title": "Combina varios Tours:",
+     "body": "si tienes varios días, puedes combinar el Tour clásico con el contemporáneo para tener una visión completa de la ciudad y su evolución arquitectónica."
+    },
+    {
+     "title": "Pregunta sin miedo:",
+     "body": "nuestros guías son expertos apasionados. Aprovecha para preguntar todo lo que quieras saber sobre los arquitectos de Lisboa y sus obras, desde el detalle de una junta hasta el contexto social de su construcción."
+    }
+   ]
+  },
+  "resources": {
+   "title": "Recursos recomendados",
+   "items": [
+    {
+     "title": "Libro",
+     "body": "\"Álvaro Siza: The Function of Beauty\" de Carlos Castanheira. Una inmersión visual y conceptual en la obra del maestro."
+    },
+    {
+     "title": "Web",
+     "body": "Trienal de Arquitectura de Lisboa (https://www.trienaldelisboa.com/). Para estar al día de los eventos y tendencias de la arquitectura en Lisboa."
+    },
+    {
+     "title": "Documental",
+     "body": "\"Lisbon Story\" (1994) de Wim Wenders. Una película que, aunque no es estrictamente de arquitectura, captura la esencia, la luz y el alma de la ciudad como ninguna otra."
+    }
+   ]
+  },
+  "reviews": {
+   "title": "Reviews clientes",
+   "items": []
+  },
+  "related_posts": {
+   "title": "Artículos del blog relacionados",
+   "items": []
+  },
+  "blog_ideas": {
+   "body": "- Álvaro Siza: el arquitecto que esculpe la luz\n- La reconstrucción de Lisboa: cómo la \"gaiola\" salvó a la ciudad\n- El legado de la Expo '98 en la Lisboa contemporánea"
+  },
+  "cta": {},
+  "seo": {
+   "title": "Tours en Lisboa con arquitectos locales | Artchitectours",
+   "subtitle": "Tours en Lisboa con arquitectos locales: Baixa Pombalina, manuelino, Siza y Souto de Moura. Recorridos privados y a medida. Pide tu propuesta.",
+   "body": "URL: https://www.artchitecTours.es/Tour/Tours-en-lisboa/\n###### Keywords a trabajar:\nPrincipal: Tours en Lisboa\nSecundarias: arquitectura en Lisboa, arquitectura Lisboa, arquitectos Lisboa\nMain keyword: Tours en Lisboa"
+  }
+ },
+ "tag_posts": [],
+ "unmatched_tours": [
+  "Tour de Arquitectura contemporánea"
+ ],
+ "seo_proposed": true
+}

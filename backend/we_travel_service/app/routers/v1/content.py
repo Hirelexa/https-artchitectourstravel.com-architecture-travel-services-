@@ -51,9 +51,28 @@ def update_post(
     if not post:
         raise HTTPException(status_code=404, detail="Post not found")
     update_data = data.model_dump(exclude_none=True)
+    new_slug = (update_data.get("slug") or "").strip()
+    if new_slug and new_slug != post.slug:
+        if BlogPostCRUD.get_by_slug(db, new_slug):
+            raise HTTPException(status_code=409, detail="Another post already uses this URL slug")
+    elif "slug" in update_data:
+        update_data.pop("slug")
     if update_data.get("is_published") and not post.published_at:
         update_data["published_at"] = datetime.utcnow()
     return BlogPostCRUD.update(db, post, update_data)
+
+
+@router.delete("/posts/{slug}", status_code=204)
+def delete_post(
+    slug: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    post = BlogPostCRUD.get_by_slug(db, slug)
+    if not post:
+        raise HTTPException(status_code=404, detail="Post not found")
+    db.delete(post)
+    db.commit()
 
 
 # ─── CMS Pages (generic page/section content, e.g. homepage hero) ─────

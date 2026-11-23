@@ -97,6 +97,9 @@ async def lifespan(app: FastAPI):
             # (trips home hero = one image / one video / three videos)
             conn.execute(text("ALTER TABLE we_travel.cms_sections ADD COLUMN IF NOT EXISTS media_json TEXT"))
 
+            # Client feedback 23/11 §5.3: blog posts tagged with Tours cities
+            conn.execute(text("ALTER TABLE we_travel.blog_posts ADD COLUMN IF NOT EXISTS cities TEXT"))
+
             # MOT & Booking notifications ledger
             conn.execute(text("ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS source_language VARCHAR(16)"))
             conn.execute(text("""

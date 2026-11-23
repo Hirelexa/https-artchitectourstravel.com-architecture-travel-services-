@@ -669,6 +669,10 @@ class BlogPost(Base):
     cover_image  = Column(String, nullable=True)
     categories   = Column(String, nullable=True)
     tags         = Column(String, nullable=True)
+    # Client feedback 23/11 §5.3: Tours cities this post is about — comma-separated
+    # destination slugs (we_travel.destinations.slug). Drives "related posts" on
+    # the city page and on every tour page of that city.
+    cities       = Column(Text, nullable=True)
     author_name  = Column(String, nullable=True)
     author_id    = Column(String, ForeignKey("users.id"), nullable=True)
     is_published = Column(Boolean, default=False)
