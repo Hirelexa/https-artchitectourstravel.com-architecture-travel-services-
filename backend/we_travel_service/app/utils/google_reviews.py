@@ -63,3 +63,46 @@ def fetch_google_reviews() -> Optional[list[dict]]:
         # Network hiccup or quota issue — serve the last good cache if any,
         # otherwise the caller falls back to SiteReview.
         return _cache["reviews"]
+
+
+# ── Rating + total review count (client feedback 27/10 #6.3) ────────────────
+# The site used to show the number of reviews *returned* (Places returns at
+# most 5) or the number of manual reviews, never Google's real total. The
+# Place Details fields below give the real total and rating; cached for a day.
+SUMMARY_TTL_SECONDS = 24 * 60 * 60
+_summary_cache: dict = {"value": None, "fetched_at": 0.0}
+
+
+def fetch_google_summary() -> Optional[dict]:
+    """{"rating": 5.0, "total": 38, "url": "https://maps.google.com/?cid=…"}
+    from Google, or None when not configured / unavailable."""
+    if not is_configured():
+        return None
+    now = time.time()
+    if _summary_cache["value"] is not None and (now - _summary_cache["fetched_at"]) < SUMMARY_TTL_SECONDS:
+        return _summary_cache["value"]
+    try:
+        resp = httpx.get(
+            "https://maps.googleapis.com/maps/api/place/details/json",
+            params={
+                "place_id": settings.GOOGLE_PLACE_ID,
+                "fields": "rating,user_ratings_total,url",
+                "key": settings.GOOGLE_PLACES_API_KEY,
+            },
+            timeout=8.0,
+        )
+        resp.raise_for_status()
+        body = resp.json()
+        if body.get("status") != "OK":
+            return _summary_cache["value"]
+        result = body.get("result", {})
+        value = {
+            "rating": result.get("rating"),
+            "total": result.get("user_ratings_total"),
+            "url": result.get("url") or f"https://www.google.com/maps/place/?q=place_id:{settings.GOOGLE_PLACE_ID}",
+        }
+        _summary_cache["value"] = value
+        _summary_cache["fetched_at"] = now
+        return value
+    except Exception:
+        return _summary_cache["value"]

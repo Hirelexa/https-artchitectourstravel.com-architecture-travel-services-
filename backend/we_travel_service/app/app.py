@@ -384,35 +384,53 @@ app.add_middleware(
 os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=settings.UPLOAD_DIR), name="uploads")
 
+# Client feedback 27/10 B1: every write on admin routers needs an Admin Portal
+# login (admin / manager / staff role); reads are unchanged.
+from fastapi import Depends as _Depends
+from .middleware.auth import staff_for_writes as _staff_for_writes
+_STAFF_WRITES = [_Depends(_staff_for_writes)]
+
 app.include_router(auth.router,      prefix="/api/v1/auth",       tags=["Auth"])
-app.include_router(crm.router,       prefix="/api/v1",            tags=["CRM"])
-app.include_router(trips.router,     prefix="/api/v1/trips",      tags=["Trips"])
-app.include_router(tours.router,     prefix="/api/v1/tours",      tags=["Tours"])
+app.include_router(crm.router,       prefix="/api/v1",            tags=["CRM"], dependencies=_STAFF_WRITES)
+app.include_router(trips.router,     prefix="/api/v1/trips",      tags=["Trips"], dependencies=_STAFF_WRITES)
+app.include_router(tours.router,     prefix="/api/v1/tours",      tags=["Tours"], dependencies=_STAFF_WRITES)
 app.include_router(public_tours.router, prefix="/api/v1/public/tours", tags=["Public Tours"])
 app.include_router(public_destinations.router, prefix="/api/v1/public/destinations", tags=["Public Destinations"])
 # SEO-12: resized/re-encoded variants of catalogue and CMS images (see routers/v1/images.py)
 app.include_router(images.router, prefix="/api/v1/public/images", tags=["public-images"])
 app.include_router(public_bookings.router, prefix="/api/v1/public/bookings", tags=["Public Bookings"])
 app.include_router(public_settings.router, prefix="/api/v1/public/settings", tags=["Public Settings"])
-app.include_router(bookings.router,  prefix="/api/v1/bookings",   tags=["Bookings"])
+app.include_router(bookings.router,  prefix="/api/v1/bookings",   tags=["Bookings"], dependencies=_STAFF_WRITES)
 app.include_router(payments.router,  prefix="/api/v1/payments",   tags=["Payments"])
-app.include_router(payment_links.admin_router, prefix="/api/v1/payments/links", tags=["Payment Links Admin"])
+app.include_router(payment_links.admin_router, prefix="/api/v1/payments/links", tags=["Payment Links Admin"], dependencies=_STAFF_WRITES)
 app.include_router(payment_links.public_router, prefix="/api/v1/public/payment-links", tags=["Public Payment Links"])
-app.include_router(suppliers.router, prefix="/api/v1/suppliers",  tags=["Suppliers"])
-app.include_router(guides.router,    prefix="/api/v1/guides",     tags=["Guides"])
-app.include_router(site_stats.router,prefix="/api/v1/site-stats", tags=["Site Stats"])
+app.include_router(suppliers.router, prefix="/api/v1/suppliers",  tags=["Suppliers"], dependencies=_STAFF_WRITES)
+app.include_router(guides.router,    prefix="/api/v1/guides",     tags=["Guides"], dependencies=_STAFF_WRITES)
+app.include_router(site_stats.router,prefix="/api/v1/site-stats", tags=["Site Stats"], dependencies=_STAFF_WRITES)
 app.include_router(portal.router,    prefix="/api/v1/portal",     tags=["Portal"])
-app.include_router(content.router,   prefix="/api/v1/cms",        tags=["CMS"])
-app.include_router(ai.router,        prefix="/api/v1/ai",         tags=["AI"])
-app.include_router(analytics.router, prefix="/api/v1/analytics",  tags=["Analytics"])
-app.include_router(uploads.router,   prefix="/api/v1/upload",     tags=["Uploads"])
+app.include_router(content.router,   prefix="/api/v1/cms",        tags=["CMS"], dependencies=_STAFF_WRITES)
+app.include_router(ai.router,        prefix="/api/v1/ai",         tags=["AI"], dependencies=_STAFF_WRITES)
+app.include_router(analytics.router, prefix="/api/v1/analytics",  tags=["Analytics"], dependencies=_STAFF_WRITES)
+app.include_router(uploads.router,   prefix="/api/v1/upload",     tags=["Uploads"], dependencies=_STAFF_WRITES)
 app.include_router(users.router,          prefix="/api/v1/users",           tags=["Users"])
-app.include_router(network.router,         prefix="/api/v1/network",         tags=["Network"])
+app.include_router(network.router,         prefix="/api/v1/network",         tags=["Network"], dependencies=_STAFF_WRITES)
 app.include_router(itinerary_docs.router,  prefix="/api/v1/itinerary-docs",  tags=["Itinerary Docs"])
-app.include_router(library_blocks.router,  prefix="/api/v1/library-blocks",  tags=["Library Blocks"])
-app.include_router(marketing.router,       prefix="/api/v1/marketing",      tags=["Marketing"])
-app.include_router(site_reviews.router,    prefix="/api/v1/site-reviews",   tags=["Site Reviews"])
-app.include_router(resources.router,       prefix="/api/v1/resources",      tags=["Resources"])
+app.include_router(library_blocks.router,  prefix="/api/v1/library-blocks",  tags=["Library Blocks"], dependencies=_STAFF_WRITES)
+app.include_router(marketing.router,       prefix="/api/v1/marketing",      tags=["Marketing"], dependencies=_STAFF_WRITES)
+app.include_router(site_reviews.router,    prefix="/api/v1/site-reviews",   tags=["Site Reviews"], dependencies=_STAFF_WRITES)
+# Client feedback 02/11: automatic email templates (#13), PDF-download leads
+# (#8/#12) and participant tasks (#4).
+from .routers.v1 import email_templates as email_templates_router, leads as leads_router, participant_tasks as participant_tasks_router
+from .routers.v1 import site_settings as site_settings_router
+from .middleware.auth import require_staff as _require_staff
+# Admin-only routers: reads AND writes need an Admin Portal login.
+_STAFF_ONLY = [_Depends(_require_staff)]
+app.include_router(email_templates_router.router, prefix="/api/v1/email-templates", tags=["Email templates"], dependencies=_STAFF_ONLY)
+app.include_router(leads_router.router,           prefix="/api/v1/leads",           tags=["Leads"], dependencies=_STAFF_ONLY)
+app.include_router(site_settings_router.router,   prefix="/api/v1/settings",        tags=["Site settings"], dependencies=_STAFF_ONLY)
+app.include_router(participant_tasks_router.admin_router,  prefix="/api/v1/trips",                 tags=["Participant tasks"], dependencies=_STAFF_ONLY)
+app.include_router(participant_tasks_router.public_router, prefix="/api/v1/public/participant-tasks", tags=["Participant tasks (public)"])
+app.include_router(resources.router,       prefix="/api/v1/resources",      tags=["Resources"], dependencies=_STAFF_WRITES)
 app.include_router(mot.router,                                              tags=["Make Your Own Trip (MOT)"])
 app.include_router(flights.router,                                          tags=["Flights (Aramix)"])
 app.include_router(webhooks_router,        tags=["Webhooks"])

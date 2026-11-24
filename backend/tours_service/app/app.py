@@ -271,6 +271,31 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Artchitectours API", version="1.0.0", lifespan=lifespan)
 
+# Client feedback 27/10 B1: every write needs an Admin Portal login (the
+# we_travel staff token the Admin already sends). Only the public contact form
+# and the signed webhook stay open. Registered before CORS so CORS stays the
+# outermost layer (refusals still carry CORS headers; pre-flights untouched).
+_TOURS_PUBLIC_WRITES = {("POST", "/api/inquiries"), ("POST", "/webhooks/incoming")}
+
+
+@app.middleware("http")
+async def _staff_only_writes(request: Request, call_next):
+    if request.method.upper() in ("POST", "PUT", "PATCH", "DELETE"):
+        path = request.scope.get("path", "")
+        root = request.scope.get("root_path", "") or ""
+        if root and path.startswith(root):
+            path = path[len(root):]
+        if (request.method.upper(), path.rstrip("/") or "/") not in _TOURS_PUBLIC_WRITES:
+            from starlette.concurrency import run_in_threadpool
+            from fastapi.responses import JSONResponse as _JSON
+            from backend.we_travel_service.app.middleware.auth import staff_user_from_authorization
+
+            user = await run_in_threadpool(staff_user_from_authorization, request.headers.get("authorization"))
+            if user is None:
+                return _JSON(status_code=401, content={"detail": "Admin Portal login required"})
+    return await call_next(request)
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,

@@ -1,0 +1,169 @@
+"""Site-wide settings edited in Admin → Company & email settings
+(client feedback 27/10, B2–B4 and the reviews order of item 6.2).
+
+Stored as JSON per key in we_travel.site_settings; every key has defaults, so
+an empty table behaves exactly like before.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import threading
+import time
+from datetime import date, datetime, timedelta, timezone
+from typing import Optional
+
+from sqlalchemy.orm import Session
+
+from . import models
+
+logger = logging.getLogger(__name__)
+
+DEFAULTS: dict = {
+    # One company-details setting used by the footer of every automatic email.
+    # Current values are the ones the emails used before (email_templates.py).
+    "company": {
+        "name": "Artchitectours",
+        "legalName": "Artchitectours S.L.",
+        "phone": "+34 93 178 00 20",
+        "email": "info@artchitectours.com",
+        "address": "C/ Cifuentes 25, 08031 Barcelona, Spain",
+        "website": "https://www.artchitectourstravel.com",
+        "license": "Official License: GC-002758 · Licensed & Insured Architectural Travel Operator",
+    },
+    "notifications": {"teamEmails": ["info@artchitectours.com"]},
+    # Payment / pre-departure reminders stay OFF until the client confirms.
+    "reminders": {"paymentEnabled": False, "departureEnabled": False},
+    "reviews": {"order": "newest"},
+}
+
+_cache: dict = {}
+_cache_lock = threading.Lock()
+_TTL = 60.0
+
+
+def _merge(key: str, value) -> dict:
+    base = dict(DEFAULTS.get(key, {}))
+    if isinstance(value, dict):
+        base.update({k: v for k, v in value.items() if v is not None})
+    return base
+
+
+def get_setting(db: Optional[Session], key: str) -> dict:
+    """Setting value with defaults filled in (cached for a minute)."""
+    now = time.monotonic()
+    with _cache_lock:
+        hit = _cache.get(key)
+        if hit and now - hit[0] < _TTL:
+            return dict(hit[1])
+    own = db is None
+    if own:
+        from .db_config import SessionLocal
+
+        db = SessionLocal()
+    try:
+        row = db.query(models.SiteSetting).filter(models.SiteSetting.key == key).first()
+        value = _merge(key, json.loads(row.value_json) if row and row.value_json else {})
+    except Exception:  # noqa: BLE001 — table missing / DB down: defaults
+        try:
+            db.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        value = _merge(key, {})
+    finally:
+        if own:
+            db.close()
+    with _cache_lock:
+        _cache[key] = (now, value)
+    return dict(value)
+
+
+def set_setting(db: Session, key: str, value: dict) -> dict:
+    clean = _validate(key, value or {})
+    row = db.query(models.SiteSetting).filter(models.SiteSetting.key == key).first()
+    if row is None:
+        row = models.SiteSetting(key=key, value_json="{}")
+        db.add(row)
+    row.value_json = json.dumps(clean, ensure_ascii=False)
+    row.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    with _cache_lock:
+        _cache.pop(key, None)
+    return _merge(key, clean)
+
+
+def _validate(key: str, value: dict) -> dict:
+    if key == "company":
+        return {k: str(value.get(k) or "").strip()[:300] for k in DEFAULTS["company"]}
+    if key == "notifications":
+        emails = []
+        for e in value.get("teamEmails") or []:
+            e = str(e or "").strip()
+            if e and "@" in e and e not in emails:
+                emails.append(e[:200])
+        return {"teamEmails": emails}
+    if key == "reminders":
+        return {"paymentEnabled": bool(value.get("paymentEnabled")), "departureEnabled": bool(value.get("departureEnabled"))}
+    if key == "reviews":
+        return {"order": "manual" if value.get("order") == "manual" else "newest"}
+    raise ValueError("Unknown setting")
+
+
+def team_emails() -> list:
+    return list(get_setting(None, "notifications").get("teamEmails") or [])
+
+
+def company() -> dict:
+    return get_setting(None, "company")
+
+
+# ───────────────────────────────────────────── reminders preview
+
+def upcoming_reminders(db: Session, days: int = 60) -> list:
+    """Bookings that would get a payment or pre-departure reminder in the next
+    ``days`` days, with the date it would be sent (same rules as the senders in
+    services.EmailService: balance due 30 days before departure, reminder 7 days
+    before that; pre-departure 7 days before departure)."""
+    today = date.today()
+    horizon = today + timedelta(days=days)
+    out = []
+
+    def sent(booking_id: str, ntype: str, ref: Optional[str] = None) -> bool:
+        q = db.query(models.BookingNotification).filter(
+            models.BookingNotification.booking_id == booking_id,
+            models.BookingNotification.notification_type == ntype,
+            models.BookingNotification.status == "sent",
+        )
+        if ref is not None:
+            q = q.filter(models.BookingNotification.reference_id == ref)
+        return q.first() is not None
+
+    bookings = db.query(models.Booking).filter(models.Booking.status == models.BookingStatus.CONFIRMED).all()
+    for b in bookings:
+        tour = db.query(models.Tour).filter(models.Tour.id == b.tour_id).first() if b.tour_id else None
+        if not tour or not tour.departure_date:
+            continue
+        trip = db.query(models.Trip).filter(models.Trip.id == tour.trip_id).first() if tour.trip_id else None
+        user = db.query(models.User).filter(models.User.id == b.customer_id).first() if b.customer_id else None
+        dep = tour.departure_date.date() if hasattr(tour.departure_date, "date") else tour.departure_date
+        base = {
+            "bookingId": b.id,
+            "bookingRef": f"#{b.id[:8].upper()}",
+            "tripName": trip.title if trip else "",
+            "contactName": getattr(user, "full_name", None) or "",
+            "contactEmail": getattr(user, "email", None) or "",
+            "currency": "EUR",
+        }
+        if (b.balance_due or 0) > 0:
+            due = dep - timedelta(days=30)
+            send_on = due - timedelta(days=7)
+            if today <= send_on <= horizon:
+                ref = f"regular-balance-{b.id}-{due.strftime('%Y%m%d')}"
+                out.append({**base, "type": "payment", "sendOn": send_on.isoformat(), "dueDate": due.isoformat(),
+                            "amount": round(float(b.balance_due or 0), 2), "alreadySent": sent(b.id, "payment_reminder", ref)})
+        send_on = dep - timedelta(days=7)
+        if today <= send_on <= horizon:
+            out.append({**base, "type": "departure", "sendOn": send_on.isoformat(), "dueDate": dep.isoformat(),
+                        "amount": None, "alreadySent": sent(b.id, "departure_reminder_7d")})
+    out.sort(key=lambda r: (r["sendOn"], r["type"]))
+    return out

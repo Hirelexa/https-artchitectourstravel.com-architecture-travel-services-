@@ -36,6 +36,7 @@ _DETAIL_KEYS = [
     "title", "city", "country", "continent", "dates", "month", "price", "meta",
     "description", "program", "highlights", "hotels",
     "included", "notIncluded", "addons", "bookingConditions", "cancellation", "postBookingTasks",
+    "descriptionHtml", "customParagraphs",
 ]
 _LIST_KEYS = ["title", "city", "country", "continent", "dates", "month", "price", "meta"]
 

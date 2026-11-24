@@ -880,6 +880,102 @@ class EmailService:
             return False
 
     @staticmethod
+    def _custom(db: Session, key: str, lang: Optional[str], variables: dict, subject: str, html: str):
+        """Admin → Email templates (client feedback 02/11 #13): the admin's
+        version of this built-in email if they customised it; None if they
+        switched it off; otherwise the built-in (subject, html) unchanged."""
+        try:
+            from . import email_registry as reg
+
+            res = reg.resolve(db, key, lang, variables)
+        except Exception:
+            logger.exception("Email registry lookup failed for %s", key)
+            return subject, html
+        if res == reg.DISABLED:
+            logger.info("Email %s disabled in Admin → Email templates", key)
+            return None
+        return res if isinstance(res, tuple) else (subject, html)
+
+    @staticmethod
+    def _booking_vars_full(trip_name, booking_id, customer_name, lang, trip_url, departure, ret, travelers, paid, currency) -> dict:
+        from . import email_registry as reg
+        from .email_templates import _money, _fmt_date
+
+        code = reg.normalize_lang(lang)
+        labels = {
+            "en": ("Trip", "Departure", "Return", "Travellers", "Booking", "Amount paid"),
+            "es": ("Viaje", "Salida", "Regreso", "Viajeros", "Reserva", "Importe pagado"),
+            "fr": ("Voyage", "Départ", "Retour", "Voyageurs", "Réservation", "Montant payé"),
+        }[code]
+        data = EmailService._vars_booking(
+            trip_name, booking_id, customer_name, lang, trip_url,
+            departure_date=departure, return_date=ret, travelers=str(travelers), amount_paid=_money(paid, currency),
+        )
+        data["booking_details"] = reg.details_table(list(zip(labels, (
+            trip_name, data.get("departure_date"), data.get("return_date"), data.get("travelers"),
+            data.get("booking_ref"), data.get("amount_paid"),
+        ))))
+        return data
+
+    @staticmethod
+    def _payment_vars(trip_name, booking_id, customer_name, lang, trip_url, paid, balance, currency) -> dict:
+        from . import email_registry as reg
+        from .email_templates import _money
+
+        code = reg.normalize_lang(lang)
+        labels = {
+            "en": ("Booking", "Amount paid", "Remaining balance"),
+            "es": ("Reserva", "Importe pagado", "Saldo pendiente"),
+            "fr": ("Réservation", "Montant payé", "Solde restant"),
+        }[code]
+        data = EmailService._vars_booking(
+            trip_name, booking_id, customer_name, lang, trip_url,
+            amount_paid=_money(paid, currency), balance_due=_money(balance or 0.0, currency),
+        )
+        data["payment_details"] = reg.details_table(list(zip(labels, (data["booking_ref"], data["amount_paid"], data["balance_due"]))))
+        return data
+
+    @staticmethod
+    def _reminder_vars(trip_name, booking_id, customer_name, lang, trip_url, amount_due, due_date, currency) -> dict:
+        from .email_templates import _money
+
+        return EmailService._vars_booking(
+            trip_name, booking_id, customer_name, lang, trip_url,
+            amount_due=_money(amount_due, currency), due_date=due_date,
+        )
+
+    @staticmethod
+    def _payment_key(db: Session, booking_id: str, balance: float, payment_id: Optional[str] = None) -> str:
+        """deposit_received / payment_receipt / final_payment_received."""
+        if (balance or 0) <= 0.005:
+            return "final_payment_received"
+        try:
+            q = db.query(models.Payment).filter(models.Payment.booking_id == booking_id, models.Payment.status == "completed")
+            if q.count() <= 1:
+                return "deposit_received"
+        except Exception:
+            pass
+        return "payment_receipt"
+
+    @staticmethod
+    def _vars_booking(trip_name, booking_id, customer_name, lang, trip_url=None, **extra) -> dict:
+        from . import email_registry as reg
+        from .email_templates import _fmt_date
+
+        labels = {"en": "View your trip", "es": "Ver tu viaje", "fr": "Voir votre voyage"}
+        code = reg.normalize_lang(lang)
+        data = {
+            "first_name": (customer_name or "").split(" ")[0],
+            "trip_name": trip_name or "",
+            "booking_ref": f"#{(booking_id or '')[:8].upper()}",
+            "trip_url": trip_url or "",
+            "trip_button": reg.button_html(labels[code], trip_url) if trip_url else "",
+        }
+        for k, v in extra.items():
+            data[k] = _fmt_date(v, lang=code) if isinstance(v, datetime) else v
+        return data
+
+    @staticmethod
     def has_notification_been_sent(
         db: Session, booking_id: str, notification_type: str, recipient_email: str, reference_id: Optional[str] = None
     ) -> bool:
@@ -975,6 +1071,13 @@ class EmailService:
                 trip_url=trip_url,
                 lang=effective_lang,
             )
+            out = EmailService._custom(db, "booking_confirmation", effective_lang, EmailService._booking_vars_full(
+                trip_title, booking.id, booking.customer_name, effective_lang, trip_url,
+                booking.start_date, booking.end_date, booking.num_pax or 1, booking.paid_amount or 0.0, booking.currency or "EUR",
+            ), subject, html)
+            if out is None:
+                return False
+            subject, html = out
             ok = EmailService._send(recipient, subject, html)
             EmailService.record_notification(
                 db, booking.id, "mot", "booking_confirmation", recipient, booking.id, effective_lang,
@@ -1014,11 +1117,27 @@ class EmailService:
             trip_url=f"{settings.TRIPS_SITE_URL}/trips/{trip.slug}" if trip and trip.slug else None,
             lang=effective_lang,
         )
+        out = EmailService._custom(db, "booking_confirmation", effective_lang, EmailService._booking_vars_full(
+            (trip.title if trip else None) or "Your trip", booking.id, user.full_name or user.email, effective_lang,
+            f"{settings.TRIPS_SITE_URL}/trips/{trip.slug}" if trip and trip.slug else None,
+            tour.departure_date if tour else None, tour.return_date if tour else None,
+            len(booking.participants) or 1, booking.deposit_paid or booking.total_price or 0.0, "EUR",
+        ), subject, html)
+        if out is None:
+            return False
+        subject, html = out
         ok = EmailService._send(recipient, subject, html)
         EmailService.record_notification(
             db, booking.id, "regular", "booking_confirmation", recipient, booking.id, effective_lang,
             status="sent" if ok else "failed"
         )
+        # Participant tasks (client 02/11 #4): registration / post-deposit stage emails.
+        try:
+            from .participant_tasks import on_booking_event
+
+            on_booking_event(db, booking.id)
+        except Exception:
+            logger.exception("participant task hook failed")
         return ok
 
     @staticmethod
@@ -1068,6 +1187,15 @@ class EmailService:
                 invoice_url=None,
                 lang=effective_lang,
             )
+            balance = booking.pending_balance or 0.0
+            key = "final_payment_received" if balance <= 0.005 else "payment_receipt"
+            out = EmailService._custom(db, key, effective_lang, EmailService._payment_vars(
+                trip_name, booking.id, booking.customer_name, effective_lang, trip_url,
+                amount_paid or booking.paid_amount or 0.0, balance, booking.currency or "EUR",
+            ), subject, html)
+            if out is None:
+                return False
+            subject, html = out
             ok = EmailService._send(recipient, subject, html)
             EmailService.record_notification(
                 db, booking.id, "mot", "payment_receipt", recipient, ref_id, effective_lang,
@@ -1113,11 +1241,28 @@ class EmailService:
             invoice_url=invoice_url,
             lang=effective_lang,
         )
+        balance = booking.balance_due or 0.0
+        out = EmailService._custom(
+            db, EmailService._payment_key(db, booking.id, balance, payment.id), effective_lang,
+            EmailService._payment_vars(
+                trip_name, booking.id, payment.customer_name or (user.full_name if user else None) or recipient,
+                effective_lang, trip_url, payment.amount, balance, payment.currency or "EUR",
+            ), subject, html)
+        if out is None:
+            return False
+        subject, html = out
         ok = EmailService._send(recipient, subject, html)
         EmailService.record_notification(
             db, booking.id, "regular", "payment_receipt", recipient, payment.id, effective_lang,
             status="sent" if ok else "failed"
         )
+        # Participant tasks (client 02/11 #4): the deposit unlocks post-deposit + health stages.
+        try:
+            from .participant_tasks import on_booking_event
+
+            on_booking_event(db, booking.id)
+        except Exception:
+            logger.exception("participant task hook failed")
         return ok
 
     @staticmethod
@@ -1166,6 +1311,12 @@ class EmailService:
                 trip_url=trip_url,
                 lang=effective_lang,
             )
+            out = EmailService._custom(db, "payment_reminder", effective_lang, EmailService._reminder_vars(
+                trip_name, b.id, b.customer_name, effective_lang, trip_url, amount_due, due_date, currency,
+            ), subject, html)
+            if out is None:
+                return False
+            subject, html = out
             ok = EmailService._send(recipient, subject, html)
             EmailService.record_notification(
                 db, b.id, "mot", "payment_reminder", recipient, ref_id, effective_lang,
@@ -1202,6 +1353,12 @@ class EmailService:
             trip_url=trip_url,
             lang=effective_lang,
         )
+        out = EmailService._custom(db, "payment_reminder", effective_lang, EmailService._reminder_vars(
+            trip_name, booking.id, user.full_name or user.email, effective_lang, trip_url, amount_due, due_date, currency,
+        ), subject, html)
+        if out is None:
+            return False
+        subject, html = out
         ok = EmailService._send(recipient, subject, html)
         EmailService.record_notification(
             db, booking.id, "regular", "payment_reminder", recipient, ref_id, effective_lang,
@@ -1261,6 +1418,12 @@ class EmailService:
                     trip_url=trip_url,
                     lang=effective_lang,
                 )
+                out = EmailService._custom(db, "pre_departure_reminder", effective_lang, EmailService._vars_booking(
+                    trip_name, booking.id, name, effective_lang, trip_url, departure_date=departure_date,
+                ), subject, html)
+                if out is None:
+                    continue
+                subject, html = out
                 ok = EmailService._send(email, subject, html)
                 EmailService.record_notification(
                     db, booking.id, "mot", "departure_reminder_7d", email, dep_str, effective_lang,
@@ -1298,6 +1461,12 @@ class EmailService:
                 trip_url=trip_url,
                 lang=effective_lang,
             )
+            out = EmailService._custom(db, "pre_departure_reminder", effective_lang, EmailService._vars_booking(
+                trip_name, booking.id, name, effective_lang, trip_url, departure_date=departure_date,
+            ), subject, html)
+            if out is None:
+                continue
+            subject, html = out
             ok = EmailService._send(email, subject, html)
             EmailService.record_notification(
                 db, booking.id, "regular", "departure_reminder_7d", email, dep_str, effective_lang,
@@ -1444,11 +1613,26 @@ class EmailService:
         return {"reminders_sent": reminders_sent, "lookahead_days": lookahead_days}
 
     @staticmethod
-    def run_all_scheduled_reminders(db: Session) -> dict:
+    def run_all_scheduled_reminders(db: Session, target_days: int = 7) -> dict:
         """Master job called by periodic scheduler: runs 7-day pre-departure reminders
-        and 1-week payment reminders across all bookings."""
-        dep_res = EmailService.send_departure_reminders(db, target_days=7)
-        pay_res = EmailService.send_payment_reminders(db, lookahead_days=7)
+        and 1-week payment reminders across all bookings.
+
+        Every caller passes ``target_days`` (Celery beat, the sub-app loop and
+        POST /bookings/run-reminders) — it used to be missing from the signature,
+        so each scheduled run raised a TypeError and no reminder was ever sent."""
+        # Admin → Company & email settings → Automatic reminders (client
+        # feedback 27/10 B2): both are OFF until the client switches them on.
+        from .site_settings import get_setting
+
+        switches = get_setting(db, "reminders")
+        dep_res = (
+            EmailService.send_departure_reminders(db, target_days=target_days)
+            if switches.get("departureEnabled") else {"skipped": "pre-departure reminders are switched off"}
+        )
+        pay_res = (
+            EmailService.send_payment_reminders(db, lookahead_days=target_days)
+            if switches.get("paymentEnabled") else {"skipped": "payment reminders are switched off"}
+        )
         return {
             "pre_departure": dep_res,
             "payment_reminders": pay_res,
@@ -1503,6 +1687,20 @@ class EmailService:
             # goes to has no portal login, unlike GET /api/v1/payments/invoices/{id}/pdf.
             download_url=f"{settings.APP_URL}/we-travel/api/v1/public/bookings/{booking.id}/invoice.pdf",
         )
+        from . import email_registry as reg
+        from .email_templates import _money
+
+        inv_lang = booking.source_language or "en"
+        inv_url = f"{settings.APP_URL}/we-travel/api/v1/public/bookings/{booking.id}/invoice.pdf"
+        out = EmailService._custom(db, "invoice", inv_lang, {
+            **EmailService._vars_booking((trip.title if trip else None) or "Your trip", booking.id, user.full_name or user.email, inv_lang),
+            "invoice_number": invoice.number, "amount": _money(booking.total_price or 0.0, currency),
+            "invoice_url": inv_url,
+            "download_button": reg.button_html({"es": "Descargar la factura", "fr": "Télécharger la facture"}.get(reg.normalize_lang(inv_lang), "Download the invoice"), inv_url),
+        }, subject, html)
+        if out is None:
+            return
+        subject, html = out
         EmailService._send(user.email, subject, html)
 
     @staticmethod
@@ -1532,6 +1730,15 @@ class EmailService:
             featured_trip_name=(featured_trip.title or featured_trip.destination) if featured_trip and featured_image else None,
             featured_trip_image=featured_image,
         )
+        from . import email_registry as reg
+
+        out = EmailService._custom(db, "account_welcome", "en", {
+            "first_name": (user.full_name or "").split(" ")[0], "site_url": settings.TRIPS_SITE_URL,
+            "trip_button": reg.button_html("Discover our trips", f"{settings.TRIPS_SITE_URL}/trips"),
+        }, subject, html)
+        if out is None:
+            return
+        subject, html = out
         EmailService._send(user.email, subject, html)
 
     @staticmethod
@@ -1590,6 +1797,16 @@ class EmailService:
             return
 
         subject, body = EmailService._new_trip_email(db, trip)
+        from . import email_registry as reg
+
+        trip_link = f"{settings.TRIPS_SITE_URL}/trips/{trip.slug}" if trip.slug else settings.TRIPS_SITE_URL
+        out = EmailService._custom(db, "new_trip_published", "en", {
+            "trip_name": trip.title, "trip_url": trip_link,
+            "trip_button": reg.button_html("Discover the trip", trip_link),
+        }, subject, body)
+        if out is None:
+            return
+        subject, body = out
 
         for (email,) in rows:
             try:

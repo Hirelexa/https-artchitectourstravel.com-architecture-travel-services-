@@ -8,7 +8,7 @@ def _smtp_configured() -> bool:
     return bool(os.getenv("SMTP_HOST") and os.getenv("SMTP_USER") and os.getenv("SMTP_PASS"))
 
 
-def send_email(to: str, subject: str, body: str) -> bool:
+def send_email(to: str, subject: str, body: str, attachments: list | None = None) -> bool:
     """Tries the Brevo HTTP API first (same integration brevo_services already
     uses), falling back to raw SMTP. This matters specifically because AWS EC2
     blocks outbound SMTP ports (25/465/587) by default — SMTP can work fine from
@@ -19,7 +19,7 @@ def send_email(to: str, subject: str, body: str) -> bool:
     try:
         from backend.brevo_services.app.integrations.brevo import BrevoClient
         if BrevoClient.is_configured():
-            ok = BrevoClient.send(to, subject, body)
+            ok = BrevoClient.send(to, subject, body, attachments=attachments)
             if ok:
                 return True
             logger.warning("Brevo API send to %s failed, falling back to SMTP", to)
@@ -38,10 +38,94 @@ def send_email(to: str, subject: str, body: str) -> bool:
     # brevo_services' and the other two services' copies.
     try:
         from backend.brevo_services.app.integrations.smtp import SMTPClient
-        return SMTPClient.send(to=to, subject=subject, body=body)
+        return SMTPClient.send(to=to, subject=subject, body=body, attachments=attachments)
     except Exception:
         logger.exception("SMTP send to %s failed", to)
         return False
+
+
+def _registry_email(key: str, lang: str | None, variables: dict):
+    """Admin-editable automatic email (we_travel email_registry, client feedback
+    02/11 #13): (subject, html), "__disabled__" if the admin switched it off, or
+    None when the registry is unavailable (callers then use their built-in email)."""
+    try:
+        from backend.we_travel_service.app import email_registry as reg
+
+        return reg.resolve_with_session(key, lang, variables)
+    except Exception:
+        logger.exception("Email registry unavailable for %s", key)
+        return None
+
+
+def _send_registry(to: str, key: str, lang: str | None, variables: dict, attachments: list | None = None):
+    """True/False when the registry handled it, None to fall back."""
+    res = _registry_email(key, lang, variables)
+    if res is None:
+        return None
+    if isinstance(res, str):  # disabled by the admin
+        logger.info("Email %s disabled in Admin → Email templates; not sent to %s", key, to)
+        return False
+    subject, html = res
+    return send_email(to, subject, html, attachments=attachments)
+
+
+def _button(label: str, url: str | None) -> str:
+    try:
+        from backend.we_travel_service.app.email_registry import button_html
+
+        return button_html(label, url)
+    except Exception:
+        return ""
+
+
+_BUTTONS = {
+    "download": {"en": "Download the PDF", "es": "Descargar el PDF", "fr": "Télécharger le PDF"},
+    "trip": {"en": "View the trip", "es": "Ver el viaje", "fr": "Voir le voyage"},
+}
+
+
+def _lang2(lang: str | None) -> str:
+    try:
+        from backend.we_travel_service.app.email_registry import normalize_lang
+
+        return normalize_lang(lang)
+    except Exception:
+        return "en"
+
+
+def send_team_notification(inquiry: dict, lang: str | None = None) -> bool:
+    """New contact-form enquiry → the team inbox (TEAM_NOTIFICATION_EMAIL,
+    default info@artchitectours.com). Client feedback 02/11 #13."""
+    # Recipients: Admin → Company & email settings (client feedback 27/10 B3);
+    # TEAM_NOTIFICATION_EMAIL only when the setting can't be read.
+    try:
+        from backend.we_travel_service.app.site_settings import team_emails
+
+        recipients = team_emails()
+    except Exception:
+        recipients = [os.getenv("TEAM_NOTIFICATION_EMAIL", "info@artchitectours.com").strip()]
+    recipients = [r for r in recipients if r]
+    if not recipients or os.getenv("TEAM_NOTIFICATION_ENABLED", "1") == "0":
+        return False
+    try:
+        from backend.we_travel_service.app.email_registry import details_table
+
+        table = details_table([
+            ("Name", f"{inquiry.get('first_name') or ''} {inquiry.get('last_name') or ''}".strip()),
+            ("Email", inquiry.get("email")), ("Phone", inquiry.get("phone")),
+            ("Type", inquiry.get("inquiry_type")), ("Destination", inquiry.get("destination")),
+            ("Group size", inquiry.get("group_size")), ("Language", inquiry.get("language")),
+            ("Source", inquiry.get("source")),
+        ])
+    except Exception:
+        table = ""
+    variables = {**{k: ("" if v is None else v) for k, v in inquiry.items()}, "details_table": table}
+    # The team reads these in English unless TEAM_NOTIFICATION_LANG says otherwise.
+    sent = False
+    for to in recipients:
+        res = _send_registry(to, "contact_team_notification", os.getenv("TEAM_NOTIFICATION_LANG", lang or "en"), variables)
+        sent = bool(res) or sent
+    return sent
 
 
 def _predefined_template(name: str) -> "tuple[str, str] | None":
@@ -68,7 +152,10 @@ def _predefined_template(name: str) -> "tuple[str, str] | None":
         return None
 
 
-def send_welcome_email(email: str, first_name: str | None = None) -> bool:
+def send_welcome_email(email: str, first_name: str | None = None, lang: str | None = None) -> bool:
+    handled = _send_registry(email, "newsletter_welcome", lang, {"first_name": first_name or ""})
+    if handled is not None:
+        return handled
     template = _predefined_template("Newsletter Welcome")
     if template:
         subject, body = template
@@ -100,7 +187,20 @@ def send_welcome_email(email: str, first_name: str | None = None) -> bool:
     return send_email(email, subject, body)
 
 
-def send_inquiry_confirmation_email(email: str, first_name: str | None = None, message: str | None = None) -> bool:
+def send_inquiry_confirmation_email(
+    email: str,
+    first_name: str | None = None,
+    message: str | None = None,
+    lang: str | None = None,
+    inquiry_type: str | None = None,
+    destination: str | None = None,
+) -> bool:
+    handled = _send_registry(email, "contact_confirmation", lang, {
+        "first_name": first_name or "", "message": message or "",
+        "inquiry_type": inquiry_type or "", "destination": destination or "",
+    })
+    if handled is not None:
+        return handled
     template = _predefined_template("Inquiry Confirmation")
     name = first_name or "there"
     if template:
@@ -179,10 +279,30 @@ def send_download_email(
     trip_title: str | None,
     download_url: str,
     is_pdf: bool,
+    lang: str | None = None,
+    attachment: dict | None = None,
+    trip_url: str | None = None,
 ) -> bool:
-    """Lead-magnet email for the trips website's email-gated downloads.
-    Admin-editable via the predefined Brevo templates "Catalogue Download" /
-    "Programme Download"; falls back to the built-in HTML below."""
+    """Lead-magnet email for the trips website's email-gated downloads, in the
+    visitor's language, with the PDF attached when available. Editable in
+    Admin → Email templates ("Catalogue PDF delivery" / "Trip programme PDF
+    delivery"); falls back to the built-in HTML below."""
+    code = _lang2(lang)
+    handled = _send_registry(
+        email,
+        "catalogue_download" if kind == "catalogue" else "programme_download",
+        code,
+        {
+            "first_name": first_name or "",
+            "trip_name": trip_title or "",
+            "trip_url": trip_url or "",
+            "download_url": download_url,
+            "download_button": _button(_BUTTONS["download"][code], download_url),
+        },
+        attachments=[attachment] if attachment else None,
+    )
+    if handled is not None:
+        return handled
     name = first_name or "there"
     title = trip_title or "your trip"
     template = _predefined_template("Catalogue Download" if kind == "catalogue" else "Programme Download")

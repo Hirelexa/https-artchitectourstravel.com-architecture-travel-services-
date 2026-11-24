@@ -223,7 +223,13 @@ class LeadDownloadSchema(BaseModel):
     kind: str  # "catalogue" | "programme"
     tripSlug: Optional[str] = None
     language: Optional[str] = "English"
+    # Site language code (en / es / fr): picks the PDF and email language.
+    lang: Optional[str] = None
     subscribeNewsletter: bool = False
+    # GDPR consent from the form's required privacy-policy checkbox. None =
+    # an older client without the checkbox (accepted, stored as not captured).
+    privacyConsent: Optional[bool] = None
+    pageUrl: Optional[str] = None
     recaptchaToken: Optional[str] = None
 
 

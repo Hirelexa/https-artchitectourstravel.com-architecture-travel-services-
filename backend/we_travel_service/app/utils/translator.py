@@ -416,7 +416,32 @@ def translate_trip_detail(db: Session, trip: dict, lang: str | None) -> dict:
     if "postBookingTasks" in trip and isinstance(trip["postBookingTasks"], list):
         trip["postBookingTasks"] = translate_post_booking_tasks(db, trip["postBookingTasks"], lang)
 
+    if trip.get("descriptionHtml"):
+        from .rich_text import translate_html
+        trip["descriptionHtml"] = translate_html(db, trip["descriptionHtml"], lang)
+
+    if isinstance(trip.get("customParagraphs"), list) and trip["customParagraphs"]:
+        trip["customParagraphs"] = translate_custom_paragraphs(db, trip["customParagraphs"], lang)
+
     return trip
+
+
+def translate_custom_paragraphs(db: Session, paragraphs: list, lang: str | None) -> list:
+    """Trip wizard "custom paragraphs": title, plain content and rich HTML."""
+    if not lang or not isinstance(paragraphs, list):
+        return paragraphs
+    from .rich_text import translate_html
+    out = []
+    for p in paragraphs:
+        if not isinstance(p, dict):
+            continue
+        q = dict(p)
+        q["title"] = translate_text(db, p.get("title"), lang) if p.get("title") else p.get("title")
+        q["content"] = translate_text(db, p.get("content"), lang) if p.get("content") else p.get("content")
+        if p.get("contentHtml"):
+            q["contentHtml"] = translate_html(db, p["contentHtml"], lang)
+        out.append(q)
+    return out
 
 def translate_news_article(db: Session, article: dict, lang: str | None) -> dict:
     if not lang:

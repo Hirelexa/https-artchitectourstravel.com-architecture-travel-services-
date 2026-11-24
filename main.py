@@ -575,6 +575,17 @@ async def lifespan(app: FastAPI):
                 conn.execute(text("ALTER TABLE we_travel.bookings ADD COLUMN IF NOT EXISTS discount_id VARCHAR"))
                 conn.execute(text("ALTER TABLE we_travel.cms_sections ADD COLUMN IF NOT EXISTS media_json TEXT"))
                 conn.execute(text("ALTER TABLE we_travel.participant_tasks ADD COLUMN IF NOT EXISTS stage VARCHAR(50) DEFAULT 'registration'"))
+                # Client feedback 02/11: participant task types (#4) and the
+                # reviews carousel fields (#14).
+                conn.execute(text("ALTER TABLE we_travel.participant_tasks ADD COLUMN IF NOT EXISTS task_type VARCHAR(30) DEFAULT 'text'"))
+                conn.execute(text("ALTER TABLE we_travel.participant_tasks ADD COLUMN IF NOT EXISTS options TEXT"))
+                conn.execute(text("ALTER TABLE we_travel.site_reviews ADD COLUMN IF NOT EXISTS author_name VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.site_reviews ADD COLUMN IF NOT EXISTS location VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.site_reviews ADD COLUMN IF NOT EXISTS trip_slug VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.site_reviews ADD COLUMN IF NOT EXISTS photo_url VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.site_reviews ADD COLUMN IF NOT EXISTS rating INTEGER"))
+                conn.execute(text("ALTER TABLE we_travel.site_reviews ADD COLUMN IF NOT EXISTS sort_order INTEGER DEFAULT 0"))
+                conn.execute(text("ALTER TABLE we_travel.site_reviews ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE"))
                 conn.execute(text("ALTER TABLE we_travel.mot_bookings ADD COLUMN IF NOT EXISTS source_language VARCHAR(16)"))
                 conn.execute(text("ALTER TABLE we_travel.cms_forms ADD COLUMN IF NOT EXISTS description TEXT"))
                 conn.execute(text("ALTER TABLE we_travel.cms_forms ADD COLUMN IF NOT EXISTS button_text VARCHAR"))
@@ -593,6 +604,14 @@ async def lifespan(app: FastAPI):
                 conn.execute(text("UPDATE we_travel.trips SET duration = '4h' WHERE duration IS NULL AND (duration_days IS NULL OR duration_days <= 1)"))
         except Exception as migration_error:
             print(f"[Warning] Migration for trips columns failed: {migration_error}")
+
+        # Email-gated PDF downloads store leads in trip.inquiries without a
+        # phone number; the column was created NOT NULL (client feedback 02/11).
+        try:
+            with wetravel_engine.begin() as conn:
+                conn.execute(text("ALTER TABLE trip.inquiries ALTER COLUMN phone DROP NOT NULL"))
+        except Exception as phone_err:
+            print(f"[Warning] trip.inquiries.phone DROP NOT NULL skipped: {phone_err}")
 
         # Description parsing backfill
         try:
@@ -716,7 +735,34 @@ async def lifespan(app: FastAPI):
     # except Exception as e:
     #     print(f"[Warning] Failed to seed brevo_services database: {e}")
 
+    # Trips-site scheduled jobs (client feedback 02/11): Open trips whose dates
+    # have passed move to PAST automatically, participant task stages that
+    # unlock get their email, and booking reminders go out. In-process because
+    # the we_travel sub-app lifespan never runs here; idempotent, so it is safe
+    # alongside Celery beat. Disable with INPROCESS_SCHEDULER=0.
+    scheduler_task = None
+    if os.getenv("INPROCESS_SCHEDULER", "1") != "0":
+        import asyncio
+
+        async def _scheduler_loop():
+            from backend.we_travel_service.app.jobs import run_scheduled_jobs
+
+            await asyncio.sleep(int(os.getenv("SCHEDULER_FIRST_RUN_DELAY", "90")))
+            interval = int(os.getenv("SCHEDULER_INTERVAL_SECONDS", str(3 * 60 * 60)))
+            while True:
+                try:
+                    result = await asyncio.to_thread(run_scheduled_jobs)
+                    print(f"[Scheduler] Trips jobs: {result}")
+                except Exception as exc:  # noqa: BLE001
+                    print(f"[Scheduler] Trips jobs failed: {exc}")
+                await asyncio.sleep(interval)
+
+        scheduler_task = asyncio.create_task(_scheduler_loop())
+
     yield
+
+    if scheduler_task is not None:
+        scheduler_task.cancel()
 
 
 app = FastAPI(title="Travel OS API", version="1.0.0", lifespan=lifespan)
@@ -740,11 +786,17 @@ app.add_middleware(
 
 app.add_middleware(SiteStatsRedirectMiddleware)
 
+# Legacy service routers (not used by the current websites or the Admin):
+# writes need an Admin Portal login (client feedback 27/10 B1); auth stays open.
+from fastapi import Depends as _Depends
+from backend.we_travel_service.app.middleware.auth import staff_for_writes as _staff_for_writes
+
+_LEGACY_WRITES = [_Depends(_staff_for_writes)]
 app.include_router(auth_service.router, tags=["Auth"])
-app.include_router(booking_service.router, tags=["Booking"])
-app.include_router(catalogue_service.router, tags=["Catalogue"])
-app.include_router(crm_service.router, tags=["CRM"])
-app.include_router(operations_service.router, tags=["Operations"])
+app.include_router(booking_service.router, tags=["Booking"], dependencies=_LEGACY_WRITES)
+app.include_router(catalogue_service.router, tags=["Catalogue"], dependencies=_LEGACY_WRITES)
+app.include_router(crm_service.router, tags=["CRM"], dependencies=_LEGACY_WRITES)
+app.include_router(operations_service.router, tags=["Operations"], dependencies=_LEGACY_WRITES)
 
 # Mount Tours & We Travel Sub-apps
 app.mount("/tours", tours_service.app)
