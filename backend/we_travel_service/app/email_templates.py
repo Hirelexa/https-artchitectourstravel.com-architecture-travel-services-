@@ -8,6 +8,8 @@ boarding-pass-style three-column detail strip, and a solid rounded CTA
 button. Table-based markup with inline CSS throughout so it survives
 Outlook/Gmail/Apple Mail alike.
 """
+import re
+
 from datetime import datetime
 from typing import Optional
 
@@ -202,7 +204,29 @@ def _info_row(label: str, value: str, bold: bool = False) -> str:
     """
 
 
+def _company() -> dict:
+    """Company details from Admin → Company & email settings (one setting for
+    every email footer, client feedback 27/10 B4); falls back to the constants."""
+    fallback = {
+        "name": COMPANY_NAME, "legalName": "Artchitectours S.L.", "phone": COMPANY_PHONE_ES,
+        "email": SUPPORT_EMAIL, "address": "C/ Cifuentes 25, 08031 Barcelona, Spain",
+        "website": COMPANY_WEBSITE, "license": LICENSE_INFO,
+    }
+    try:
+        from .site_settings import company
+
+        data = company()
+        return {k: (data.get(k) or v) for k, v in fallback.items()}
+    except Exception:  # noqa: BLE001
+        return fallback
+
+
 def _footer_band() -> str:
+    import html as _html
+
+    c = {k: _html.escape(str(v)) for k, v in _company().items()}
+    site_label = re.sub(r"^https?://(www\.)?", "", c["website"]).rstrip("/")
+    tel = re.sub(r"[^0-9+]", "", c["phone"])
     return f"""
     <tr>
       <td bgcolor="{PRIMARY}" style="padding:40px 24px 36px; font-family:{BODY_FONT}; color:#FFFFFF;">
@@ -210,7 +234,7 @@ def _footer_band() -> str:
           {_logo_img("white", 26)}
           <div style="height:14px; line-height:14px;">&nbsp;</div>
           <div style="font-family:{BODY_FONT}; font-size:13px; font-weight:700; color:#FFFFFF; letter-spacing:1.5px; text-transform:uppercase;">
-            {COMPANY_NAME} &middot; ART & ARCHITECTURE TRAVEL
+            {c['name']} &middot; ART & ARCHITECTURE TRAVEL
           </div>
           <div style="font-family:{BODY_FONT}; font-size:12px; color:#9CA3AF; margin-top:4px;">
             Architectural Guided Tours, Customized Trips & Special Group Travel Worldwide
@@ -225,18 +249,18 @@ def _footer_band() -> str:
                 <div style="font-weight:700; color:#FFFFFF; text-transform:uppercase; font-size:11px; letter-spacing:1px; margin-bottom:6px;">
                   Contact & Support
                 </div>
-                <div><strong>Website:</strong> <a href="{COMPANY_WEBSITE}" style="color:#FFFFFF; text-decoration:underline;">artchitectourstravel.com</a></div>
-                <div><strong>Email:</strong> <a href="mailto:{SUPPORT_EMAIL}" style="color:#FFFFFF; text-decoration:underline;">{SUPPORT_EMAIL}</a></div>
-                <div><strong>Phone (ES):</strong> <a href="tel:+34931780020" style="color:#FFFFFF; text-decoration:none;">{COMPANY_PHONE_ES}</a></div>
+                <div><strong>Website:</strong> <a href="{c['website']}" style="color:#FFFFFF; text-decoration:underline;">{site_label}</a></div>
+                <div><strong>Email:</strong> <a href="mailto:{c['email']}" style="color:#FFFFFF; text-decoration:underline;">{c['email']}</a></div>
+                <div><strong>Phone (ES):</strong> <a href="tel:{tel}" style="color:#FFFFFF; text-decoration:none;">{c['phone']}</a></div>
                 <div><strong>Support:</strong> Mon &ndash; Fri 9:00 &ndash; 19:00 CET</div>
               </td>
               <td width="50%" valign="top" align="left" style="padding-left:12px; border-left:1px solid #374151;">
                 <div style="font-weight:700; color:#FFFFFF; text-transform:uppercase; font-size:11px; letter-spacing:1px; margin-bottom:6px;">
                   Headquarters & License
                 </div>
-                <div><strong>Artchitectours S.L.</strong></div>
-                <div>C/ Cifuentes 25, 08031 Barcelona, Spain</div>
-                <div>{LICENSE_INFO}</div>
+                <div><strong>{c['legalName']}</strong></div>
+                <div>{c['address']}</div>
+                <div>{c['license']}</div>
               </td>
             </tr>
           </table>
@@ -251,12 +275,12 @@ def _footer_band() -> str:
             &middot;
             <a href="https://www.linkedin.com/company/artchitectours/" style="color:#FFFFFF; text-decoration:none; margin:0 8px;">LinkedIn</a>
             &middot;
-            <a href="{COMPANY_WEBSITE}" style="color:#FFFFFF; text-decoration:none; margin:0 8px;">Website</a>
+            <a href="{c['website']}" style="color:#FFFFFF; text-decoration:none; margin:0 8px;">Website</a>
           </div>
           <div style="height:14px; line-height:14px;">&nbsp;</div>
           <div style="font-family:{BODY_FONT}; font-size:11px; color:#9CA3AF; line-height:160%;">
-            This email was sent regarding your {COMPANY_NAME} booking or reservation.<br>
-            &copy; {datetime.utcnow().year} Artchitectours S.L. All rights reserved.
+            This email was sent by {c['name']}.<br>
+            &copy; {datetime.utcnow().year} {c['legalName']}. All rights reserved.
           </div>
         </td></tr></table>
       </td>

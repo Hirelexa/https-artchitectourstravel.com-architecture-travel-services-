@@ -5,7 +5,7 @@ from typing import Optional
 
 from ...db_config import get_db
 from ... import schemas
-from ...crud import PublicTourCRUD, trip_to_public_list_item, trip_to_public_detail
+from ...crud import PublicTourCRUD, trip_to_public_list_item, trip_to_public_detail, strip_catalogue_dates
 
 router = APIRouter()
 
@@ -46,7 +46,7 @@ def list_public_tours(
                 item = {**item, **overlay}
             else:
                 item = translate_trip_list_item(db, item, lang)
-            translated.append(item)
+            translated.append(strip_catalogue_dates(item))
         data = translated
     return {"data": data, "meta": {"total": total, "page": page, "limit": limit}}
 
@@ -60,7 +60,14 @@ def get_public_tour(slug: str, site: Optional[str] = None, lang: Optional[str] =
     trip = PublicTourCRUD.get_public_trip_by_slug(db, slug, site=site)
     if trip is None:
         return JSONResponse(status_code=404, content={"error": "Tour not found"})
+    return public_detail_for(db, trip, lang)
+
+
+def public_detail_for(db: Session, trip, lang: Optional[str] = None) -> dict:
+    """Public trip payload, translated when ``lang`` is given (shared by the
+    trip page and the generated programme PDF)."""
     detail = trip_to_public_detail(trip, PublicTourCRUD.related_slugs(db, trip), db)
+    overlay = None
     if lang:
         from ...utils.trip_translation import get_ready_overlay
         overlay = get_ready_overlay(db, trip.id, lang)
@@ -74,5 +81,52 @@ def get_public_tour(slug: str, site: Optional[str] = None, lang: Optional[str] =
         else:
             from ...utils.translator import translate_trip_detail
             detail = translate_trip_detail(db, detail, lang)
+        # Rich text and custom paragraphs are not part of older stored
+        # overlays: translate them here (text between tags, markup kept).
+        if detail.get("descriptionHtml") and not (overlay or {}).get("descriptionHtml"):
+            from ...utils.rich_text import translate_html
+            detail["descriptionHtml"] = translate_html(db, detail["descriptionHtml"], lang)
+        if detail.get("customParagraphs") and not (overlay or {}).get("customParagraphs"):
+            from ...utils.translator import translate_custom_paragraphs
+            detail["customParagraphs"] = translate_custom_paragraphs(db, detail["customParagraphs"], lang)
+        detail = strip_catalogue_dates(detail)
     return detail
+
+
+def _pdf_lang(lang: Optional[str]) -> str:
+    code = (lang or "en").strip().lower()
+    return {"esp": "es", "spanish": "es", "fra": "fr", "french": "fr", "eng": "en", "english": "en"}.get(code, code[:2] or "en")
+
+
+def programme_pdf_bytes(db: Session, slug: str, lang: Optional[str] = None, site: Optional[str] = "trip") -> Optional[bytes]:
+    """Generated programme PDF for a public trip, or None if the trip isn't public."""
+    from ...programme_pdf import cached_programme_pdf
+
+    trip = PublicTourCRUD.get_public_trip_by_slug(db, slug, site=site)
+    if trip is None:
+        return None
+    code = _pdf_lang(lang)
+    detail = public_detail_for(db, trip, None if code == "en" else code)
+    stamp = getattr(trip, "updated_at", None)
+    key = f"{trip.id}:{code}:{stamp.isoformat() if stamp else ''}"
+    return cached_programme_pdf(key, detail, code)
+
+
+@router.get("/{slug}/programme.pdf", responses={404: {"description": "Tour not found"}})
+def get_public_programme_pdf(slug: str, lang: Optional[str] = None, site: Optional[str] = "trip", db: Session = Depends(get_db)):
+    """Programme PDF generated from the trip page content (used when no PDF was
+    uploaded for the language). Linked from the email-gated download."""
+    from fastapi.responses import Response
+
+    data = programme_pdf_bytes(db, slug, lang, site)
+    if data is None:
+        return JSONResponse(status_code=404, content={"error": "Tour not found"})
+    return Response(
+        content=data,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="{slug}-programme-{_pdf_lang(lang)}.pdf"',
+            "Cache-Control": "public, max-age=900",
+        },
+    )
 

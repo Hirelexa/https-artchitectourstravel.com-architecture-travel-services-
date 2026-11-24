@@ -61,6 +61,11 @@ def init_db():
             conn.execute(text("ALTER TABLE trip.inquiries ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ"))
             conn.execute(text("ALTER TABLE trip.inquiries ADD COLUMN IF NOT EXISTS assigned_user_id VARCHAR"))
             conn.execute(text("ALTER TABLE trip.inquiries ADD COLUMN IF NOT EXISTS source VARCHAR"))
+            # Client feedback 23/11 §4 / §10: contact-form fields with their own columns
+            conn.execute(text("ALTER TABLE trip.inquiries ADD COLUMN IF NOT EXISTS city VARCHAR"))
+            conn.execute(text("ALTER TABLE trip.inquiries ADD COLUMN IF NOT EXISTS preferred_date DATE"))
+            conn.execute(text("ALTER TABLE trip.inquiries ADD COLUMN IF NOT EXISTS package_type VARCHAR"))
+            conn.execute(text("ALTER TABLE trip.inquiries ADD COLUMN IF NOT EXISTS duration VARCHAR"))
             conn.execute(text("ALTER TABLE trip.inquiries ALTER COLUMN status SET DEFAULT 'New'"))
             conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS customizable BOOLEAN DEFAULT FALSE"))
             conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS duration VARCHAR"))

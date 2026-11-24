@@ -18,7 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from backend.database import init_db, get_db, SessionLocal
 from . import schemas, crud, wetravel
-from .email_service import send_welcome_email, send_inquiry_confirmation_email, send_download_email
+from .email_service import send_welcome_email, send_inquiry_confirmation_email, send_download_email, send_team_notification
 from .realtime import models as realtime_models  # noqa: F401 - registers webhook_outbox/webhook_inbox on Base
 from .realtime.publisher import enqueue_and_broadcast
 from .realtime.receiver import router as webhooks_router
@@ -51,9 +51,15 @@ def startup_event():
     init_db()
 
 
-def require_admin(x_user_roles: Optional[str] = Header(None)):
-    if not x_user_roles or "admin" not in x_user_roles:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin authorization required")
+def require_admin(authorization: Optional[str] = Header(None)):
+    """Admin endpoints (inquiries, bookings, newsletter list, site stats) need a
+    real Admin Portal login: the we_travel staff token the Admin sends. The old
+    check trusted an "X-User-Roles: admin" header that anyone could set
+    (client feedback 27/10 B1)."""
+    from backend.we_travel_service.app.middleware.auth import staff_user_from_authorization
+
+    if staff_user_from_authorization(authorization) is None:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Admin Portal login required")
 
 
 def require_customer_login(authorization: Optional[str] = Header(None)) -> dict:
@@ -267,7 +273,9 @@ def _sync_inquiry_contact(db: Session, inquiry, inquiry_in, source: str) -> None
                 "city": inquiry_in.destination or "",
             },
             marketing_opt_in=bool(inquiry_in.subscribeNewsletter),
-            consent_source="Contact Form Inquiry",
+            consent_source=(
+                "PDF Download Form" if source == "Trips Portal PDF Download" else "Contact Form Inquiry"
+            ),
         )
         contact_id_to_member = resolved.contact.id
 
@@ -356,8 +364,16 @@ def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, request: Request, ba
     # Dispatch confirmation email in the background (tours_service's inquiry
     # endpoint already does this — trip-service's never did).
     background_tasks.add_task(
-        send_inquiry_confirmation_email, inquiry_in.email, inquiry_in.firstName, inquiry_in.message
+        send_inquiry_confirmation_email, inquiry_in.email, inquiry_in.firstName, inquiry_in.message,
+        inquiry_in.language, inquiry_in.inquiryType, inquiry_in.destination,
     )
+    # Client feedback 02/11 #13: the team is notified of every new enquiry.
+    background_tasks.add_task(send_team_notification, {
+        "first_name": inquiry_in.firstName, "last_name": inquiry_in.lastName,
+        "email": inquiry_in.email, "phone": inquiry_in.phone, "inquiry_type": inquiry_in.inquiryType,
+        "destination": inquiry_in.destination, "group_size": inquiry_in.groupSize,
+        "language": inquiry_in.language, "message": inquiry_in.message, "source": "Trips Portal Inquiry",
+    })
 
     # Notify we_travel_service (webhook) and this service's own admin UI (local SSE
     # broadcast) that a new "Get in Touch" submission arrived. we_travel_service's
@@ -375,7 +391,7 @@ def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, request: Request, ba
         try:
             _, created = crud.create_newsletter_subscription(db, inquiry_in.email)
             if created:
-                background_tasks.add_task(send_welcome_email, inquiry_in.email, inquiry_in.firstName)
+                background_tasks.add_task(send_welcome_email, inquiry_in.email, inquiry_in.firstName, inquiry_in.language)
         except Exception as newsletter_err:
             print("Newsletter subscription from inquiry opt-in failed:", newsletter_err)
             
@@ -388,14 +404,30 @@ def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, request: Request, ba
 _TRIPS_SITE_URL = os.getenv("TRIPS_SITE_URL", "https://artchitectours-grid-journey.vercel.app").rstrip("/")
 
 
-def _resolve_download(db: Session, kind: str, trip_slug: Optional[str]) -> "tuple[str, bool, Optional[str]]":
-    """Returns (url, is_pdf, trip_title) for an email-gated download.
+_LANG_TO_CMS = {"en": "ENG", "es": "ESP", "fr": "FRA"}
 
-    - catalogue: the PDF uploaded in Admin → Content → Home → "Catalogue PDF"
-      (we_travel CMS section `catalogue_download`, image_url = file URL);
-      without one, the catalogue page of the website.
-    - programme: the trip's uploaded programme PDF (trip_metadata.programPdf);
-      without one, the printable programme page built from the website data.
+
+def _lead_lang(code: Optional[str], language: Optional[str]) -> str:
+    raw = (code or language or "en").strip().lower()
+    raw = {"english": "en", "spanish": "es", "español": "es", "french": "fr", "français": "fr",
+           "eng": "en", "esp": "es", "fra": "fr"}.get(raw, raw)
+    return raw[:2] if raw[:2] in ("en", "es", "fr") else "en"
+
+
+def _api_public_base() -> str:
+    """Public origin of this API (for links in emails), e.g. https://3-111-170-250.sslip.io."""
+    return (os.getenv("APP_URL") or os.getenv("PUBLIC_API_BASE_URL") or "https://3-111-170-250.sslip.io").rstrip("/")
+
+
+def _resolve_download(db: Session, kind: str, trip_slug: Optional[str], lang: str = "en") -> dict:
+    """What to deliver for an email-gated download, in the visitor's language.
+
+    - catalogue: Admin → Content → Home page → Catalogue PDF (per language in the
+      section's media_json {"pdfs": {"ENG","ESP","FRA"}}, legacy image_url = English);
+      without any PDF, the catalogue page of the website.
+    - programme: the trip's uploaded programme PDF for that language
+      (trip_metadata.programPdfs {en,es,fr}, legacy programPdf); without one,
+      the PDF generated from the trip page (we_travel /public/tours/{slug}/programme.pdf).
     Read with raw SQL — trip-service shares the Postgres instance with
     we_travel_service (same pattern as the brevo.* reads elsewhere here)."""
     import json
@@ -404,15 +436,22 @@ def _resolve_download(db: Session, kind: str, trip_slug: Optional[str]) -> "tupl
     if kind == "catalogue":
         row = db.execute(
             text(
-                "SELECT s.image_url FROM we_travel.cms_sections s "
+                "SELECT s.image_url, s.media_json FROM we_travel.cms_sections s "
                 "JOIN we_travel.cms_pages p ON p.id = s.page_id "
                 "WHERE p.slug = 'home' AND s.section_key = 'catalogue_download' LIMIT 1"
             )
         ).fetchone()
-        pdf = (row[0] or "").strip() if row else ""
+        pdfs = {}
+        if row and row[1]:
+            try:
+                pdfs = (json.loads(row[1]) or {}).get("pdfs") or {}
+            except (ValueError, TypeError, AttributeError):
+                pdfs = {}
+        candidates = [pdfs.get(_LANG_TO_CMS[lang]), pdfs.get("ENG"), row[0] if row else None, pdfs.get("ESP"), pdfs.get("FRA")]
+        pdf = next((str(c).strip() for c in candidates if c and str(c).strip()), "")
         if pdf:
-            return pdf, True, None
-        return f"{_TRIPS_SITE_URL}/trips?type=catalog", False, None
+            return {"url": pdf, "is_pdf": True, "title": None, "generated": False}
+        return {"url": f"{_TRIPS_SITE_URL}/trips?type=catalog", "is_pdf": False, "title": None, "generated": False}
 
     if not trip_slug:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="tripSlug is required")
@@ -429,10 +468,59 @@ def _resolve_download(db: Session, kind: str, trip_slug: Optional[str]) -> "tupl
             meta = json.loads(raw_meta) if isinstance(raw_meta, str) else dict(raw_meta)
         except Exception:
             meta = {}
-    pdf = str(meta.get("programPdf") or "").strip()
+    pdfs = meta.get("programPdfs") if isinstance(meta.get("programPdfs"), dict) else {}
+    candidates = [pdfs.get(lang), pdfs.get("en"), meta.get("programPdf"), pdfs.get("es"), pdfs.get("fr")]
+    pdf = next((str(c).strip() for c in candidates if c and str(c).strip()), "")
     if pdf:
-        return pdf, True, title
-    return f"{_TRIPS_SITE_URL}/trips/{trip_slug}/programme?print=1", False, title
+        return {"url": pdf, "is_pdf": True, "title": title, "generated": False}
+    return {
+        "url": f"{_api_public_base()}/we-travel/api/v1/public/tours/{trip_slug}/programme.pdf?lang={lang}",
+        "is_pdf": True,
+        "title": title,
+        "generated": True,
+    }
+
+
+_MAX_ATTACHMENT = 9 * 1024 * 1024
+
+
+def _pdf_attachment(db: Session, resolved: dict, kind: str, trip_slug: Optional[str], lang: str) -> Optional[dict]:
+    """The PDF as an email attachment ({filename, content_base64}), or None if it
+    can't be read or is too large (the email then only carries the link)."""
+    import base64
+    import re
+    import urllib.request
+
+    data = None
+    try:
+        if resolved.get("generated") and trip_slug:
+            from backend.we_travel_service.app.routers.v1.public_tours import programme_pdf_bytes
+            from backend.we_travel_service.app.db_config import SessionLocal as WTSession
+
+            wt = WTSession()
+            try:
+                data = programme_pdf_bytes(wt, trip_slug, lang)
+            finally:
+                wt.close()
+        elif resolved.get("is_pdf"):
+            url = resolved["url"]
+            m = re.search(r"/uploads/([^?#/]+)$", url)
+            local = os.path.join(os.getcwd(), "uploads", m.group(1)) if m else None
+            if local and os.path.isfile(local):
+                if os.path.getsize(local) <= _MAX_ATTACHMENT:
+                    with open(local, "rb") as fh:
+                        data = fh.read()
+            else:
+                req = urllib.request.Request(url, headers={"User-Agent": "artchitectours-leads"})
+                with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310 — URL comes from our CMS/trip record
+                    data = resp.read(_MAX_ATTACHMENT + 1)
+    except Exception as exc:  # noqa: BLE001
+        print("Lead PDF attachment skipped:", exc)
+        data = None
+    if not data or len(data) > _MAX_ATTACHMENT or not data[:5].startswith(b"%PDF"):
+        return None
+    name = "artchitectours-catalogue" if kind == "catalogue" else f"{trip_slug or 'trip'}-programme"
+    return {"filename": f"{name}-{lang}.pdf", "content_base64": base64.b64encode(data).decode("ascii")}
 
 
 @app.post(
@@ -445,21 +533,32 @@ def create_download_lead(
     request: Request,
     db: Session = Depends(get_db),
 ):
-    """Email-gated PDF download (trips catalogue / trip programme): stores the
-    lead as an inquiry, syncs the CRM/Brevo contact and emails the link."""
+    """Email-gated PDF download (trips catalogue / trip programme): saves the
+    visitor as a lead (source, trip/catalogue, date, language, consent), syncs the
+    CRM/Brevo contact and emails the PDF (attached + link) in their language."""
+    import json
+    from datetime import datetime, timezone
+
     if lead_in.kind not in ("catalogue", "programme"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="kind must be 'catalogue' or 'programme'")
+    # GDPR: the form has a required privacy-policy checkbox. Older clients that
+    # don't send the field are accepted and recorded as "not captured".
+    if lead_in.privacyConsent is False:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="privacy_consent_required")
     if _inquiry_rate_limited(_client_ip(request)):
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many requests. Please try again in a minute.")
     if lead_in.recaptchaToken is not None and not _verify_recaptcha(lead_in.recaptchaToken):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="recaptcha_failed")
 
-    url, is_pdf, trip_title = _resolve_download(db, lead_in.kind, lead_in.tripSlug)
+    lang = _lead_lang(lead_in.lang, lead_in.language)
+    resolved = _resolve_download(db, lead_in.kind, lead_in.tripSlug, lang)
+    url, is_pdf, trip_title = resolved["url"], resolved["is_pdf"], resolved["title"]
     is_catalogue = lead_in.kind == "catalogue"
     inquiry_in = schemas.InquiryCreateSchema(
         firstName=lead_in.firstName or "",
         lastName=lead_in.lastName or "",
         email=lead_in.email,
+        phone="",
         destination=None if is_catalogue else trip_title,
         inquiryType="Catalogue Download" if is_catalogue else "Programme Download",
         message=(
@@ -467,16 +566,39 @@ def create_download_lead(
             if is_catalogue
             else f"Downloaded the programme of {trip_title} ({_TRIPS_SITE_URL}/trips/{lead_in.tripSlug})."
         ),
-        language=lead_in.language or "English",
+        language={"en": "English", "es": "Spanish", "fr": "French"}[lang],
         subscribeNewsletter=lead_in.subscribeNewsletter,
     )
     source = "Trips Portal PDF Download"
     inquiry = crud.create_inquiry(db, inquiry_in, source=source)
 
     # Sent synchronously so the visitor is told the truth about the email.
+    attachment = _pdf_attachment(db, resolved, lead_in.kind, lead_in.tripSlug, lang)
     email_sent = send_download_email(
-        lead_in.email, lead_in.firstName, lead_in.kind, trip_title, url, is_pdf
+        lead_in.email, lead_in.firstName, lead_in.kind, trip_title, url, is_pdf,
+        lang=lang, attachment=attachment,
+        trip_url=None if is_catalogue else f"{_TRIPS_SITE_URL}/trips/{lead_in.tripSlug}",
     )
+
+    # Lead details for Admin → Leads (per-trip download counts, CSV export).
+    try:
+        inquiry.extra_fields = json.dumps({"lead": {
+            "kind": lead_in.kind,
+            "tripSlug": None if is_catalogue else lead_in.tripSlug,
+            "tripTitle": trip_title,
+            "lang": lang,
+            "privacyConsent": lead_in.privacyConsent is True,
+            "consentAt": datetime.now(timezone.utc).isoformat() if lead_in.privacyConsent else None,
+            "newsletter": bool(lead_in.subscribeNewsletter),
+            "emailSent": bool(email_sent),
+            "attached": attachment is not None,
+            "pdfUrl": url,
+            "pageUrl": (lead_in.pageUrl or "")[:500] or None,
+        }})
+        db.commit()
+    except Exception as extra_err:  # noqa: BLE001
+        db.rollback()
+        print("Lead details not stored:", extra_err)
 
     enqueue_and_broadcast(db, "contact.created", {
         "first_name": inquiry_in.firstName, "last_name": inquiry_in.lastName,
@@ -487,7 +609,7 @@ def create_download_lead(
         try:
             _, created = crud.create_newsletter_subscription(db, lead_in.email)
             if created:
-                send_welcome_email(lead_in.email, lead_in.firstName)
+                send_welcome_email(lead_in.email, lead_in.firstName, lang)
         except Exception as newsletter_err:
             print("Newsletter subscription from download opt-in failed:", newsletter_err)
 
@@ -605,7 +727,7 @@ def get_trip_site_stats(db: Session = Depends(get_db)):
 
 
 @app.put("/api/v1/trip/site-stats", response_model=schemas.SiteStatsResponseSchema)
-def update_trip_site_stats(data: schemas.SiteStatsUpdateSchema, db: Session = Depends(get_db)):
+def update_trip_site_stats(data: schemas.SiteStatsUpdateSchema, db: Session = Depends(get_db), _=Depends(require_admin)):
     result = crud.update_site_stats(db, data)
     enqueue_and_broadcast(db, "stats.updated", {"source": "trip"})
     return result

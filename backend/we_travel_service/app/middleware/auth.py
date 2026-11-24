@@ -1,4 +1,6 @@
-from fastapi import Depends, HTTPException, status
+import os
+
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 from typing import Optional
@@ -59,3 +61,73 @@ def require_roles(*allowed_roles):
             )
         return current_user
     return checker
+
+
+
+# ── Staff-only writes (client feedback 27/10 B1) ─────────────────────────────
+# Admin Portal accounts have one of these roles; customer / guide / supplier
+# accounts (e.g. created by guest checkout or the traveller portal) must never
+# be able to change site content or admin data, even with a valid login.
+STAFF_ROLES = {
+    r.strip().lower()
+    for r in os.getenv("STAFF_ROLES", "admin,manager,staff").split(",")
+    if r.strip()
+}
+_READ_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+def _role_of(user) -> str:
+    role = getattr(user, "role", None)
+    return (role.value if hasattr(role, "value") else str(role or "")).lower()
+
+
+def is_staff_user(user) -> bool:
+    return bool(user) and bool(getattr(user, "is_active", True)) and _role_of(user) in STAFF_ROLES
+
+
+def require_staff(current_user: User = Depends(get_current_user)) -> User:
+    if not is_staff_user(current_user):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin Portal access required")
+    return current_user
+
+
+def staff_for_writes(
+    request: Request,
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_optional),
+    db: Session = Depends(get_db),
+) -> None:
+    """Router-level guard: reads stay as they are, every write (POST, PUT,
+    PATCH, DELETE) needs an Admin Portal login."""
+    if request.method.upper() in _READ_METHODS:
+        return None
+    # Payment-provider webhooks are signed by the provider, not logged in.
+    if "/webhook" in request.url.path:
+        return None
+    if not credentials:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Login required")
+    payload = decode_token(credentials.credentials)
+    if not payload or payload.get("type") != "access":
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+    user = db.query(User).filter(User.id == payload.get("sub")).first()
+    if not is_staff_user(user):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admin Portal access required")
+    return None
+
+
+def staff_user_from_authorization(authorization: Optional[str]):
+    """For services mounted in the same process (tours_service, trip-service):
+    the staff user behind an "Authorization: Bearer <we_travel token>" header,
+    or None. Opens its own short-lived session."""
+    if not authorization or not authorization.lower().startswith("bearer "):
+        return None
+    payload = decode_token(authorization.split(" ", 1)[1].strip())
+    if not payload or payload.get("type") != "access":
+        return None
+    from ..db_config import SessionLocal
+
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.id == payload.get("sub")).first()
+        return user if is_staff_user(user) else None
+    finally:
+        db.close()

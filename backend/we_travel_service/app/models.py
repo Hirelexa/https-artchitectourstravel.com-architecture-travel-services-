@@ -318,6 +318,10 @@ class ParticipantTask(Base):
     description  = Column(Text, nullable=True)
     is_mandatory = Column(Boolean, default=False)
     stage        = Column(String(50), default="registration")
+    # What the participant fills in (client feedback 02/11 #4):
+    # text | textarea | file | checkbox | select | date. `options` = JSON list (select).
+    task_type    = Column(String(30), default="text")
+    options      = Column(Text, nullable=True)
 
     trip = relationship("Trip", back_populates="tasks")
 
@@ -669,6 +673,10 @@ class BlogPost(Base):
     cover_image  = Column(String, nullable=True)
     categories   = Column(String, nullable=True)
     tags         = Column(String, nullable=True)
+    # Client feedback 23/11 §5.3: Tours cities this post is about — comma-separated
+    # destination slugs (we_travel.destinations.slug). Drives "related posts" on
+    # the city page and on every tour page of that city.
+    cities       = Column(Text, nullable=True)
     author_name  = Column(String, nullable=True)
     author_id    = Column(String, ForeignKey("users.id"), nullable=True)
     is_published = Column(Boolean, default=False)
@@ -964,6 +972,65 @@ class SiteReview(Base):
     year        = Column(Integer, nullable=False)
     content     = Column(Text, nullable=False)
     created_at  = Column(DateTime(timezone=True), server_default=func.now())
+    # Client feedback 02/11 #14: reviews carousel fields.
+    author_name = Column(String, nullable=True)
+    location    = Column(String, nullable=True)   # country / city
+    trip_slug   = Column(String, nullable=True)
+    photo_url   = Column(String, nullable=True)
+    rating      = Column(Integer, nullable=True)  # 1-5, optional
+    sort_order  = Column(Integer, default=0)
+    is_active   = Column(Boolean, default=True)
+
+
+# Site-wide settings (client feedback 27/10): company details for the email
+# footer, team notification recipients, reminders switch, reviews order.
+class SiteSetting(Base):
+    __tablename__ = "site_settings"
+    key        = Column(String(80), primary_key=True)
+    value_json = Column(Text, nullable=False, default="{}")
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+# Admin-edited versions of the automatic emails (client feedback 02/11 #13).
+# One row per template key + language; no row = the built-in email is sent.
+class EmailTemplateOverride(Base):
+    __tablename__ = "email_template_overrides"
+    __table_args__ = (UniqueConstraint("key", "language", name="uq_email_template_key_lang"),)
+    id          = Column(String, primary_key=True, default=generate_uuid)
+    key         = Column(String(80), nullable=False, index=True)
+    language    = Column(String(5), nullable=False)          # en | es | fr
+    subject     = Column(Text, nullable=False)
+    body_html   = Column(Text, nullable=False)
+    enabled     = Column(Boolean, default=True)
+    updated_at  = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+# Participant tasks (client feedback 02/11 #4): one private link per booking
+# ("My trip tasks" page on the trips site) and the participants' answers.
+class ParticipantTaskLink(Base):
+    __tablename__ = "participant_task_links"
+    id              = Column(String, primary_key=True, default=generate_uuid)
+    booking_id      = Column(String, ForeignKey("bookings.id"), unique=True, nullable=False)
+    token           = Column(String(64), unique=True, nullable=False, index=True)
+    # JSON list of stage keys whose "stage unlocked" email was already sent.
+    notified_stages = Column(Text, nullable=True)
+    created_at      = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class ParticipantTaskResponse(Base):
+    __tablename__ = "participant_task_responses"
+    __table_args__ = (UniqueConstraint("booking_id", "task_id", "participant_key", name="uq_task_response"),)
+    id               = Column(String, primary_key=True, default=generate_uuid)
+    booking_id       = Column(String, ForeignKey("bookings.id"), nullable=False, index=True)
+    task_id          = Column(String, ForeignKey("participant_tasks.id"), nullable=False)
+    # Which traveller answered: booking participant id, or "booking" for one answer per booking.
+    participant_key  = Column(String, nullable=False, default="booking")
+    participant_name = Column(String, nullable=True)
+    response_text    = Column(Text, nullable=True)
+    file_url         = Column(String, nullable=True)
+    completed        = Column(Boolean, default=False)
+    created_at       = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at       = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
 # ════════════════════════════════════════

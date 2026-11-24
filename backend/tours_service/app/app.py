@@ -271,6 +271,31 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Artchitectours API", version="1.0.0", lifespan=lifespan)
 
+# Client feedback 27/10 B1: every write needs an Admin Portal login (the
+# we_travel staff token the Admin already sends). Only the public contact form
+# and the signed webhook stay open. Registered before CORS so CORS stays the
+# outermost layer (refusals still carry CORS headers; pre-flights untouched).
+_TOURS_PUBLIC_WRITES = {("POST", "/api/inquiries"), ("POST", "/webhooks/incoming")}
+
+
+@app.middleware("http")
+async def _staff_only_writes(request: Request, call_next):
+    if request.method.upper() in ("POST", "PUT", "PATCH", "DELETE"):
+        path = request.scope.get("path", "")
+        root = request.scope.get("root_path", "") or ""
+        if root and path.startswith(root):
+            path = path[len(root):]
+        if (request.method.upper(), path.rstrip("/") or "/") not in _TOURS_PUBLIC_WRITES:
+            from starlette.concurrency import run_in_threadpool
+            from fastapi.responses import JSONResponse as _JSON
+            from backend.we_travel_service.app.middleware.auth import staff_user_from_authorization
+
+            user = await run_in_threadpool(staff_user_from_authorization, request.headers.get("authorization"))
+            if user is None:
+                return _JSON(status_code=401, content={"detail": "Admin Portal login required"})
+    return await call_next(request)
+
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
@@ -1024,10 +1049,13 @@ def get_cms_page(page_slug: str, request: Request, lang: str | None = None, db: 
 
 
 @app.put("/api/cms/pages/{page_slug}/sections/{section_key}", response_model=schemas.CmsSectionOut)
-def upsert_cms_section(page_slug: str, section_key: str, data_in: schemas.CmsSectionUpsert, request: Request, lang: str | None = None, db: Session = Depends(get_db)):
+def upsert_cms_section(page_slug: str, section_key: str, data_in: schemas.CmsSectionUpsert, request: Request, lang: str | None = None, translate: bool = True, db: Session = Depends(get_db)):
+    # translate=false: store this language only — no machine translation is
+    # generated for the other languages (used to import each language domain's
+    # original text, client feedback 23/11 §3.1).
     page = crud.get_or_create_cms_page(db, page_slug)
     lang_code = normalize_lang_code(lang)
-    sec = crud.upsert_cms_section(db, page, section_key, data_in.model_dump(exclude_none=True), lang_code)
+    sec = crud.upsert_cms_section(db, page, section_key, data_in.model_dump(exclude_none=True), lang_code, translate=translate)
     trans = db.query(models.CmsSectionTranslation).filter_by(section_id=sec.id, language=lang_code).first()
     res = {
         "id": sec.id,

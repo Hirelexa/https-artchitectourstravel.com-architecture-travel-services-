@@ -64,6 +64,13 @@ class PublicBookingCreate(BaseModel):
     name: str
     email: EmailStr
     phone: str
+    # Client feedback 23/11 §10.1: customer fields with their own columns
+    # (we_travel.users.first_name / last_name / country) and the customer's
+    # comments (we_travel.bookings.notes). Optional for older clients.
+    firstName: str | None = Field(default=None, max_length=120)
+    lastName: str | None = Field(default=None, max_length=120)
+    country: str | None = Field(default=None, max_length=120)
+    comments: str | None = Field(default=None, max_length=4000)
     travelers: int = Field(..., gt=0)
     paymentMethod: str
     paymentToken: str | None = None
@@ -149,14 +156,37 @@ def _get_or_create_tour(db: Session, trip: models.Trip, travelers: int, tour_id:
     })
 
 
-def _get_or_create_guest(db: Session, name: str, email: str) -> models.User:
+def _get_or_create_guest(
+    db: Session,
+    name: str,
+    email: str,
+    *,
+    first_name: str | None = None,
+    last_name: str | None = None,
+    phone: str | None = None,
+    country: str | None = None,
+) -> models.User:
+    """Customer record for a public booking (§10.1). Existing customers keep
+    their data; only empty columns are filled in from the booking form."""
     user = db.query(models.User).filter(models.User.email == email).first()
     if user:
+        changed = False
+        for attr, value in (("first_name", first_name), ("last_name", last_name), ("phone", phone), ("country", country), ("full_name", name)):
+            if value and not getattr(user, attr, None):
+                setattr(user, attr, value)
+                changed = True
+        if changed:
+            db.commit()
+            db.refresh(user)
         return user
     user = models.User(
         email=email,
         hashed_password=hash_password(secrets.token_urlsafe(24)),
         full_name=name,
+        first_name=first_name,
+        last_name=last_name,
+        phone=phone,
+        country=country,
         role=models.UserRole.CUSTOMER,
         is_active=True,
     )
@@ -323,9 +353,24 @@ def create_public_booking(
             logger.exception("PayPal order creation was rejected for trip %s: %s", trip.slug, paypal_err)
             raise HTTPException(status_code=502, detail="We could not start the PayPal payment. Please try again or choose another payment method.")
 
-    guest = _get_or_create_guest(db, data.name, data.email)
+    first_name = (data.firstName or "").strip() or None
+    last_name = (data.lastName or "").strip() or None
+    if not first_name and data.name:
+        parts = data.name.strip().split(None, 1)
+        first_name = parts[0] if parts else None
+        last_name = last_name or (parts[1] if len(parts) > 1 else None)
+    guest = _get_or_create_guest(
+        db, data.name, data.email,
+        first_name=first_name, last_name=last_name,
+        phone=(data.phone or "").strip() or None,
+        country=(data.country or "").strip() or None,
+    )
 
     booking_notes = f"Public site booking · {data.phone} · {data.travelers} traveler(s)"
+    if data.country:
+        booking_notes += f" · {data.country.strip()}"
+    if data.comments and data.comments.strip():
+        booking_notes += "\n\nCustomer comments:\n" + data.comments.strip()
     if data.customAnswers:
         answers_str = "\n".join(f"- {k}: {v}" for k, v in data.customAnswers.items() if v)
         if answers_str:

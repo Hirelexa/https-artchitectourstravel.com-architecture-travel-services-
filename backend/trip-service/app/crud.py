@@ -209,6 +209,20 @@ def create_booking(db: Session, trip: models.TripListing, booking_in: schemas.Bo
     return db_booking
 
 
+# Client feedback 23/11 §4: the Tours website now says where an enquiry comes
+# from ("Tours Website · contact", "Tours Website · tour-booking"…) instead of
+# every enquiry being labelled "Trips Portal Inquiry". Only known prefixes are
+# accepted so the column cannot be filled with arbitrary text.
+_SOURCE_PREFIXES = ("Tours Website", "Trips Portal")
+
+
+def _inquiry_source(client_value: Optional[str], default: Optional[str]) -> Optional[str]:
+    value = (client_value or "").strip()
+    if value and value.startswith(_SOURCE_PREFIXES):
+        return value[:80]
+    return default
+
+
 def create_inquiry(
     db: Session, inquiry_in: schemas.InquiryCreateSchema, source: Optional[str] = None
 ) -> models.TripInquiry:
@@ -226,7 +240,11 @@ def create_inquiry(
         interests=inquiry_in.interests,
         country=inquiry_in.country,
         favorite_destinations=inquiry_in.favorite_destinations,
-        source=source,
+        city=inquiry_in.city,
+        preferred_date=inquiry_in.preferredDate,
+        package_type=inquiry_in.packageType,
+        duration=inquiry_in.duration,
+        source=_inquiry_source(inquiry_in.source, source),
     )
     db.add(db_inquiry)
     db.commit()
@@ -312,6 +330,11 @@ def serialize_inquiry(inquiry: models.TripInquiry) -> dict:
         "interests": inquiry.interests,
         "country": inquiry.country,
         "favorite_destinations": inquiry.favorite_destinations,
+        "city": inquiry.city,
+        "preferredDate": inquiry.preferred_date.isoformat() if inquiry.preferred_date else None,
+        "packageType": inquiry.package_type,
+        "duration": inquiry.duration,
+        "source": inquiry.source,
         "brevoContactId": inquiry.brevo_contact_id,
     }
 

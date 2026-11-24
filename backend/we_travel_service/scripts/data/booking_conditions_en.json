@@ -1,0 +1,173 @@
+{
+  "clients_intro": {
+    "subtitle": "Clients",
+    "title": "Trusted by Colleges, Universities & Global Firms",
+    "body": "Our main clients are architecture firms, architects’ colleges and architecture universities, as well as tourism and event agencies — all looking for thematic architectural trips, not just a tourist trip. Our specialized services in architecture, art and design programs are perfectly adapted to the specific needs of our target clients, providing high added value for every program organized."
+  },
+  "clients_featured": {
+    "section": {
+      "title": "Featured Institutional Collaborators"
+    }
+  },
+  "clients_cta": {
+    "subtitle": "Tailor-Made Architectural Programs & Incentives",
+    "title": "\"Let us work on your activity or incentive and we will exceed your expectations!\""
+  },
+  "booking_intro": {
+    "subtitle": "Booking Conditions",
+    "title": "Booking Conditions",
+    "body": "Our tours, events and travel programs are intended mainly for the updating of professional competences of architects, engineers, companies and organizations, as well as for university study trips.\n\nArquitectura Lúdica S.L. acts as organizer of the full trip, guided tour or event (legal travel agency license GC-002939), with rights to subcontract to travel agencies, tour operators, and suppliers all necessary services (flights, hotels, buses, restaurants, etc.).\n\nVisits include a complete professional program tailored specifically for architects, allowing you to deduct the trip travel expense. Visits and trips take place with a minimum stipulated number of participants.",
+    "image_url": "GC-002939"
+  },
+  "booking_travel_rules": {
+    "section": {
+      "title": "01. Travel Services (Package Programs)"
+    },
+    "items": [
+      {
+        "title": "1) Written Offer Approval:",
+        "body": "The client approves in writing, via registration form or e-mail, the offer issued by Arquitectura Lúdica S.L. communicated via web page or PDF. The approval of the offer is binding for the client."
+      },
+      {
+        "title": "2) Circuit Payment:",
+        "body": "The customer will have to pay the price of the entire circuit that the client has reserved to Arquitectura Lúdica S.L after it confirms the availability. Upon receipt of this payment, the order is binding for the Tour Operator."
+      },
+      {
+        "title": "3) Minimum Participants:",
+        "body": "If there is not the minimum number of participants required for the trip at the time specified on each trip, it will be canceled and the payment of the reservation made to Lodic Architecture SL will be refunded."
+      },
+      {
+        "title": "4) Non-Payment Cancellation:",
+        "body": "If the client does not make the payments of the offer issued by the Tour Operator, after approval of the offer, the tour operator has the right to cancel the agreement. In such case, Arquitectura Lúdica S.L has the right to charge a cancellation fee."
+      },
+      {
+        "title": "6) Schedule Adjustments:",
+        "body": "The tour operator reserves the right to change schedules according to service availability and weather conditions."
+      },
+      {
+        "title": "7) Group Size Pricing:",
+        "body": "Prices quoted are per person for a group of a specified minimum size."
+      },
+      {
+        "title": "8) VAT Exclusions:",
+        "body": "All prices quoted do not add VAT."
+      },
+      {
+        "title": "9) Subcontractor Revisions:",
+        "body": "Arquitectura Lúdica S.L. reserves the right to change prices according to unforeseen subcontractor price changes."
+      },
+      {
+        "title": "10) Force Majeure:",
+        "body": "Date modification rights without liability for force majeure circumstances (e.g. airline staff strikes)."
+      },
+      {
+        "title": "11) Price Revisions & Dates:",
+        "body": "Combined trip prices can be revised up to 20 days before departure for exchange rate, transport, tax or fuel variations."
+      }
+    ]
+  },
+  "booking_travel_penalties": {
+    "section": {
+      "subtitle": "5) Cancellation Policy & Ground Services Penalty Scale (Travel Services)",
+      "title": "The customer has the right to cancel the order in writing. The client must pay a cancellation fee determined by the timeframe prior to the program departure date.",
+      "body": "*Once air tickets are issued, they will generate 100% of the expenses, unless the rate permits changes or full/partial refunds under service provider conditions."
+    },
+    "items": [
+      {
+        "title": "More than 90 days",
+        "body": "15% of the price"
+      },
+      {
+        "title": "65 to 90 days",
+        "body": "25% of the price"
+      },
+      {
+        "title": "32 to 64 days",
+        "body": "75% of the price"
+      },
+      {
+        "title": "15 to 31 days",
+        "body": "85% of the price"
+      },
+      {
+        "title": "7 to 14 days",
+        "body": "95% of the price"
+      },
+      {
+        "title": "Less than 7 days",
+        "body": "100% of the price"
+      }
+    ]
+  },
+  "booking_tours_rules": {
+    "section": {
+      "title": "02. Guided Tours & Getaways"
+    },
+    "items": [
+      {
+        "title": "1) Written Offer Approval:",
+        "body": "The client must approve in writing (via e-mail or contract) the offer issued by Artchitectours. Approval of the offer is binding for the client."
+      },
+      {
+        "title": "2) 50% Deposit:",
+        "body": "The customer must pay 50% of the price of the entire circuit contracted in writing as a deposit before the tour, after the tour confirms availability."
+      },
+      {
+        "title": "3) Second Payment & Surcharges:",
+        "body": "The second payment of contracted services must be made no later than 10 days before tour date. Tours on Sundays and holidays carry a 20% surcharge."
+      },
+      {
+        "title": "4) Non-Payment Rights:",
+        "body": "If the client fails to complete payments, Artchitectours reserves the right to cancel the agreement and charge applicable cancellation fees."
+      }
+    ]
+  },
+  "booking_tours_penalties": {
+    "section": {
+      "subtitle": "5) Cancellation Policy & Penalty Scale (Guided Tours & Getaways)",
+      "title": "For day tours, excursions and architectural getaways, cancellation charges apply based on the notice period received prior to the scheduled date.",
+      "body": "Legal Jurisdiction: Any dispute shall be resolved exclusively at the Barcelona Court of Justice in Spain."
+    },
+    "items": [
+      {
+        "title": "More than 30 days",
+        "body": "No charge (0%)"
+      },
+      {
+        "title": "15 to 30 days",
+        "body": "50% of the price"
+      },
+      {
+        "title": "8 to 14 days",
+        "body": "75% of the price"
+      },
+      {
+        "title": "2 to 7 days",
+        "body": "90% of the price"
+      },
+      {
+        "title": "Less than 2 days",
+        "body": "100% of the price"
+      }
+    ]
+  },
+  "booking_legal": {
+    "section": {
+      "title": "03. Legal Jurisdiction & Exclusions"
+    },
+    "items": [
+      {
+        "title": "Package Travel Law Notice",
+        "body": "The itineraries are not tourist packages within the meaning of the Combined Travel Law; therefore general terms and conditions for package travel do not apply. This mainly applies to the right of participants to cancel a trip for free or against office expenses. Clauses 5 apply to all cancellations."
+      },
+      {
+        "title": "Exclusions & Personal Documentation",
+        "body": "Exclusions: Visas, airport taxes, entry/exit taxes, vaccination certificates, parking expenses, extras (coffees, wines, spirits, mineral waters), special dietary regimes, laundry and ironing, optional hotel services.\n\nUser Responsibility: All users (including children) must keep in order their personal, family, visa and sanitary documents (passport or ID). The agency declines responsibility for document compliance issues."
+      },
+      {
+        "title": "Recommended Travel Insurance",
+        "body": "We strongly recommend that all clients and participants purchase comprehensive travel insurance covering cancellation fees, medical emergencies, and trip interruptions prior to departure."
+      }
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+ "note": "Shared city-page blocks and the site marquee. 'guides' texts are the site's existing 'Who leads Artchitectours tours?' answer in each language. Marquee: EN text from the design reference; ES/FR/PT/CA are proposed translations for the client to check.",
+ "guides": {
+  "ENG": {"title": "Our guides", "body": "Our tours are led by local architects, urban planners, professors, designers, and other architecture professionals who live and work in the city you are visiting."},
+  "ESP": {"title": "Nuestros guías", "body": "Nuestros tours son dirigidos por arquitectos locales, urbanistas, profesores, diseñadores y otros profesionales de la arquitectura que viven y trabajan en la ciudad que visitas."},
+  "FRA": {"title": "Nos guides", "body": "Nos visites sont animées par des architectes locaux, des urbanistes, des professeurs et des professionnels de l'architecture vivant et travaillant dans la ville visitée."},
+  "PORT": {"title": "Os nossos guias", "body": "Nossos tours são conduzidos por arquitetos locais, urbanistas, professores e designers que vivem e trabalham na cidade que você visita."},
+  "CAT": {"title": "Els nostres guies", "body": "Els nostres tours són dirigits per arquitectes locals, urbanistes, professors, dissenyadors i altres professionals de l'arquitectura que viuen i treballen a la ciutat que visiteu."}
+ },
+ "marquee": {
+  "ENG": ["Plan your year of architecture tours", "Book your spot now", "Start discovering"],
+  "ESP": ["Planifica tu año de tours de arquitectura", "Reserva tu plaza ahora", "Empieza a descubrir"],
+  "FRA": ["Planifiez votre année de visites d'architecture", "Réservez votre place", "Commencez à découvrir"],
+  "PORT": ["Planeie o seu ano de tours de arquitetura", "Reserve já o seu lugar", "Comece a descobrir"],
+  "CAT": ["Planifica el teu any de tours d'arquitectura", "Reserva la teva plaça ara", "Comença a descobrir"]
+ }
+}

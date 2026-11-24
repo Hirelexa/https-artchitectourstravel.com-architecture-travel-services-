@@ -1,0 +1,163 @@
+{
+ "city": "Barcelona",
+ "lang": "ESP",
+ "destination_slug": "barcelona",
+ "page_slug": "destination-barcelona",
+ "source_document": "Tours_en_Barcelona.md",
+ "sections": {
+  "hero": {
+   "body": "España",
+   "title": "Barcelona",
+   "subtitle": "Modelo de urbanismo y Smart City"
+  },
+  "intro": {
+   "title": "Tours de Arquitectura en Barcelona",
+   "body": "Barcelona es un laboratorio de arquitectura a escala real. Desde la cuadrícula visionaria de Cerdà hasta la revolución tridimensional de Gaudí, la ciudad ha sido un lienzo para la innovación urbana y estructural. Aquí, la **arquitectura de Barcelona** no es un mero espectador de la historia, sino su protagonista, un lenguaje construido que narra la evolución social, técnica y cultural de la ciudad. Nuestros **Tours de Arquitectura en Barcelona** son una inmersión técnica en este relato, diseñados y guiados por arquitectos locales en activo para un público que busca entender la ciudad desde sus cimientos.\n\nEn nuestros recorridos, descodificamos las capas que conforman la Barcelona actual. Analizamos la lógica del gótico catalán en la Catedral o Santa María del Mar, con sus naves diáfanas y contrafuertes exteriores. Estudiamos la explosión material y estructural del Modernismo, no solo a través de Gaudí y su dominio del arco catenario y el trencadís, sino también con la audacia del hierro laminado y la cerámica vidriada de Domènech i Montaner. Profundizamos en la **Barcelona arquitectura moderna**, desde la sintaxis neoplástica del Pabellón de Mies van der Rohe hasta la transformación del frente marítimo para los JJOO del 92 y la regeneración del distrito 22@. Un **Tour por Barcelona** con nosotros es una clase magistral sobre el terreno."
+  },
+  "audience": {
+   "title": "¿Para quién son estos Tours?",
+   "body": "Nuestros recorridos están diseñados para arquitectos, estudiantes de arquitectura, ingenieros y profesionales del sector que buscan un análisis riguroso. Son ideales para viajeros con un profundo interés en la construcción que desean entender la ciudad más allá de la postal turística, explorando la materialidad del hormigón blanco del MACBA de Meier, la lógica estructural de las bóvedas tabicadas, la poética de la luz en la obra de Gaudí o la piel tecnológica de la Torre Glòries de Nouvel."
+  },
+  "unique": {
+   "title": "¿Qué los hace únicos?",
+   "body": "La clave es la visión experta de nuestros guías. Al ser arquitectos locales, ofrecen un conocimiento técnico y contextual que no encontrarás en las guías tradicionales. La flexibilidad de un Tour privado nos permite adaptar cada itinerario a tus intereses específicos, ya sea un análisis monográfico de la obra de Enric Miralles, un estudio detallado del Plan Cerdà o un recorrido por los proyectos de urbanismo táctico más recientes. Explora esta página para descubrir nuestros recorridos y prepárate para leer la **arquitectura de Barcelona** en su idioma original."
+  },
+  "features": {
+   "title": "Características de nuestros Tours",
+   "body": "",
+   "items": [
+    {
+     "title": "Guías",
+     "body": "Todos nuestros guías son arquitectos locales en activo, con profundo conocimiento técnico y contextual."
+    },
+    {
+     "title": "Privacidad",
+     "body": "Tours 100% privados y personalizables para tu grupo. Nos adaptamos a tus intereses y ritmo."
+    },
+    {
+     "title": "Flexibilidad",
+     "body": "Adaptamos el día, la hora y el punto de encuentro a tus necesidades."
+    },
+    {
+     "title": "Idioma",
+     "body": "Español, catalán, inglés, francés, italiano y alemán."
+    },
+    {
+     "title": "Transporte",
+     "body": "Rutas a pie, en minibús o autocar según el itinerario y tamaño del grupo."
+    },
+    {
+     "title": "Enfoque",
+     "body": "Visión técnica y en profundidad, más allá del turismo convencional. Análisis de materiales, estructuras y contexto."
+    }
+   ]
+  },
+  "which_tour": {
+   "title": "¿Qué Tour por Barcelona es para ti?",
+   "items": [
+    {
+     "title": "Si te fascina la explosión creativa del 1900 y las estructuras innovadoras:",
+     "body": "el [Tour del Modernismo](/tour/barcelona---modernism-and-gaudí-10477) es tu punto de partida. Ideal para entender la genialidad de Gaudí, Domènech i Montaner y Puig i Cadafalch."
+    },
+    {
+     "title": "Si te interesa el urbanismo y cómo se planifica una ciudad:",
+     "body": "el [Tour de Urbanismo y Barcelona Moderna](/tour/barcelona---21st-century-urbanism-spaces-for-people-18209) te mostrará las ideas que han dado forma a la Barcelona que conocemos hoy."
+    },
+    {
+     "title": "Si buscas la arquitectura más reciente y la tecnología aplicada a la construcción:",
+     "body": "el [Tour de Arquitectura Contemporánea](/tour/barcelona---contemporary-architecture-and-sustainability-10504) te ofrecerá una visión única de la Barcelona arquitectura moderna del siglo XXI."
+    }
+   ]
+  },
+  "pros": {
+   "title": "Pros y contras de nuestros Tours",
+   "subtitle": "Pros",
+   "items": [
+    {
+     "title": "Visión experta de arquitectos locales que conocen cada detalle constructivo y contexto."
+    },
+    {
+     "title": "Totalmente personalizables a tus intereses y conocimientos previos."
+    },
+    {
+     "title": "Descubre lugares y detalles técnicos que no aparecen en las guías turísticas convencionales."
+    },
+    {
+     "title": "Grupos privados para una experiencia más íntima y personal, que permite el diálogo y el debate."
+    }
+   ]
+  },
+  "cons": {
+   "subtitle": "Contras",
+   "items": [
+    {
+     "title": "No son Tours panorámicos para ver \"de todo un poco\". Requieren un interés real en la arquitectura."
+    },
+    {
+     "title": "El precio es superior al de un Tour genérico en grupo grande, debido a la alta especialización del guía."
+    },
+    {
+     "title": "No se incluyen las entradas a los monumentos (se gestionan aparte para mantener la flexibilidad)."
+    }
+   ]
+  },
+  "tips": {
+   "title": "Consejos para disfrutar de tu Tour",
+   "items": [
+    {
+     "title": "Define tus intereses:",
+     "body": "¿Te atrae más el Modernismo, el urbanismo o la arquitectura contemporánea? Conocer tus preferencias nos ayudará a recomendarte el mejor Tour por Barcelona y personalizar la experiencia."
+    },
+    {
+     "title": "Llevar calzado cómodo es clave:",
+     "body": "Barcelona es una ciudad para caminar. Prepárate para recorrer el Ensanche o el Gótico y apreciar la mejor arquitectura de Barcelona a pie de calle."
+    },
+    {
+     "title": "Combina varios Tours:",
+     "body": "si tienes varios días, puedes combinar el Tour del Modernismo con el de arquitectura contemporánea para tener una visión completa de la evolución de la ciudad."
+    },
+    {
+     "title": "Pregunta sin miedo:",
+     "body": "nuestros guías son expertos apasionados. Aprovecha para preguntar todo lo que quieras saber sobre los arquitectos de Barcelona y sus obras, desde el detalle de una junta hasta el contexto social de su construcción."
+    }
+   ]
+  },
+  "resources": {
+   "title": "Recursos recomendados",
+   "items": [
+    {
+     "title": "Libro",
+     "body": "\"La forma de la ciudad\" de Ildefons Cerdà. Un clásico para entender la base del urbanismo moderno de Barcelona."
+    },
+    {
+     "title": "Web",
+     "body": "Fundació Mies van der Rohe (https://miesbcn.com/). Imprescindible para estar al día de los premios europeos de arquitectura y las actividades del Pabellón."
+    },
+    {
+     "title": "Documental",
+     "body": "\"En construcción\" (2001) de José Luis Guerín. Un retrato social y humano de la transformación de un barrio de Barcelona (el Raval) a través de la construcción de un edificio."
+    }
+   ]
+  },
+  "reviews": {
+   "title": "Reviews clientes",
+   "items": []
+  },
+  "related_posts": {
+   "title": "Artículos del blog relacionados",
+   "items": []
+  },
+  "blog_ideas": {
+   "body": "- Gaudí y el arco catenario: la estructura que surge de la naturaleza\n- El Plan Cerdà: cómo un ingeniero revolucionó el urbanismo moderno\n- 22@: la reinvención de un barrio industrial a través de la arquitectura"
+  },
+  "cta": {},
+  "seo": {
+   "title": "Tour Barcelona: arquitectura con arquitectos locales",
+   "subtitle": "Tour Barcelona con arquitectos locales: Modernismo, Gaudí, Plan Cerdà y arquitectura contemporánea. Tours privados y a medida. Pide tu propuesta.",
+   "body": "URL: https://www.artchitecTours.es/tour/tours-en-barcelona/\n###### Keywords a trabajar:\nPrincipal: tour barcelona\nSecundarias: barcelona arquitectura, barcelona arquitectura moderna\nMain keyword: tour barcelona"
+  }
+ },
+ "tag_posts": [],
+ "unmatched_tours": [],
+ "seo_proposed": true
+}

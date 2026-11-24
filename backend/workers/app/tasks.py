@@ -293,3 +293,24 @@ def scheduled_departure_and_payment_reminders():
     finally:
         db.close()
 
+
+@celery.task(name="tasks.trips_scheduled_jobs")
+def trips_scheduled_jobs():
+    """Beat-scheduled: Open trips -> PAST once their dates pass, participant
+    task stage notifications (see we_travel_service/app/jobs.py)."""
+    from backend.we_travel_service.app.jobs import mark_past_trips
+    from backend.we_travel_service.app.db_config import SessionLocal as WTSessionLocal
+
+    db = WTSessionLocal()
+    try:
+        result = {"mark_past_trips": mark_past_trips(db)}
+        try:
+            from backend.we_travel_service.app.participant_tasks import send_stage_unlock_notifications
+
+            result["participant_task_notifications"] = send_stage_unlock_notifications(db)
+        except Exception as e:  # noqa: BLE001
+            db.rollback()
+            result["participant_task_notifications"] = {"error": str(e)}
+        print(f"[Worker] Trips scheduled jobs: {result}")
+    finally:
+        db.close()

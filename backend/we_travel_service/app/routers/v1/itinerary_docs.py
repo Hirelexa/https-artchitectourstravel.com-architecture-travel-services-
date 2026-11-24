@@ -5,7 +5,7 @@ from typing import Optional
 from ...db_config import get_db
 from ... import schemas
 from ...crud import ItineraryDocCRUD
-from ...middleware.auth import get_current_user, get_optional_user
+from ...middleware.auth import get_current_user, get_optional_user, require_staff, is_staff_user
 from ...models import User
 
 router = APIRouter()
@@ -68,7 +68,7 @@ def list_docs(
 def create_doc(
     data: schemas.ItineraryDocCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_staff),
 ):
     doc = ItineraryDocCRUD.create(db, data.model_dump(), current_user.id)
     if doc.status == "Shared" and doc.customer_email:
@@ -149,7 +149,9 @@ def update_doc(
         raise HTTPException(status_code=404, detail="Itinerary not found")
     
     update_data = data.model_dump(exclude_none=True)
-    if not current_user:
+    # Customers (and anonymous visitors of a shared itinerary) may only leave
+    # feedback; editing needs an Admin Portal login (client feedback 27/10 B1).
+    if not current_user or not is_staff_user(current_user):
         # Public clients can update feedback_data only
         if set(update_data.keys()) <= {"feedback_data"}:
             doc = ItineraryDocCRUD.update(db, doc, update_data)
@@ -192,7 +194,7 @@ def update_doc(
 def delete_doc(
     doc_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_staff),
 ):
     doc = ItineraryDocCRUD.get_by_id(db, doc_id)
     if not doc:
@@ -204,7 +206,7 @@ def delete_doc(
 def duplicate_doc(
     doc_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_staff),
 ):
     doc = ItineraryDocCRUD.get_by_id(db, doc_id)
     if not doc:
@@ -217,7 +219,7 @@ def duplicate_doc(
 def extract_site_info(
     data: dict,
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_optional_user),
+    current_user: User = Depends(require_staff),
 ):
     url = (data.get("url") or "").strip()
     if not url:

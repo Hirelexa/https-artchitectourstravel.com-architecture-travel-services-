@@ -42,5 +42,11 @@ celery.conf.update(
             "task": "tasks.scheduled_departure_and_payment_reminders",
             "schedule": 60 * 60.0,  # every hour
         },
+        # Trips site: Open trips -> PAST when their dates pass, participant
+        # task stage emails (idempotent; main.py runs the same jobs in-process).
+        "trips-scheduled-jobs": {
+            "task": "tasks.trips_scheduled_jobs",
+            "schedule": 3 * 60 * 60.0,  # every 3 hours
+        },
     },
 )

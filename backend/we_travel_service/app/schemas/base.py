@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, field_validator
 from typing import List, Optional
 from datetime import datetime
 from ..models import ContactStatus, TripStatus, PackageType, UserRole, BookingStatus, TeamMemberRole, ItineraryDocStatus
@@ -309,11 +309,31 @@ class TripPackageResponse(TripPackageBase):
         from_attributes = True
 
 
+def _task_options_list(value):
+    """Task options arrive as a list and are stored as a JSON string."""
+    if value is None or isinstance(value, list):
+        return value
+    try:
+        import json as _json
+        parsed = _json.loads(value)
+        return parsed if isinstance(parsed, list) else []
+    except (ValueError, TypeError):
+        return [o.strip() for o in str(value).split(",") if o.strip()]
+
+
 class ParticipantTaskBase(BaseModel):
     title: Optional[str] = ""
     description: Optional[str] = None
     is_mandatory: Optional[bool] = False
     stage: Optional[str] = "registration"
+    # What the participant fills in on the "My trip tasks" page (client 02/11 #4).
+    task_type: Optional[str] = "text"   # text | textarea | file | checkbox | select | date
+    options: Optional[List[str]] = None  # choices for "select"
+
+    @field_validator("options", mode="before")
+    @classmethod
+    def _options(cls, v):
+        return _task_options_list(v)
 
 class ParticipantTaskCreate(ParticipantTaskBase):
     pass
@@ -323,6 +343,13 @@ class ParticipantTaskUpdate(BaseModel):
     description: Optional[str] = None
     is_mandatory: Optional[bool] = None
     stage: Optional[str] = None
+    task_type: Optional[str] = None
+    options: Optional[List[str]] = None
+
+    @field_validator("options", mode="before")
+    @classmethod
+    def _options(cls, v):
+        return _task_options_list(v)
 
 class ParticipantTaskResponse(ParticipantTaskBase):
     id: str
@@ -1025,16 +1052,19 @@ class BlogPostCreate(BaseModel):
     categories: Optional[str] = None
     is_published: Optional[bool] = False
     tags: Optional[str] = None
+    cities: Optional[str] = None
     author_name: Optional[str] = None
 
 class BlogPostUpdate(BaseModel):
     title: Optional[str] = None
+    slug: Optional[str] = None
     body: Optional[str] = None
     excerpt: Optional[str] = None
     cover_image: Optional[str] = None
     categories: Optional[str] = None
     is_published: Optional[bool] = None
     tags: Optional[str] = None
+    cities: Optional[str] = None
     author_name: Optional[str] = None
 
 class BlogPostResponse(BlogPostCreate):
@@ -1429,10 +1459,20 @@ class SiteStatsResponse(BaseModel):
 #  SITE REVIEWS (public trips-site Reviews section)
 # ════════════════════════════════════════
 class SiteReviewCreate(BaseModel):
-    trip_title: str
-    month: str
-    year: int
+    # Client feedback 02/11 #14: name, country/city, trip, date, text, optional
+    # photo and rating, order and an on/off switch. Date/trip may be unknown for
+    # imported reviews.
+    trip_title: str = ""
+    month: str = ""
+    year: int = 0
     content: str
+    author_name: Optional[str] = None
+    location: Optional[str] = None
+    trip_slug: Optional[str] = None
+    photo_url: Optional[str] = None
+    rating: Optional[int] = None
+    sort_order: Optional[int] = None
+    is_active: bool = True
 
 
 class SiteReviewUpdate(BaseModel):
@@ -1440,6 +1480,13 @@ class SiteReviewUpdate(BaseModel):
     month: Optional[str] = None
     year: Optional[int] = None
     content: Optional[str] = None
+    author_name: Optional[str] = None
+    location: Optional[str] = None
+    trip_slug: Optional[str] = None
+    photo_url: Optional[str] = None
+    rating: Optional[int] = None
+    sort_order: Optional[int] = None
+    is_active: Optional[bool] = None
 
 
 class SiteReviewResponse(BaseModel):
@@ -1449,10 +1496,15 @@ class SiteReviewResponse(BaseModel):
     year: Optional[int] = None
     content: str
     created_at: datetime
-    # Present only for Google-sourced reviews (see utils/google_reviews.py) —
-    # manually-entered SiteReview rows never set these.
     author_name: Optional[str] = None
     rating: Optional[float] = None
+    location: Optional[str] = None
+    trip_slug: Optional[str] = None
+    photo_url: Optional[str] = None
+    sort_order: Optional[int] = 0
+    is_active: Optional[bool] = True
+    # "manual" (Admin → Content → Reviews) or "google" (Google Places, when configured).
+    source: Optional[str] = "manual"
 
     class Config:
         from_attributes = True
@@ -1751,6 +1803,10 @@ class PublicTourListItem(BaseModel):
     customizable: Optional[bool] = None
     is_bookable: Optional[bool] = True
     vat_rate: Optional[float] = 0.0
+    # Client trip type (Nov 2026): "open" | "past" | "catalogue" — see crud.trip_type_of.
+    tripType: Optional[str] = None
+    # Itinerary places (day titles, overnight cities, hotels) for the site searcher.
+    searchText: Optional[str] = None
 
 class PublicTourProgramDay(BaseModel):
     date: str
@@ -1798,6 +1854,14 @@ class PublicTourDetail(PublicTourListItem):
     postBookingTasks: List[dict] = []
     customParagraphs: List[dict] = []
     hasProgramPdf: bool = False
+    # Languages (en/es/fr) with an uploaded programme PDF; others are generated.
+    programPdfLanguages: List[str] = []
+    # "About this trip" as sanitized HTML from the admin rich-text editor.
+    descriptionHtml: Optional[str] = None
+    # Gallery photos with caption / alt text / linked itinerary day (0-based).
+    galleryItems: List[dict] = []
+    # Per-trip switch: show the "arrange your own hotel" note (never on Open trips).
+    allowOwnAccommodation: bool = False
 
 class PublicTourListResponse(BaseModel):
     data: List[PublicTourListItem]

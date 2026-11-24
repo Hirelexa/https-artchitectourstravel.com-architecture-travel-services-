@@ -435,14 +435,32 @@ class SiteStatsCRUD:
 # ════════════════════════════════════════
 class SiteReviewCRUD:
     @staticmethod
-    def get_all(db: Session, skip: int = 0, limit: int = 200) -> List[models.SiteReview]:
+    def get_all(db: Session, skip: int = 0, limit: int = 200, include_inactive: bool = True) -> List[models.SiteReview]:
+        q = db.query(models.SiteReview)
+        if not include_inactive:
+            q = q.filter((models.SiteReview.is_active.is_(None)) | (models.SiteReview.is_active.is_(True)))
         return (
-            db.query(models.SiteReview)
-            .order_by(models.SiteReview.created_at.desc())
+            q.order_by(
+                func.coalesce(models.SiteReview.sort_order, 0).asc(),
+                models.SiteReview.created_at.desc(),
+            )
             .offset(skip)
             .limit(limit)
             .all()
         )
+
+    @staticmethod
+    def next_sort_order(db: Session) -> int:
+        current = db.query(func.max(models.SiteReview.sort_order)).scalar()
+        return int(current or 0) + 1
+
+    @staticmethod
+    def reorder(db: Session, ids: list) -> None:
+        for position, review_id in enumerate(ids, start=1):
+            db.query(models.SiteReview).filter(models.SiteReview.id == review_id).update(
+                {models.SiteReview.sort_order: position}, synchronize_session=False
+            )
+        db.commit()
 
     @staticmethod
     def get_by_id(db: Session, review_id: str) -> Optional[models.SiteReview]:
@@ -1090,7 +1108,9 @@ class TripCRUD:
 
     @staticmethod
     def add_task(db: Session, trip_id: str, task: schemas.ParticipantTaskCreate) -> models.ParticipantTask:
-        db_task = models.ParticipantTask(**task.model_dump(), trip_id=trip_id)
+        data = task.model_dump()
+        data["options"] = json.dumps(data["options"]) if data.get("options") is not None else None
+        db_task = models.ParticipantTask(**data, trip_id=trip_id)
         db.add(db_task)
         db.commit()
         db.refresh(db_task)
@@ -1106,6 +1126,8 @@ class TripCRUD:
 
     @staticmethod
     def update_task(db: Session, task: models.ParticipantTask, data: dict) -> models.ParticipantTask:
+        if "options" in data:
+            data = {**data, "options": json.dumps(data["options"]) if data["options"] is not None else None}
         for k, v in data.items():
             if hasattr(task, k):
                 setattr(task, k, v)
@@ -2046,7 +2068,14 @@ class SupplierCRUD:
 class BlogPostCRUD:
     @staticmethod
     def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.BlogPost]:
-        return db.query(models.BlogPost).offset(skip).limit(limit).all()
+        # Newest first (stable for the admin list and the website's index).
+        return (
+            db.query(models.BlogPost)
+            .order_by(models.BlogPost.published_at.desc().nullslast(), models.BlogPost.created_at.desc())
+            .offset(skip)
+            .limit(limit)
+            .all()
+        )
 
     @staticmethod
     def get_by_slug(db: Session, slug: str) -> Optional[models.BlogPost]:
@@ -2680,11 +2709,116 @@ def _ensure_trip_slug(db: Optional[Session], trip: models.Trip) -> str:
     return trip.slug
 
 
+def _status_key(trip: models.Trip) -> str:
+    return str(getattr(trip.status, "value", trip.status or "")).strip().lower()
+
+
+def _date_str(value) -> Optional[str]:
+    if not value:
+        return None
+    try:
+        return value.date().isoformat() if hasattr(value, "date") else str(value)[:10]
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def trip_type_of(trip: models.Trip, metadata: Optional[dict] = None, departures: Optional[list] = None) -> str:
+    """The client's trip type (Nov 2026), used by the site everywhere:
+
+    - "catalogue": the admin chose "Catalogue — no dates" (trip_metadata.tripOffered),
+      or the trip has no dates at all. Catalogue trips never show dates.
+    - "past": an Open trip whose dates have all passed (or whose status is PAST —
+      the scheduled job in mark_past_trips() sets it automatically).
+    - "open": has at least one departure/end date today or later.
+    """
+    metadata = metadata if metadata is not None else _parse_trip_metadata(trip)
+    if str(metadata.get("tripOffered") or "").strip().lower() == "catalogue":
+        return "catalogue"
+    if _status_key(trip) in ("past", "completed"):
+        return "past"
+    deps = departures if departures is not None else _trip_departures(trip)
+    ends = []
+    for d in deps or []:
+        end = d.get("returnDate") or d.get("date")
+        if end:
+            ends.append(str(end)[:10])
+    for value in (trip.end_date, trip.start_date):
+        ds = _date_str(value)
+        if ds:
+            ends.append(ds)
+            break
+    if not ends:
+        return "catalogue"
+    today = datetime.now(timezone.utc).date().isoformat()
+    return "open" if max(ends) >= today else "past"
+
+
+def _gallery_items(trip: models.Trip, metadata: dict) -> list:
+    """Gallery photos in the admin's order with caption / alt / linked itinerary
+    day (trip wizard → Photos). Falls back to the plain ``gallery`` URL list."""
+    items = []
+    seen = set()
+    raw = metadata.get("galleryItems")
+    if isinstance(raw, list) and raw:
+        for g in raw:
+            if not isinstance(g, dict):
+                continue
+            url = str(g.get("url") or "").strip()
+            if not url or url in seen:
+                continue
+            seen.add(url)
+            day = g.get("day")
+            try:
+                day = int(day) if day is not None and str(day).strip() != "" else None
+            except (TypeError, ValueError):
+                day = None
+            items.append({
+                "url": url,
+                "caption": (str(g.get("caption") or "").strip() or None),
+                "alt": (str(g.get("alt") or "").strip() or None),
+                "day": day if day is not None and day >= 0 else None,
+            })
+    if not items:
+        for url in metadata.get("gallery") or []:
+            url = str(url or "").strip()
+            if url and url not in seen:
+                seen.add(url)
+                items.append({"url": url, "caption": None, "alt": None, "day": None})
+    if not items and trip.cover_image:
+        items.append({"url": trip.cover_image, "caption": None, "alt": None, "day": None})
+    return items
+
+
+def program_pdf_for(metadata: dict, lang: Optional[str] = None) -> Optional[str]:
+    """Uploaded programme PDF for a language (en/es/fr), else English, else legacy."""
+    pdfs = metadata.get("programPdfs") if isinstance(metadata.get("programPdfs"), dict) else {}
+    code = (lang or "en").strip().lower()[:2]
+    # Same order as trip-service _resolve_download: visitor's language, English,
+    # the legacy single upload, then any other language.
+    for url in (pdfs.get(code), pdfs.get("en"), metadata.get("programPdf"), pdfs.get("es"), pdfs.get("fr")):
+        url = str(url or "").strip()
+        if url:
+            return url
+    return None
+
+
+def strip_catalogue_dates(item: dict) -> dict:
+    """Catalogue trips never expose dates (client 02/11 #6) — also applied after
+    the stored translation overlay, which may hold older dates."""
+    if item.get("tripType") == "catalogue":
+        item["dates"] = None
+        item["month"] = None
+        item["departureDate"] = None
+        item["returnDate"] = None
+        item["departures"] = []
+        item["estimatedNextDate"] = None
+    return item
+
+
 def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optional[Session] = None) -> dict:
     metadata = _parse_trip_metadata(trip)
-    gallery = [url for url in (metadata.get("gallery") or []) if url] or (
-        [trip.cover_image] if trip.cover_image else []
-    )
+    gallery_items = _gallery_items(trip, metadata)
+    gallery = [g["url"] for g in gallery_items]
     dates, month, departure_date, return_date = _trip_calendar_info(trip)
     slug = _ensure_trip_slug(db, trip)
     dest_record = _trip_destination_record(db, trip)
@@ -2707,8 +2841,29 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
     vat_rate = pricing_info["vat_rate"]
     operating_days = metadata.get("operating_days") or []
 
-    return {
+    departures = _trip_departures(trip)
+    trip_type = trip_type_of(trip, metadata, departures)
+    if trip_type == "past":
+        status = "Past"
+    elif trip_type == "catalogue" and status == "Past":
+        status = "Open"
+
+    # Places the itinerary visits (day titles + overnight cities, hotels) so the
+    # Trips site searcher can match a city ("Kyoto") to the trips that go there.
+    search_bits = []
+    for it in getattr(trip, "itineraries", None) or []:
+        search_bits += [it.title or "", it.overnight_city or ""]
+    for h in metadata.get("hotels") or []:
+        if isinstance(h, dict):
+            search_bits += [str(h.get("title") or ""), str(h.get("location") or "")]
+        elif h:
+            search_bits.append(str(h))
+    search_text = " ".join(b.strip() for b in search_bits if b and b.strip())[:1500] or None
+
+    return strip_catalogue_dates({
         "slug": slug,
+        "tripType": trip_type,
+        "searchText": search_text,
         "title": trip.title,
         "city": city_name,
         "country": country_name,
@@ -2719,7 +2874,7 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
         "gallery": gallery,
         "meta": _trip_meta_rows(trip),
         "relatedSlugs": related_slugs,
-        "departures": _trip_departures(trip),
+        "departures": departures,
         "estimatedNextDate": _estimated_next_date(metadata),
         "status": status,
         "bookingCtaLabel": _booking_cta_label(metadata, status, price),
@@ -2737,7 +2892,7 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
         "vat_rate": vat_rate,
         "pricing_matrix": pricing_info["tiers"],
         "operating_days": operating_days,
-    }
+    })
 
 
 def _normalize_public_status(trip: models.Trip, return_date: Optional[str] = None) -> str:
@@ -3155,7 +3310,13 @@ def _trip_program(trip: models.Trip) -> list:
             images = json.loads(it.images) if it.images else []
         except (TypeError, ValueError):
             images = []
-        out.append({"date": f"Day {it.day_number}", "title": it.title, "body": it.description or "", "images": images})
+        # Imported days stored the start of the text as the title; recover the
+        # real heading (client feedback 27/10 #2.4). scripts/fix_itinerary_text.py
+        # writes the same fix to the rows.
+        from .utils.itinerary_text import split_day_heading, tidy_spacing
+
+        title, body, _ = split_day_heading(it.title, it.description or "")
+        out.append({"date": f"Day {it.day_number}", "title": tidy_spacing(title), "body": tidy_spacing(body), "images": images})
     return out
 
 
@@ -3433,6 +3594,10 @@ def trip_to_public_detail(trip: models.Trip, related_slugs: list, db: Optional[S
     item["price"] = _trip_price(trip, metadata)
     item["duration"] = trip.duration if trip.duration else (f"{trip.duration_days} day" + ("s" if trip.duration_days != 1 else "") if trip.duration_days else None)
     item["status"] = _normalize_public_status(trip, item.get("returnDate"))
+    if item.get("tripType") == "past":
+        item["status"] = "Past"
+    elif item.get("tripType") == "catalogue" and item["status"] == "Past":
+        item["status"] = "Open"
     item["bookingCtaLabel"] = _booking_cta_label(metadata, item["status"], item["price"])
     item["program"] = _trip_program(trip)
     item["highlights"] = _metadata_string_list(metadata.get("highlights"))
@@ -3453,18 +3618,36 @@ def trip_to_public_detail(trip: models.Trip, related_slugs: list, db: Optional[S
     item["tasks"] = _trip_tasks_detailed_or_fallback(trip, metadata)
     item["postBookingTasks"] = metadata.get("postBookingTasks") or _DEFAULT_POST_BOOKING_TASKS
     item["departures"] = _trip_departures(trip)
+    from .utils.rich_text import html_to_text, sanitize_rich_html
+
+    # "About this trip" exactly as formatted in the admin editor (sanitized).
+    about_html = sanitize_rich_html(metadata.get("aboutHtml"))
+    item["descriptionHtml"] = about_html or None
+    if about_html and not item.get("description"):
+        item["description"] = _split_lines(html_to_text(about_html))
     # "Add custom paragraph" blocks from the trip wizard (Trip Page step) —
     # shown on the trip page after "About this trip".
-    item["customParagraphs"] = [
-        {"title": str(p.get("title") or "").strip(), "content": str(p.get("content") or "").strip()}
-        for p in (metadata.get("customParagraphs") or [])
-        if isinstance(p, dict) and (str(p.get("content") or "").strip() or str(p.get("title") or "").strip())
-    ]
-    # Uploaded programme PDF (Trip Basics → "Programme (PDF)"). The site only
-    # needs to know one exists; the file itself is mailed by trip-service
-    # POST /leads/download behind the email form.
-    item["hasProgramPdf"] = bool(str(metadata.get("programPdf") or "").strip())
-    return item
+    paragraphs = []
+    for p in metadata.get("customParagraphs") or []:
+        if not isinstance(p, dict):
+            continue
+        content_html = sanitize_rich_html(p.get("contentHtml"))
+        content = str(p.get("content") or "").strip() or html_to_text(content_html)
+        title = str(p.get("title") or "").strip()
+        if content or title:
+            paragraphs.append({"title": title, "content": content, "contentHtml": content_html or None})
+    item["customParagraphs"] = paragraphs
+    # Gallery with caption / alt / linked itinerary day (trip wizard → Photos).
+    item["galleryItems"] = _gallery_items(trip, metadata)
+    # Uploaded programme PDFs (per language). The site only needs to know one
+    # exists; the file is mailed by trip-service POST /leads/download behind
+    # the email form, and generated from the trip content when none exists.
+    pdfs = metadata.get("programPdfs") if isinstance(metadata.get("programPdfs"), dict) else {}
+    item["programPdfLanguages"] = [k for k in ("en", "es", "fr") if str(pdfs.get(k) or "").strip()]
+    item["hasProgramPdf"] = bool(program_pdf_for(metadata))
+    # Per-trip switch (off by default): "arrange your own hotel" note.
+    item["allowOwnAccommodation"] = bool(metadata.get("allowOwnAccommodation"))
+    return strip_catalogue_dates(item)
 
 
 class PublicTourCRUD:

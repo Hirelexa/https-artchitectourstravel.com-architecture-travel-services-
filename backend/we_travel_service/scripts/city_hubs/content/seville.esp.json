@@ -1,0 +1,165 @@
+{
+ "city": "Seville",
+ "lang": "ESP",
+ "destination_slug": "seville",
+ "page_slug": "destination-seville",
+ "source_document": "Tours_en_Sevilla.md",
+ "sections": {
+  "hero": {
+   "body": "España",
+   "title": "Sevilla",
+   "subtitle": "Arquitecturas de los sentidos"
+  },
+  "intro": {
+   "title": "Tours de Arquitectura en Sevilla",
+   "body": "Sevilla es una ciudad donde la luz, el clima y la historia han esculpido una identidad constructiva única. En su trama urbana, el legado islámico y la exuberancia mudéjar se entrelazan con el regionalismo del siglo XX y las intervenciones contemporáneas más vanguardistas. Desde la maestría geométrica de la Giralda almohade hasta la audacia estructural del Metropol Parasol, la ciudad es un caso de estudio a cielo abierto sobre la adaptación al entorno. Nuestros Tours de Arquitectura en Sevilla son una inmersión profunda en este rico patrimonio, diseñados y guiados por arquitectos locales en activo.\n\nAquí, la arquitectura no es solo un telón de fondo, sino la protagonista. Analizamos la fusión de materiales blandos -ladrillo, yeso, cerámica y madera- que define el arte mudéjar en el Real Alcázar, una lección magistral de control climático y ornamentación. Estudiamos el impacto urbano de la Exposición Universal de 1992 y la regeneración de la Isla de la Cartuja. Profundizamos en la obra de maestros locales como Cruz y Ortiz en la Estación de Santa Justa, o Guillermo Vázquez Consuegra en el CaixaForum, y exploramos cómo la **arquitectura contemporánea de Sevilla**, con la inmensa estructura de madera microlaminada de Jürgen Mayer, redefine el espacio público y la sombra en la capital andaluza."
+  },
+  "audience": {
+   "title": "¿Para quién son estos Tours?",
+   "body": "Nuestros recorridos están diseñados para arquitectos, estudiantes de arquitectura, ingenieros y profesionales del sector que buscan un análisis riguroso sobre el terreno. Son ideales para viajeros con un profundo interés en la construcción que desean entender la ciudad más allá de la postal turística, explorando la materialidad del GRC (hormigón reforzado con fibra de vidrio) en Santa Justa, la lógica estructural de los parasoles fúngicos de la Encarnación, la poética del patio andaluz como regulador térmico o la integración de la arquitectura islámica y cristiana."
+  },
+  "unique": {
+   "title": "¿Qué los hace únicos?",
+   "body": "La clave es la visión experta de nuestros guías. Al ser arquitectos de Sevilla, ofrecen un conocimiento técnico y contextual que no encontrarás en las guías tradicionales. La flexibilidad de un Tour privado nos permite adaptar cada itinerario a tus intereses específicos, ya sea un análisis monográfico de la obra de Cruz y Ortiz, un estudio detallado del regionalismo de Aníbal González o un recorrido por los proyectos de espacio público y ecología urbana. Explora esta página para descubrir nuestros recorridos y prepárate para leer la arquitectura en Sevilla en su idioma original."
+  },
+  "features": {
+   "title": "Características de nuestros Tours",
+   "body": "",
+   "items": [
+    {
+     "title": "Guías",
+     "body": "Todos nuestros guías son arquitectos locales en activo, con profundo conocimiento técnico y contextual."
+    },
+    {
+     "title": "Privacidad",
+     "body": "Tours 100% privados y personalizables para tu grupo. Nos adaptamos a tus intereses y ritmo."
+    },
+    {
+     "title": "Flexibilidad",
+     "body": "Adaptamos el día, la hora y el punto de encuentro a tus necesidades."
+    },
+    {
+     "title": "Idioma",
+     "body": "Español, inglés, francés, italiano y portugués."
+    },
+    {
+     "title": "Transporte",
+     "body": "Rutas a pie, en bicicleta o transporte privado según el itinerario y tamaño del grupo."
+    },
+    {
+     "title": "Enfoque",
+     "body": "Visión técnica y en profundidad, más allá del turismo convencional. Análisis de materiales, estructuras y contexto."
+    }
+   ]
+  },
+  "which_tour": {
+   "title": "¿Qué Tour por Sevilla es para ti?",
+   "items": [
+    {
+     "title": "Si buscas la esencia histórica de la ciudad y las lecciones de arquitectura bioclimática tradicional:",
+     "body": "el [Tour de Arquitectura Islámica y Mudéjar](/tour/seville---islamic-renaissance-and-colonial-cultural-overlapping-10860) es tu punto de partida. Ideal para entender la relación entre clima, material y forma."
+    },
+    {
+     "title": "Si te apasiona la integración de la artesanía en la construcción y el urbanismo de principios del siglo XX:",
+     "body": "el Tour del Regionalismo te mostrará la creación de la identidad visual de la Sevilla moderna."
+    },
+    {
+     "title": "Si te interesa la ingeniería estructural en madera, las grandes infraestructuras y la regeneración urbana:",
+     "body": "el [Tour de Arquitectura Contemporánea](/tour/seville---contemporary-architecture-i-dialogues-with-the-past-10875) te ofrecerá una visión única de los proyectos más audaces de las últimas décadas."
+    }
+   ]
+  },
+  "pros": {
+   "title": "Pros y contras de nuestros Tours",
+   "subtitle": "Pros",
+   "items": [
+    {
+     "title": "Visión experta de arquitectos de Sevilla que conocen cada detalle constructivo y contexto."
+    },
+    {
+     "title": "Totalmente personalizables a tus intereses y conocimientos previos."
+    },
+    {
+     "title": "Descubre lugares y detalles técnicos que no aparecen en las guías turísticas convencionales."
+    },
+    {
+     "title": "Grupos privados para una experiencia más íntima y personal, que permite el diálogo y el debate."
+    }
+   ]
+  },
+  "cons": {
+   "subtitle": "Contras",
+   "items": [
+    {
+     "title": "No son Tours panorámicos para ver \"de todo un poco\". Requieren un interés real en la arquitectura."
+    },
+    {
+     "title": "El precio es superior al de un Tour genérico en grupo grande, debido a la alta especialización del guía."
+    },
+    {
+     "title": "No se incluyen las entradas a los monumentos (se gestionan aparte para mantener la flexibilidad)."
+    }
+   ]
+  },
+  "tips": {
+   "title": "Consejos para disfrutar de tu Tour",
+   "items": [
+    {
+     "title": "Define tus intereses:",
+     "body": "¿Te atrae más la maestría del ladrillo mudéjar, la cerámica regionalista o la ingeniería de madera del Metropol Parasol? Conocer tus preferencias nos ayudará a recomendarte el mejor Tour de Arquitectura en Sevilla y personalizar la experiencia."
+    },
+    {
+     "title": "Llevar calzado cómodo es clave:",
+     "body": "el centro histórico de Sevilla es uno de los más extensos de Europa y gran parte es peatonal. Prepárate para caminar y disfrutar de la escala humana de sus calles."
+    },
+    {
+     "title": "Combina varios Tours:",
+     "body": "si tienes varios días, puedes combinar el Tour Mudéjar con el Contemporáneo para tener una visión completa de la ciudad, desde sus raíces islámicas hasta su vanguardia actual."
+    },
+    {
+     "title": "Pregunta sin miedo:",
+     "body": "nuestros guías son expertos apasionados. Aprovecha para preguntar todo lo que quieras saber sobre los arquitectos de Sevilla y sus obras, desde el detalle de un ensamblaje de madera microlaminada hasta el funcionamiento térmico de un patio almohade."
+    }
+   ]
+  },
+  "resources": {
+   "title": "Recursos recomendados",
+   "items": [
+    {
+     "title": "Libro",
+     "body": "\"Guía de Arquitectura de Sevilla\" de la Junta de Andalucía. Una referencia exhaustiva para conocer la evolución urbana y los edificios clave de la ciudad."
+    },
+    {
+     "title": "Web",
+     "body": "Fundación FIDAS (https://www.fidas.org/). Para estar al día de las exposiciones, conferencias y la Semana de la Arquitectura que organiza el Colegio de Arquitectos de Sevilla."
+    },
+    {
+     "title": "Documental",
+     "body": "\"Metropol Parasol: La sombra de Sevilla\". Un excelente acercamiento a los retos de ingeniería y construcción de la mayor estructura de madera del mundo."
+    }
+   ]
+  },
+  "reviews": {
+   "title": "Reviews clientes",
+   "items": []
+  },
+  "related_posts": {
+   "title": "Artículos del blog relacionados",
+   "items": []
+  },
+  "blog_ideas": {
+   "body": "- Metropol Parasol: el reto de construir la mayor estructura de madera del mundo\n- El patio andaluz: lecciones de arquitectura bioclimática en el Alcázar de Sevilla\n- Cruz y Ortiz en Santa Justa: cosiendo la ciudad con ladrillo y acero"
+  },
+  "cta": {},
+  "seo": {
+   "title": "Arquitectura Sevilla: tours con arquitectos locales",
+   "subtitle": "Arquitectura Sevilla con arquitectos locales: mudéjar, regionalismo, Expo 92 y Metropol Parasol. Tours privados y a medida. Pide tu propuesta.",
+   "body": "URL: https://www.artchitectours.es/tour/tours-en-sevilla/\nKeywords a trabajar:\nPrincipal: arquitectura sevilla\nSecundarias: tours arquitectura sevilla, arquitectura en sevilla\nMain keyword: arquitectura sevilla"
+  }
+ },
+ "tag_posts": [],
+ "unmatched_tours": [
+  "Tour del Regionalismo"
+ ],
+ "seo_proposed": true
+}

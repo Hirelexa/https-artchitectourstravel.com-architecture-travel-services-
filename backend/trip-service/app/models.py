@@ -1,5 +1,5 @@
 import uuid
-from sqlalchemy import Column, String, Integer, Float, Text, DateTime, Boolean, ForeignKey
+from sqlalchemy import Column, String, Integer, Float, Text, DateTime, Boolean, ForeignKey, Date
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
@@ -129,6 +129,13 @@ class TripInquiry(Base):
     interests = Column(String, nullable=True)
     country = Column(String, nullable=True)
     favorite_destinations = Column(String, nullable=True)
+    # Client feedback 23/11 §4: Tours-site contact form fields that used to be
+    # only embedded in the message text. `city` = the city the visitor wants
+    # to visit (the new "City" field).
+    city = Column(String, nullable=True)
+    preferred_date = Column(Date, nullable=True)
+    package_type = Column(String, nullable=True)
+    duration = Column(String, nullable=True)
     # Admin-added custom form fields that don't map to a fixed column above,
     # so the CMS form builder can add fields without a migration each time.
     extra_fields = Column(Text, nullable=True)

@@ -1,0 +1,163 @@
+{
+ "city": "Madrid",
+ "lang": "ESP",
+ "destination_slug": "madrid",
+ "page_slug": "destination-madrid",
+ "source_document": "Tours_en_Madrid.md",
+ "sections": {
+  "hero": {
+   "body": "España",
+   "title": "Madrid",
+   "subtitle": "Capitalidad, arte y espacio público"
+  },
+  "intro": {
+   "title": "Tours de Arquitectura en Madrid",
+   "body": "Madrid es una ciudad densa, vibrante y en constante mutación. En su trama urbana, las capas de historia se superponen creando un paisaje donde la monumentalidad de los Austrias y los Borbones dialoga con las intervenciones contemporáneas más audaces. Desde el rigor neoclásico de Juan de Villanueva en el Museo del Prado hasta la revolución paisajística de Madrid Río, la ciudad es un caso de estudio a cielo abierto. Nuestros Tours de Arquitectura en Madrid son una inmersión profunda en este complejo tejido urbano, diseñados y guiados por arquitectos locales en activo.\n\nAquí, la arquitectura no es solo un telón de fondo, sino la protagonista. Analizamos la transición del ladrillo y granito de la Plaza Mayor al hormigón visto orgánico de Torres Blancas, la obra maestra de Francisco Javier Sáenz de Oiza. Estudiamos la reinvención del patrimonio industrial, visible en la transformación de la antigua central eléctrica del Mediodía en el CaixaForum por Herzog & de Meuron. Profundizamos en la audacia estructural de las Torres KIO, los primeros rascacielos inclinados del mundo, y exploramos cómo la **arquitectura de Madrid** contemporánea, con obras de Jean Nouvel, Norman Foster y Richard Rogers, redefine el espacio público y el skyline de la capital."
+  },
+  "audience": {
+   "title": "¿Para quién son estos Tours?",
+   "body": "Nuestros recorridos están diseñados para arquitectos, estudiantes de arquitectura, ingenieros y profesionales del sector que buscan un análisis riguroso sobre el terreno. Son ideales para viajeros con un profundo interés en la construcción que desean entender la ciudad más allá de la postal turística, explorando la materialidad del acero corten en CaixaForum, la lógica estructural de la gran cubierta en voladizo de la ampliación del Reina Sofía, la poética del hormigón en las iglesias modernas o la integración de infraestructuras y paisaje en Madrid Río."
+  },
+  "unique": {
+   "title": "¿Qué los hace únicos?",
+   "body": "La clave es la visión experta de nuestros guías. Al ser arquitectos de Madrid, ofrecen un conocimiento técnico y contextual que no encontrarás en las guías tradicionales. La flexibilidad de un Tour privado nos permite adaptar cada itinerario a tus intereses específicos, ya sea un análisis monográfico de la obra de Rafael Moneo, un estudio detallado de la vivienda colectiva madrileña o un recorrido por los proyectos de regeneración urbana más recientes. Explora esta página para descubrir nuestros recorridos y prepárate para leer la arquitectura en Madrid en su idioma original."
+  },
+  "features": {
+   "title": "Características de nuestros Tours",
+   "body": "",
+   "items": [
+    {
+     "title": "Guías",
+     "body": "Todos nuestros guías son arquitectos locales en activo, con profundo conocimiento técnico y contextual."
+    },
+    {
+     "title": "Privacidad",
+     "body": "Tours 100% privados y personalizables para tu grupo. Nos adaptamos a tus intereses y ritmo."
+    },
+    {
+     "title": "Flexibilidad",
+     "body": "Adaptamos el día, la hora y el punto de encuentro a tus necesidades."
+    },
+    {
+     "title": "Idioma",
+     "body": "Español, inglés, francés, italiano y portugués."
+    },
+    {
+     "title": "Transporte",
+     "body": "Rutas a pie, en metro o transporte privado según el itinerario y tamaño del grupo."
+    },
+    {
+     "title": "Enfoque",
+     "body": "Visión técnica y en profundidad, más allá del turismo convencional. Análisis de materiales, estructuras y contexto."
+    }
+   ]
+  },
+  "which_tour": {
+   "title": "¿Qué Tour por Madrid es para ti?",
+   "items": [
+    {
+     "title": "Si buscas la esencia cultural de la ciudad y las intervenciones contemporáneas en edificios históricos:",
+     "body": "el [Tour del Paseo del Arte](/tour/madrid---center-and-museums-9713) es tu punto de partida. Ideal para entender cómo la arquitectura moderna dialoga con el patrimonio."
+    },
+    {
+     "title": "Si te apasiona la ingeniería estructural, los rascacielos y la arquitectura corporativa:",
+     "body": "el [Tour del Eje Castellana](/tour/madrid---skyscrapers-stadium-and-grand-avenue-9754) te mostrará la evolución de la construcción en altura y el skyline más moderno de la ciudad."
+    },
+    {
+     "title": "Si te interesa el hormigón, la experimentación formal y las tipologías residenciales:",
+     "body": "el [Tour de Brutalismo y vivienda colectiva](/tour/madrid---collective-housing-social-and-private-21375) te ofrecerá una visión única de los proyectos más audaces del siglo XX y XXI."
+    }
+   ]
+  },
+  "pros": {
+   "title": "Pros y contras de nuestros Tours",
+   "subtitle": "Pros",
+   "items": [
+    {
+     "title": "Visión experta de arquitectos de Madrid que conocen cada detalle constructivo y contexto."
+    },
+    {
+     "title": "Totalmente personalizables a tus intereses y conocimientos previos."
+    },
+    {
+     "title": "Descubre lugares y detalles técnicos que no aparecen en las guías turísticas convencionales."
+    },
+    {
+     "title": "Grupos privados para una experiencia más íntima y personal, que permite el diálogo y el debate."
+    }
+   ]
+  },
+  "cons": {
+   "subtitle": "Contras",
+   "items": [
+    {
+     "title": "No son Tours panorámicos para ver \"de todo un poco\". Requieren un interés real en la arquitectura."
+    },
+    {
+     "title": "El precio es superior al de un Tour genérico en grupo grande, debido a la alta especialización del guía."
+    },
+    {
+     "title": "No se incluyen las entradas a los monumentos (se gestionan aparte para mantener la flexibilidad)."
+    }
+   ]
+  },
+  "tips": {
+   "title": "Consejos para disfrutar de tu Tour",
+   "items": [
+    {
+     "title": "Define tus intereses:",
+     "body": "¿Te atrae más la reinvención de museos, la ingeniería de los rascacielos o el brutalismo residencial? Conocer tus preferencias nos ayudará a recomendarte el mejor Tour de Arquitectura en Madrid y personalizar la experiencia."
+    },
+    {
+     "title": "Llevar calzado cómodo es clave:",
+     "body": "Madrid es una ciudad extensa y sus ejes arquitectónicos son largos. Prepárate para caminar y utilizar el transporte público para apreciar la mejor arquitectura desde todas sus perspectivas."
+    },
+    {
+     "title": "Combina varios Tours:",
+     "body": "si tienes varios días, puedes combinar el Tour del Paseo del Arte con el del Eje Castellana para tener una visión completa de la ciudad, desde su centro histórico hasta su distrito financiero."
+    },
+    {
+     "title": "Pregunta sin miedo:",
+     "body": "nuestros guías son expertos apasionados. Aprovecha para preguntar todo lo que quieras saber sobre los arquitectos de Madrid y sus obras, desde el detalle de un encofrado de hormigón hasta el contexto urbanístico de Madrid Nuevo Norte."
+    }
+   ]
+  },
+  "resources": {
+   "title": "Recursos recomendados",
+   "items": [
+    {
+     "title": "Libro",
+     "body": "\"Guía de Arquitectura de Madrid\" del COAM (Colegio Oficial de Arquitectos de Madrid). La referencia absoluta y más exhaustiva para conocer los edificios de la ciudad."
+    },
+    {
+     "title": "Web",
+     "body": "Fundación Arquitectura COAM (https://www.coam.org/). Para estar al día de las exposiciones, conferencias y la Semana de la Arquitectura que se celebra cada octubre."
+    },
+    {
+     "title": "Documental",
+     "body": "\"Sáenz de Oiza: Arquitectura y Vida\". Un excelente acercamiento a la figura del creador de Torres Blancas y su particular visión de la profesión."
+    }
+   ]
+  },
+  "reviews": {
+   "title": "Reviews clientes",
+   "items": []
+  },
+  "related_posts": {
+   "title": "Artículos del blog relacionados",
+   "items": []
+  },
+  "blog_ideas": {
+   "body": "- Torres Blancas: el sueño orgánico de hormigón de Sáenz de Oiza\n- CaixaForum Madrid: cómo hacer flotar una central eléctrica de ladrillo\n- Madrid Río: la mayor operación de cirugía urbana y paisajística de Europa"
+  },
+  "cta": {},
+  "seo": {
+   "title": "Arquitectura de Madrid: tours con arquitectos locales",
+   "subtitle": "La arquitectura de Madrid con arquitectos locales: Paseo del Arte, Castellana, brutalismo y Madrid Río. Tours privados y a medida. Pide propuesta.",
+   "body": "URL: https://www.artchitectours.es/tour/tours-en-madrid/\nKeywords a trabajar:\nPrincipal: arquitectura de madrid\nSecundarias: tours arquitectura madrid, arquitectura madrid\nMain keyword: arquitectura de madrid"
+  }
+ },
+ "tag_posts": [],
+ "unmatched_tours": [],
+ "seo_proposed": true
+}

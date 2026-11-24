@@ -664,8 +664,22 @@ def get_or_create_cms_page(db: Session, slug: str, title: str | None = None) -> 
     return page
 
 
+# Fixed, hand-written language names per site language (§4.4). Order: EN, ES, FR, PT, CA.
+_LANGUAGE_FIELD_NAMES = {"language", "preferredLanguage", "preferred_language"}
+_LANGUAGE_NAMES = [
+    {"ENG": "English", "ESP": "Inglés", "FRA": "Anglais", "PORT": "Inglês", "CAT": "Anglès"},
+    {"ENG": "Spanish", "ESP": "Español", "FRA": "Espagnol", "PORT": "Espanhol", "CAT": "Castellà"},
+    {"ENG": "French", "ESP": "Francés", "FRA": "Français", "PORT": "Francês", "CAT": "Francès"},
+    {"ENG": "Portuguese", "ESP": "Portugués", "FRA": "Portugais", "PORT": "Português", "CAT": "Portuguès"},
+    {"ENG": "Catalan", "ESP": "Catalán", "FRA": "Catalan", "PORT": "Catalão", "CAT": "Català"},
+]
+_LANGUAGE_FIELD_LABEL = {"ESP": "Idioma preferido", "FRA": "Langue préférée", "PORT": "Idioma preferido", "CAT": "Idioma preferit"}
+
+
 def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> dict:
     from . import translator
+    if _protects_translations(page.slug):
+        translator = _NoMachineTranslation  # noqa: F811 — §3.1, see _protects_translations
     lang_code = lang.strip().upper()
     sections_out = []
     
@@ -878,7 +892,32 @@ def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> di
     }
 
 
-def upsert_cms_section(db: Session, page: models.CmsPage, section_key: str, data: dict, lang: str = "ENG") -> models.CmsSection:
+# Client feedback 23/11 §3.1: city pages (CMS slug "destination-<slug>") carry the
+# original text of each language domain (artchitectours.com / .es / .fr / …).
+# They are never machine translated — not when English is saved and not when a
+# language is read — so an imported or hand-written text is never overwritten.
+def _protects_translations(page_slug: str | None) -> bool:
+    return bool(page_slug) and str(page_slug).startswith(("city-", "destination-"))
+
+
+def _auto_value(current, new_value, source_value, other_lang, translator, protect: bool):
+    if protect:
+        # City pages are never machine translated: a language without its own
+        # text stays empty (editable in the Admin Portal) and the website shows
+        # the original English text instead.
+        return current
+    return translator.translate_text(source_value, other_lang) if source_value else source_value
+
+
+class _NoMachineTranslation:
+    """Stand-in translator for protected (city) pages: returns the input unchanged,
+    so the read-time 'backfill' below never stores a machine translation."""
+
+    @staticmethod
+    def translate_text(text, *_args, **_kwargs):
+        return text
+
+def upsert_cms_section(db: Session, page: models.CmsPage, section_key: str, data: dict, lang: str = "ENG", translate: bool = True) -> models.CmsSection:
     lang_code = lang.strip().upper()
     section = (
         db.query(models.CmsSection)
@@ -926,21 +965,19 @@ def upsert_cms_section(db: Session, page: models.CmsPage, section_key: str, data
     db.refresh(section)
 
     # Auto translate to other languages if ENG is edited
-    if lang_code == "ENG":
+    if lang_code == "ENG" and translate:
         try:
             from . import translator
+            protect = _protects_translations(page.slug)
             for other_lang in ["ESP", "FRA", "PORT", "CAT"]:
                 other_trans = db.query(models.CmsSectionTranslation).filter_by(section_id=section.id, language=other_lang).first()
                 if not other_trans:
                     other_trans = models.CmsSectionTranslation(section_id=section.id, language=other_lang)
                     db.add(other_trans)
-                if "title" in data:
-                    other_trans.title = translator.translate_text(data["title"], other_lang) if data["title"] else data["title"]
-                if "subtitle" in data:
-                    other_trans.subtitle = translator.translate_text(data["subtitle"], other_lang) if data["subtitle"] else data["subtitle"]
-                if "body" in data:
-                    other_trans.body = translator.translate_text(data["body"], other_lang) if data["body"] else data["body"]
-                if "image_url" in data:
+                for field in ("title", "subtitle", "body"):
+                    if field in data:
+                        setattr(other_trans, field, _auto_value(getattr(other_trans, field), None, data[field], other_lang, translator, protect))
+                if "image_url" in data and not (protect and other_trans.image_url):
                     other_trans.image_url = data["image_url"]
             db.commit()
         except Exception:
@@ -1004,11 +1041,17 @@ def create_cms_section_item(db: Session, section: models.CmsSection, data: dict,
         item.body = data.get("body")
         item.image_url = data.get("image_url")
         item.link_url = data.get("link_url")
-        
-        # Pre-translate to other languages
+    # Commit the item's own text BEFORE the machine translations: a failed
+    # translation call used to roll back the English text as well (follow-up
+    # 24/11 — new marquee phrases were stored empty).
+    db.commit()
+
+    if lang_code == "ENG":
+        # Pre-translate to other languages (never on city pages — §3.1)
+        page = db.query(models.CmsPage).filter(models.CmsPage.id == section.page_id).first()
         try:
             from . import translator
-            for other_lang in ["ESP", "FRA", "PORT", "CAT"]:
+            for other_lang in ([] if _protects_translations(page.slug if page else None) else ["ESP", "FRA", "PORT", "CAT"]):
                 other_trans = models.CmsSectionItemTranslation(
                     item_id=item.id,
                     language=other_lang,
@@ -1066,20 +1109,20 @@ def update_cms_section_item(db: Session, item: models.CmsSectionItem, data: dict
     if lang_code == "ENG":
         try:
             from . import translator
+            section = db.query(models.CmsSection).filter(models.CmsSection.id == item.section_id).first()
+            page = db.query(models.CmsPage).filter(models.CmsPage.id == section.page_id).first() if section else None
+            protect = _protects_translations(page.slug if page else None)
             for other_lang in ["ESP", "FRA", "PORT", "CAT"]:
                 other_trans = db.query(models.CmsSectionItemTranslation).filter_by(item_id=item.id, language=other_lang).first()
                 if not other_trans:
                     other_trans = models.CmsSectionItemTranslation(item_id=item.id, language=other_lang)
                     db.add(other_trans)
-                if "title" in data:
-                    other_trans.title = translator.translate_text(data["title"], other_lang) if data["title"] else data["title"]
-                if "subtitle" in data:
-                    other_trans.subtitle = translator.translate_text(data["subtitle"], other_lang) if data["subtitle"] else data["subtitle"]
-                if "body" in data:
-                    other_trans.body = translator.translate_text(data["body"], other_lang) if data["body"] else data["body"]
-                if "image_url" in data:
+                for field in ("title", "subtitle", "body"):
+                    if field in data:
+                        setattr(other_trans, field, _auto_value(getattr(other_trans, field), None, data[field], other_lang, translator, protect))
+                if "image_url" in data and not (protect and other_trans.image_url):
                     other_trans.image_url = data["image_url"]
-                if "link_url" in data:
+                if "link_url" in data and not (protect and other_trans.link_url):
                     other_trans.link_url = data["link_url"]
             db.commit()
         except Exception:
@@ -1211,6 +1254,19 @@ def get_decoupled_form(db: Session, form_key: str, lang: str = "ENG") -> dict | 
     for f in fields:
         label = f.label
         opts = f.options
+        # Client feedback 23/11 §4.4: language names are fixed values, never
+        # machine translated ("PORT" → "PUERTO", "CAT" → "GATO" in Spanish).
+        if f.name in _LANGUAGE_FIELD_NAMES:
+            fields_out.append({
+                "id": f.id,
+                "name": f.name,
+                "label": _LANGUAGE_FIELD_LABEL.get(lang_code, "Preferred language") if lang_code != "ENG" else label,
+                "field_type": f.field_type,
+                "required": f.required,
+                "options": [names.get(lang_code, names["ENG"]) for names in _LANGUAGE_NAMES],
+                "sort_order": f.sort_order,
+            })
+            continue
         
         if lang_code != "ENG":
             trans = db.query(trans_model).filter_by(field_id=f.id, language=lang_code).first()
