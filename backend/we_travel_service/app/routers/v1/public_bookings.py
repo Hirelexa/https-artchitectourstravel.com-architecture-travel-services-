@@ -53,6 +53,8 @@ class PublicParticipant(BaseModel):
     phone: str | None = None
     dob: str | None = None
     notes: str | None = None
+    # cf261126 contact-data: saved on the lead traveller's contact when sent.
+    nationality: str | None = Field(default=None, max_length=120)
 
 class PublicAddon(BaseModel):
     name: str
@@ -99,6 +101,12 @@ class PublicBookingCreate(BaseModel):
 
 
 _LANG_CODE_RE = re.compile(r"^[a-z]{2,3}(-[a-z0-9]{2,8})?$")
+
+
+# cf261126 contact-data: site language code -> contact language name.
+_BOOKING_LANGUAGE_NAMES = {
+    "en": "English", "es": "Spanish", "fr": "French", "pt": "Portuguese", "ca": "Catalan", "it": "Italian",
+}
 
 
 def _normalize_language(value: str | None) -> str | None:
@@ -562,17 +570,45 @@ def create_public_booking(
         from backend.brevo_services.app.identity import resolve_or_create_contact
 
         name_parts = data.name.strip().split(None, 1)
-        first_name = name_parts[0] if name_parts else "Guest"
-        last_name = name_parts[1] if len(name_parts) > 1 else ""
+        first_name = (data.firstName or "").strip() or (name_parts[0] if name_parts else "Guest")
+        last_name = (data.lastName or "").strip() or (name_parts[1] if len(name_parts) > 1 else "")
 
         resolved = resolve_or_create_contact(
             db,
             data.email,
             first_name=first_name,
             last_name=last_name,
-            phone=data.phone,
+            phone=(data.phone or "").strip() or None,
             source="Website Booking",
         )
+
+        # cf261126 contact-data (B5): the booking form's personal data goes on
+        # the contact too, merged (blanks never wipe existing values). The
+        # booking comments stay on the booking only. The booking forms have no
+        # marketing checkbox, so consent is never granted here.
+        try:
+            from backend.brevo_services.app.identity import save_form_data
+
+            participants = data.participants or []
+            buyer_email = (data.email or "").strip().lower()
+            lead = next(
+                (p for p in participants if (p.email or "").strip().lower() == buyer_email),
+                participants[0] if participants else None,
+            )
+            with db.begin_nested():  # a failure here never touches the booking
+                save_form_data(db, resolved.contact, {
+                    "country": data.country,
+                    "address": lead.address if lead else None,
+                    "date_of_birth": lead.dob if lead else None,
+                    "nationality": getattr(lead, "nationality", None) if lead else None,
+                }, source="Website Booking", keep_unknown=False, context="Website Booking")
+                # The site language only fills an empty language (contacts store
+                # language names, e.g. "Spanish", not site codes).
+                site_language = _BOOKING_LANGUAGE_NAMES.get((_normalize_language(data.language) or "")[:2])
+                if site_language and not resolved.contact.language:
+                    resolved.contact.language = site_language
+        except Exception as fields_err:  # noqa: BLE001 - never block the booking
+            print("Booking contact fields not saved:", fields_err)
 
         from backend.brevo_services.app import automation_bus, models as brevo_models
         automation_bus.emit(db, brevo_models.AutomationTriggerType.BOOKING_CREATED, resolved.contact.id)

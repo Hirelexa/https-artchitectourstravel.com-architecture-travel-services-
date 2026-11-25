@@ -811,6 +811,53 @@ def _gen_reference() -> str:
     return "MOT-" + secrets.token_hex(3).upper()
 
 
+_MOT_LANGUAGE_NAMES = {
+    "en": "English", "es": "Spanish", "fr": "French", "pt": "Portuguese", "ca": "Catalan", "it": "Italian",
+}
+
+
+def _sync_mot_contact(db: Session, req: S.MOTCheckoutRequest) -> None:
+    """cf261126 contact-data (B5): a Make-Your-Own-Trip checkout creates/updates
+    the buyer's contact (CRM lead + marketing contact) with the lead
+    traveller's data, merged — blanks never wipe existing values. Marketing
+    consent only when the newsletter box was ticked. Best-effort: never
+    raises, never affects the booking (already committed)."""
+    try:
+        from backend.brevo_services.app.identity import resolve_or_create_contact, save_form_data
+
+        name_parts = (req.buyer_name or "").strip().split(None, 1)
+        buyer_email = str(req.buyer_email or "").strip().lower()
+        lead = next(
+            (p for p in req.passengers if str(p.email or "").strip().lower() == buyer_email),
+            req.passengers[0] if req.passengers else None,
+        )
+        subscribed = bool(getattr(req, "newsletter_subscribed", False))
+        resolved = resolve_or_create_contact(
+            db,
+            buyer_email,
+            first_name=(lead.first_name if lead else None) or (name_parts[0] if name_parts else None),
+            last_name=(lead.last_name if lead else None) or (name_parts[1] if len(name_parts) > 1 else None),
+            phone=(req.buyer_phone or "").strip() or None,
+            source="Make Your Own Trip Booking",
+            marketing_opt_in=subscribed,
+            consent_source="Make Your Own Trip Booking" if subscribed else None,
+        )
+        save_form_data(db, resolved.contact, {
+            "address": lead.address if lead else None,
+            "date_of_birth": lead.date_of_birth if lead else None,
+            "nationality": lead.nationality if lead else None,
+        }, source="Make Your Own Trip Booking", keep_unknown=False, context="Make Your Own Trip Booking")
+        site_language = _MOT_LANGUAGE_NAMES.get((getattr(req, "language", None) or "").strip().lower()[:2])
+        if site_language and not resolved.contact.language:
+            resolved.contact.language = site_language
+        db.commit()
+        from backend.brevo_services.app import automation_bus, models as brevo_models
+        automation_bus.emit(db, brevo_models.AutomationTriggerType.BOOKING_CREATED, resolved.contact.id)
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        logger.warning("MOT booking contact sync failed: %s", exc)
+
+
 def checkout(db: Session, req: S.MOTCheckoutRequest,
              user_id: Optional[str], api_base_url: Optional[str] = None) -> S.MOTCheckoutResponse:
     quote = db.query(models.MOTPriceQuote).filter(models.MOTPriceQuote.id == req.quote_id).first()
@@ -982,6 +1029,9 @@ def checkout(db: Session, req: S.MOTCheckoutRequest,
             raise
 
     db.commit()
+    db.refresh(booking)
+
+    _sync_mot_contact(db, req)  # cf261126 contact-data
     db.refresh(booking)
 
     _maybe_create_flight_booking(db, q_req, req, booking)
