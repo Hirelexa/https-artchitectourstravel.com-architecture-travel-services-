@@ -10,7 +10,7 @@ from ...db_config import get_db
 from ... import schemas, crud, models, services, automation_bus
 from ...identity import ensure_form_extra_fields, resolve_or_create_contact, save_form_data
 from ...contact_fields import normalize_key
-from ...middleware.auth import get_current_user, require_admin, require_staff, CurrentUser
+from ...middleware.auth import get_current_user, require_admin, require_master, require_staff, CurrentUser
 
 router = APIRouter()
 
@@ -117,8 +117,10 @@ def update_attribute(
 
 @router.delete("/attributes/{attribute_id}", status_code=204)
 def delete_attribute(
-    attribute_id: str, db: Session = Depends(get_db), current_user: CurrentUser = Depends(require_admin)
+    attribute_id: str, db: Session = Depends(get_db), current_user: CurrentUser = Depends(require_master)
 ):
+    # Deleting a field hides its values on every contact: Master User only
+    # (phase 0 contract). Staff can add and edit fields.
     attr = crud.ContactAttributeCRUD.get_by_id(db, attribute_id)
     if not attr:
         raise HTTPException(status_code=404, detail="Attribute not found")
