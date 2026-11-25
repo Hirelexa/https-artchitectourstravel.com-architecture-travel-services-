@@ -1621,19 +1621,29 @@ class EmailService:
                 s.reminder_sent_at = datetime.now(timezone.utc)
                 reminders_sent += 1
 
-        # 2. Regular trips with balance due 30 days before departure (reminder sent 37 days before departure)
-        # i.e. when balance due date (departure - 30d) == target_due (today + 7d)
+        # 2. Regular trips: reminder lookahead_days before the booking's balance due
+        # date. cf261126 payments: that is bookings.balance_due_date (departure −
+        # Site settings booking.balanceDueDays, never before the booking date);
+        # bookings without one fall back to the same rule from the departure.
+        from .site_settings import compute_balance_due_date
+
         regular_bookings = db.query(models.Booking).filter(
             models.Booking.status == models.BookingStatus.CONFIRMED,
             models.Booking.balance_due > 0,
         ).all()
 
         for b in regular_bookings:
-            tour = b.tour or (db.query(models.Tour).filter(models.Tour.id == b.tour_id).first() if b.tour_id else None)
-            if not tour or not tour.departure_date:
+            balance_due_date = getattr(b, "balance_due_date", None)
+            if balance_due_date is None:
+                tour = b.tour or (db.query(models.Tour).filter(models.Tour.id == b.tour_id).first() if b.tour_id else None)
+                if not tour or not tour.departure_date:
+                    continue
+                booked_on = b.created_at.date() if getattr(b, "created_at", None) else None
+                balance_due_date = compute_balance_due_date(tour.departure_date, booked_on, db)
+            if balance_due_date is None:
                 continue
-            dep_date = tour.departure_date.date() if hasattr(tour.departure_date, "date") else tour.departure_date
-            balance_due_date = dep_date - timedelta(days=30)
+            if isinstance(balance_due_date, datetime):
+                balance_due_date = balance_due_date.date()
             if balance_due_date == target_due:
                 ok = EmailService.send_payment_reminder(
                     db=db,

@@ -249,6 +249,11 @@ def create_public_booking(
     db: Session = Depends(get_db),
     current_user: dict | None = Depends(optional_customer_login),
 ):
+    # Admin → Payments → Payment methods (client feedback 26/11): a method that is
+    # switched off is refused before anything is saved.
+    from ...payment_method_guard import ensure_enabled
+    ensure_enabled(db, data.paymentMethod)
+
     trip = db.query(models.Trip).filter(models.Trip.slug == data.tripSlug).first()
     if not trip:
         trip = db.query(models.Trip).filter(models.Trip.id == data.tripSlug).first()
@@ -622,10 +627,13 @@ def create_public_booking(
     safe_sync_booking(db, booking.id, source="Website booking")
 
     # ── Global Payments Open Banking (Pay by Bank) ──
+    # Only "openbank" starts a Global Payments session. "bank" is the manual wire
+    # transfer (bank details from Admin → Payment methods), even when a site sends
+    # a return URL along with it.
     bank_redirect_url = None
     bank_transaction_id = None
     bank_return_reachable = None
-    if data.paymentMethod in ("openbank", "bank") and data.bank_return_url and amount_to_pay > 0:
+    if data.paymentMethod == "openbank" and data.bank_return_url and amount_to_pay > 0:
         try:
             from ...integrations.globalpay_openbanking import GlobalPayOpenBankingClient
             from ...mot_service import _validate_return_url, _bridge_return_url, _with_query
@@ -776,6 +784,9 @@ def retry_public_bank_payment(db: Session, booking_id: str, bank_return_url: str
         raise HTTPException(status_code=404, detail="Booking not found")
     payment = db.query(models.Payment).filter(models.Payment.booking_id == booking.id).first()
     amount = payment.amount if payment else booking.total_price
+
+    from ...payment_method_guard import ensure_enabled
+    ensure_enabled(db, "openbank")
 
     from ...integrations.globalpay_openbanking import GlobalPayOpenBankingClient
     from ...mot_service import _validate_return_url, _bridge_return_url, _with_query
