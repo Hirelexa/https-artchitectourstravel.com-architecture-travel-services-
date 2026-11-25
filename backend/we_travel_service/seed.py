@@ -1,4 +1,6 @@
 import json
+import os
+import secrets
 
 from .app.db_config import SessionLocal
 from .app.models import (
@@ -8,7 +10,16 @@ from .app.models import (
 from .app.utils.security import hash_password
 
 ADMIN_EMAIL = "admin@artchitectourstravel.com"
-ADMIN_PASSWORD = "Admin@123"
+
+
+def seed_admin_password() -> tuple[str, bool]:
+    """cf261126 users (U6): the first Master User's password comes from the
+    SEED_ADMIN_PASSWORD env var. Without it a random one is generated and
+    printed once in the startup log. Returns (password, generated)."""
+    configured = (os.getenv("SEED_ADMIN_PASSWORD") or "").strip()
+    if configured:
+        return configured, False
+    return secrets.token_urlsafe(16), True
 
 
 def _get_or_create_page(db, slug, title):
@@ -849,16 +860,22 @@ def seed_db():
         if existing:
             print(f"We Travel admin user already exists: {ADMIN_EMAIL}")
             return
+        password, generated = seed_admin_password()
         admin = User(
             email=ADMIN_EMAIL,
-            hashed_password=hash_password(ADMIN_PASSWORD),
+            hashed_password=hash_password(password),
             full_name="Admin",
             role=UserRole.ADMIN,
             is_active=True,
         )
         db.add(admin)
         db.commit()
-        print(f"Seeded We Travel admin user: {ADMIN_EMAIL}")
+        print(f"Seeded Master User: {ADMIN_EMAIL}")
+        if generated:
+            print(
+                "SEED_ADMIN_PASSWORD is not set; generated password for "
+                f"{ADMIN_EMAIL}: {password}  (shown once; change it after logging in)"
+            )
     finally:
         db.close()
 
