@@ -302,6 +302,8 @@ class InquiryListItemSchema(BaseModel):
     duration: Optional[str] = None
     source: Optional[str] = None
     brevoContactId: Optional[str] = None
+    # Answers to admin-added form fields (extra_fields["fields"]).
+    formFields: Optional[dict] = None
 
 
 # ---------------------------------------------------------------------------

@@ -900,10 +900,41 @@ def create_inquiry(
     return crud.inquiry_to_out(inquiry)
 
 
-@app.get("/api/inquiries", response_model=schemas.InquiriesResponse)
+def _require_staff_login(request: Request) -> None:
+    """Inquiries hold visitors' personal data: reading them needs an Admin
+    Portal (staff) login, like every write (see _staff_only_writes)."""
+    from backend.we_travel_service.app.middleware.auth import staff_user_from_authorization
+
+    if staff_user_from_authorization(request.headers.get("authorization")) is None:
+        raise HTTPException(status_code=401, detail="Admin Portal login required")
+
+
+def _inquiry_extras(raw: str | None) -> dict:
+    """Phone, country, newsletter choice and admin-added form answers kept in
+    tours.inquiries.extra_fields (JSON)."""
+    import json
+
+    try:
+        extra = json.loads(raw) if raw else {}
+    except (TypeError, ValueError):
+        extra = {}
+    if not isinstance(extra, dict):
+        extra = {}
+    fields = extra.get("fields")
+    return {
+        "phone": extra.get("phone"),
+        "country": extra.get("country"),
+        "subscribeNewsletter": bool(extra.get("subscribeNewsletter", False)),
+        "formFields": fields if isinstance(fields, dict) and fields else None,
+    }
+
+
+@app.get("/api/inquiries", response_model=schemas.InquiriesResponse, dependencies=[Depends(_require_staff_login)])
 def list_inquiries(
     status: str | None = None, lang: str | None = None, contact_id: str | None = None, db: Session = Depends(get_db)
 ):
+    # `lang` is accepted but ignored: the list shows the visitor's own words
+    # (no machine translation), the same as trips inquiries.
     query = db.query(models.Inquiry)
     if status:
         query = query.filter(models.Inquiry.status == status)
@@ -930,10 +961,8 @@ def list_inquiries(
             "language": i.language,
             "createdAt": i.created_at,
             "brevoContactId": i.brevo_contact_id,
+            **_inquiry_extras(i.extra_fields),
         }
-        if lang:
-            from backend.we_travel_service.app.utils.translator import translate_inquiry
-            item = translate_inquiry(db, item, lang)
         data_list.append(item)
     return {"data": data_list}
 

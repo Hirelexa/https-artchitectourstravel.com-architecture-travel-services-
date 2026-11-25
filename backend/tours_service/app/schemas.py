@@ -401,6 +401,11 @@ class InquiryDetailOut(BaseModel):
     language: str | None = None
     createdAt: datetime.datetime
     brevoContactId: str | None = None
+    # Kept in tours.inquiries.extra_fields (see crud._inquiry_extra_fields).
+    phone: str | None = None
+    country: str | None = None
+    subscribeNewsletter: bool = False
+    formFields: dict[str, Any] | None = None
 
 
 class InquiriesResponse(BaseModel):
