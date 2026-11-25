@@ -48,6 +48,8 @@ def _format_link_response(link: models.PaymentLink, request: Optional[Request] =
         "payment_method": link.payment_method,
         "provider_ref": link.provider_ref,
         "payment_url": payment_url,
+        "booking_id": link.booking_id,
+        "payment_id": link.payment_id,
         "created_at": link.created_at,
         "updated_at": link.updated_at,
     }
@@ -66,6 +68,8 @@ def create_payment_link(
 ):
     if data.amount <= 0:
         raise HTTPException(status_code=400, detail="Amount must be greater than 0")
+    if data.booking_id and not db.query(models.Booking.id).filter(models.Booking.id == data.booking_id).first():
+        raise HTTPException(status_code=400, detail="Booking not found")
 
     link = PaymentLinkCRUD.create(db, data.model_dump(), created_by=current_user.id)
     return _format_link_response(link, request)

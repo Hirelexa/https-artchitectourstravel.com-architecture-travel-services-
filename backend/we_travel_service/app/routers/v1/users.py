@@ -1,16 +1,55 @@
-from fastapi import APIRouter, Depends, HTTPException
+import json
+
+from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
-from typing import List
+from typing import Any, Dict, List
 
 from ...db_config import get_db
 from ... import schemas
 from ...crud import UserCRUD
-from ...middleware.auth import require_admin
+from ...middleware.auth import get_current_user, require_admin
 from ...models import User
 
 from ...utils.security import hash_password
 
 router = APIRouter()
+
+# ── Per-user preferences (client feedback 26/11) ─────────────────────────────
+# Any logged-in user reads/writes their OWN preferences object, e.g.
+# {"dashboard": {...}, "contactsColumns": [...]}. Declared before the
+# "/{user_id}" routes; those only match one path segment anyway.
+_PREFERENCES_MAX_BYTES = 64 * 1024
+
+
+@router.get("/me/preferences", response_model=Dict[str, Any])
+def get_my_preferences(current_user: User = Depends(get_current_user)):
+    prefs = current_user.preferences
+    return dict(prefs) if isinstance(prefs, dict) else {}
+
+
+@router.put("/me/preferences", response_model=Dict[str, Any])
+def save_my_preferences(
+    patch: Dict[str, Any] = Body(...),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Merges ``patch`` into the stored object by top-level key (a key sent
+    as null is removed) and returns the full object."""
+    current = current_user.preferences if isinstance(current_user.preferences, dict) else {}
+    merged = dict(current)
+    for key, value in patch.items():
+        if not isinstance(key, str) or not key or len(key) > 64:
+            raise HTTPException(status_code=400, detail="Preference keys must be 1-64 characters")
+        if value is None:
+            merged.pop(key, None)
+        else:
+            merged[key] = value
+    if len(json.dumps(merged, default=str)) > _PREFERENCES_MAX_BYTES:
+        raise HTTPException(status_code=400, detail="Preferences are too large")
+    current_user.preferences = merged  # new object, so the JSON change is tracked
+    db.commit()
+    db.refresh(current_user)
+    return dict(current_user.preferences or {})
 
 
 @router.post("", response_model=schemas.UserResponse, status_code=201)

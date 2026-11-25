@@ -205,6 +205,15 @@ async def lifespan(app: FastAPI):
         
     Base.metadata.create_all(bind=engine)
 
+    # Client feedback 26/11 (Phase 0): users.preferences, payments.paid_at /
+    # payment_link_id, bookings.balance_due_date / pax_count, payment-method
+    # switches — idempotent DDL + backfills, each in its own transaction.
+    try:
+        from .feedback_261126_migrations import run_feedback_261126_migrations
+        run_feedback_261126_migrations(engine)
+    except Exception as e:
+        print(f"[Warning] Feedback 26/11 schema migration failed: {e}")
+
     # Backfill latitude/longitude on destinations that predate those columns,
     # using the curated seed table. Destinations created after this point are
     # geocoded live in DestinationService.create_destination instead.

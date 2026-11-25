@@ -1604,6 +1604,20 @@ class BookingCRUD:
 
     @staticmethod
     def create(db: Session, data: dict) -> models.Booking:
+        data = dict(data)
+        # Client feedback 26/11: every booking records its balance due date
+        # (departure − booking.balanceDueDays) and its traveller count, so the
+        # unified payments report never has to guess them.
+        if not data.get("balance_due_date") and data.get("tour_id"):
+            try:
+                from . import site_settings as ss
+                tour = db.query(models.Tour).filter(models.Tour.id == data["tour_id"]).first()
+                departure = tour.departure_date if tour else None
+                if departure is None and tour is not None and tour.trip is not None:
+                    departure = tour.trip.start_date
+                data["balance_due_date"] = ss.compute_balance_due_date(departure, db=db)
+            except Exception as exc:  # noqa: BLE001 — never block a booking on this
+                print(f"[Warning] balance_due_date not computed: {exc}")
         booking = models.Booking(**data)
         db.add(booking)
         db.commit()
@@ -1700,10 +1714,25 @@ class BookingCRUD:
 # ════════════════════════════════════════
 #  PAYMENT
 # ════════════════════════════════════════
+# Payment.status values meaning the money was received at some point (it may
+# have been refunded since: refunded / partially_refunded keep their paid_at).
+# "partial" is a legacy value some readers still accept.
+PAID_STATUSES = ("completed", "partially_refunded", "refunded", "partial")
+# Statuses that mark the moment a payment becomes paid (sets paid_at).
+_PAYMENT_SETTLED_STATUSES = ("completed", "partial")
+
+
+def _utcnow():
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc)
+
+
 class PaymentCRUD:
     @staticmethod
     def create(db: Session, data: dict) -> models.Payment:
         payment = models.Payment(**data)
+        if payment.paid_at is None and (payment.status or "") in _PAYMENT_SETTLED_STATUSES:
+            payment.paid_at = _utcnow()
         db.add(payment)
         db.commit()
         db.refresh(payment)
@@ -1742,6 +1771,8 @@ class PaymentCRUD:
         payment.status = status
         if provider_ref:
             payment.provider_ref = provider_ref
+        if status in _PAYMENT_SETTLED_STATUSES and payment.paid_at is None:
+            payment.paid_at = _utcnow()
         db.commit()
         db.refresh(payment)
         return payment
@@ -1789,12 +1820,38 @@ class PaymentLinkCRUD:
             currency=(data.get("currency") or "EUR").upper(),
             status="pending",
             expires_at=expires_at,
+            booking_id=(data.get("booking_id") or None),
             created_by=created_by,
         )
         db.add(link)
         db.commit()
         db.refresh(link)
         return link
+
+    @staticmethod
+    def resolve_booking_id(db: Session, link: models.PaymentLink) -> Optional[str]:
+        """The booking a payment link collects money for: its booking_id, else a
+        booking whose id / "BK-XXXXXXXX" / "#XXXXXXXX" reference matches
+        tour_reference exactly once. None when nothing matches unambiguously."""
+        import re
+        if link.booking_id:
+            return link.booking_id
+        ref = (link.tour_reference or "").strip()
+        if not ref:
+            return None
+        hit = db.query(models.Booking.id).filter(models.Booking.id == ref).first()
+        if hit:
+            return hit[0]
+        m = re.match(r"^(?:BK-|#)?([0-9a-fA-F]{8})$", ref)
+        if not m:
+            return None
+        rows = (
+            db.query(models.Booking.id)
+            .filter(models.Booking.id.like(f"{m.group(1).lower()}%"))
+            .limit(2)
+            .all()
+        )
+        return rows[0][0] if len(rows) == 1 else None
 
     @staticmethod
     def get_by_id(db: Session, link_id: str) -> Optional[models.PaymentLink]:
@@ -1907,12 +1964,20 @@ class PaymentLinkCRUD:
         
         try:
             import uuid
+            booking_id = None
+            try:
+                booking_id = PaymentLinkCRUD.resolve_booking_id(db, link)
+            except Exception as ref_err:  # noqa: BLE001 — never block the ledger entry
+                print(f"[Warning] Could not resolve booking for payment link {link.id}: {ref_err}")
             payment = models.Payment(
                 id=str(uuid.uuid4()),
+                booking_id=booking_id,
+                payment_link_id=link.id,
                 amount=link.amount,
                 currency=link.currency,
                 method=payment_method,
                 status="completed",
+                paid_at=link.paid_at,
                 provider_ref=provider_ref,
                 customer_name=link.client_name,
                 customer_email=link.client_email,

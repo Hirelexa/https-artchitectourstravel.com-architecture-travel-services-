@@ -410,6 +410,9 @@ def create_public_booking(
         "notes": booking_notes,
         "discount_id": discount.id if discount else None,
         "source_language": _normalize_language(data.language),
+        # Requested number of travellers; balance_due_date is filled in by
+        # BookingCRUD.create from the departure (client feedback 26/11).
+        "pax_count": data.travelers,
     })
     if discount:
         crud_module.DiscountCRUD.increment_usage(db, discount)
@@ -675,6 +678,9 @@ def sync_public_bank_payment(db: Session, booking_id: str):
     outcome = normalize_status(txn)
     if outcome == "paid":
         payment.status = "completed"
+        if payment.paid_at is None:
+            from datetime import timezone as _tz
+            payment.paid_at = datetime.now(_tz.utc)
         booking.status = models.BookingStatus.CONFIRMED
         booking.deposit_paid = payment.amount
         booking.balance_due = max(0.0, (booking.total_price or 0.0) - payment.amount)

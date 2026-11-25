@@ -531,6 +531,14 @@ async def lifespan(app: FastAPI):
         except Exception as _mot_mig_err:
             print(f"[Warning] MOT schema migration failed: {_mot_mig_err}")
 
+        # ── Client feedback 26/11 (Phase 0): preferences, payment ledger,
+        # booking due dates, payment-method switches (idempotent) ──────────
+        try:
+            from backend.we_travel_service.app.feedback_261126_migrations import run_feedback_261126_migrations
+            run_feedback_261126_migrations(wetravel_engine)
+        except Exception as _fb_mig_err:
+            print(f"[Warning] Feedback 26/11 schema migration failed: {_fb_mig_err}")
+
         # Migration to add new metadata columns to trips
         try:
             with wetravel_engine.begin() as conn:

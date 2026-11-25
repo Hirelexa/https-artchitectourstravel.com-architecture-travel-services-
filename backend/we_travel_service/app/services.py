@@ -366,6 +366,9 @@ class BookingService:
             "balance_due": round(total_price, 2),
             "notes": data.notes,
             "discount_id": discount.id if discount else None,
+            # One departure slot is taken below; balance_due_date is filled in
+            # by BookingCRUD.create (client feedback 26/11).
+            "pax_count": 1,
         }
         booking = BookingCRUD.create(db, booking_data)
         if discount:
@@ -687,6 +690,13 @@ class PaymentService:
                     if intent_id:
                         payment.stripe_payment_intent_id = intent_id
                     db.commit()
+
+                    # Payment-link payments were fully handled by mark_paid()
+                    # above. They now carry their booking_id (client feedback
+                    # 26/11), but must not trigger the whole-booking "paid in
+                    # full" handling below, which they never did before.
+                    if payment.payment_link_id:
+                        continue
 
                     booking = BookingCRUD.get_by_id(db, payment.booking_id)
                     if booking:
@@ -2164,6 +2174,9 @@ class PaymentAdminView:
             "customer_name": payment.customer_name,
             "customer_email": payment.customer_email,
             "created_at": payment.created_at,
+            "paid_at": payment.paid_at,
+            "payment_link_id": payment.payment_link_id,
+            "balance_due_date": None, "pax_count": None,
             "booking_kind": None, "booking_language": None, "booking_status": None,
             "booking_date": None, "trip_title": None, "trip_slug": None,
             "trip_destination": None, "trip_ref": None, "departure_date": None,
@@ -2210,6 +2223,8 @@ class PaymentAdminView:
         out["booking_language"] = booking.source_language
         out["booking_status"] = cls._enum_value(booking.status)
         out["booking_date"] = booking.created_at
+        out["balance_due_date"] = booking.balance_due_date
+        out["pax_count"] = booking.pax_count
         return out
 
     @classmethod
@@ -2284,6 +2299,7 @@ class PaymentAdminView:
                 "status": s.status, "provider_ref": s.provider_ref,
                 "refunded_amount": s.refunded_amount or 0.0,
                 "created_at": s.created_at.isoformat() if s.created_at else None,
+                "paid_at": s.paid_at.isoformat() if s.paid_at else None,
             })
             if (s.status or "") in cls._PAID_STATUSES:
                 paid += s.amount or 0.0

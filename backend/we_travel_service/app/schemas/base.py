@@ -1,6 +1,7 @@
 from pydantic import BaseModel, EmailStr, field_validator
 from typing import List, Optional
 from datetime import datetime
+from datetime import date as _date
 from ..models import ContactStatus, TripStatus, PackageType, UserRole, BookingStatus, TeamMemberRole, ItineraryDocStatus
 
 
@@ -725,6 +726,10 @@ class BookingResponse(BaseModel):
     notes: Optional[str] = None
     discount_id: Optional[str] = None
     package_id: Optional[str] = None
+    # Client feedback 26/11: balance due date (departure − booking.balanceDueDays,
+    # never before the booking date) and the number of travellers booked.
+    balance_due_date: Optional[_date] = None
+    pax_count: Optional[int] = None
     created_at: datetime
     # Denormalized — populated by trip-scoped/detail endpoints only.
     package_name: Optional[str] = None
@@ -805,6 +810,10 @@ class PaymentResponse(BaseModel):
     customer_name: Optional[str] = None
     customer_email: Optional[str] = None
     created_at: datetime
+    # When the money was received (NULL while pending/failed) and, for
+    # payment-link payments, the link it came from (client feedback 26/11).
+    paid_at: Optional[datetime] = None
+    payment_link_id: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -825,6 +834,8 @@ class PaymentAdminResponse(PaymentResponse):
     return_date: Optional[datetime] = None
     travelers: Optional[int] = None
     customer_phone: Optional[str] = None
+    balance_due_date: Optional[_date] = None   # booking's balance due date
+    pax_count: Optional[int] = None            # booking's requested traveller count
 
 
 class PaymentDetailResponse(PaymentAdminResponse):
@@ -865,6 +876,8 @@ class PaymentLinkCreate(BaseModel):
     currency: str = "EUR"
     expires_in_hours: Optional[int] = 72
     expires_at: Optional[datetime] = None
+    # Optional booking the link collects money for (we_travel.bookings.id).
+    booking_id: Optional[str] = None
 
 
 class PaymentLinkResponse(BaseModel):
@@ -883,6 +896,8 @@ class PaymentLinkResponse(BaseModel):
     payment_method: Optional[str] = None
     provider_ref: Optional[str] = None
     payment_url: Optional[str] = None
+    booking_id: Optional[str] = None
+    payment_id: Optional[str] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 
@@ -1017,6 +1032,7 @@ class BusinessPaymentResponse(BaseModel):
     stripe_payment_intent_id: Optional[str] = None
     receipt_url: Optional[str] = None
     refund_status: Optional[str] = "none"
+    paid_at: Optional[datetime] = None
 
 class SupplierPaymentCreate(BaseModel):
     supplier_id: str
@@ -2026,6 +2042,65 @@ class BankTransferSettings(BaseModel):
     bankIban: Optional[str] = None
     bankSwift: Optional[str] = None
     bankName: Optional[str] = None
+
+
+# ── Payment methods administration (client feedback 26/11) ──
+# Built by payment_settings.py. Never carries gateway secrets.
+class PaymentGatewayStatus(BaseModel):
+    configured: bool = False          # env credentials present
+    mode: Optional[str] = None        # "sandbox" | "live" where the gateway has one
+
+
+class PaymentMethodsGateways(BaseModel):
+    paypal: PaymentGatewayStatus
+    stripe: PaymentGatewayStatus
+    openbanking: PaymentGatewayStatus
+
+
+class PaymentMethodsSettingsResponse(BaseModel):
+    paypal_enabled: bool = True
+    stripe_enabled: bool = True
+    openbanking_enabled: bool = True
+    bank_transfer_enabled: bool = True
+    bank_account_holder: Optional[str] = None
+    bank_iban: Optional[str] = None
+    bank_swift: Optional[str] = None
+    bank_name: Optional[str] = None
+    bank_transfer_instructions: Optional[str] = None
+    bank_details_configured: bool = False   # holder + IBAN entered
+    gateways: PaymentMethodsGateways
+    updated_at: Optional[datetime] = None
+
+
+class PaymentMethodsSettingsUpdate(BaseModel):
+    """Partial update: only the fields sent are changed. Send "" to clear a
+    bank detail."""
+    paypal_enabled: Optional[bool] = None
+    stripe_enabled: Optional[bool] = None
+    openbanking_enabled: Optional[bool] = None
+    bank_transfer_enabled: Optional[bool] = None
+    bank_account_holder: Optional[str] = None
+    bank_iban: Optional[str] = None
+    bank_swift: Optional[str] = None
+    bank_name: Optional[str] = None
+    bank_transfer_instructions: Optional[str] = None
+
+
+class PublicPaymentMethodsResponse(BaseModel):
+    # A gateway is true only when its admin switch is on AND it is configured.
+    paypal_enabled: bool = False
+    stripe_enabled: bool = False
+    openbanking_enabled: bool = False
+    # Admin switch only: a bank-transfer booking is allowed even when the
+    # details below are not entered yet (then show "Our team will send you
+    # the bank transfer details by email.").
+    bank_transfer_enabled: bool = True
+    bank_details_configured: bool = False
+    bank_account_holder: Optional[str] = None
+    bank_iban: Optional[str] = None
+    bank_swift: Optional[str] = None
+    bank_name: Optional[str] = None
+    bank_transfer_instructions: Optional[str] = None
 
 class PublicDestinationListResponse(BaseModel):
     data: List[PublicDestinationOut]

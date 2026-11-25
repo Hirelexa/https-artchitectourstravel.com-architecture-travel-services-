@@ -40,6 +40,10 @@ DEFAULTS: dict = {
     # "Make your own trip" trips, and shown on trip pages without their own policy.
     "booking": {
         "leadDays": 90,
+        # Regular bookings: the remaining balance is due this many days before
+        # departure (the deposit is due at booking). Stored on
+        # bookings.balance_due_date at creation (client feedback 26/11).
+        "balanceDueDays": 30,
         "cancellationTerms": [
             {"period": "More than 90 days", "charge": "15%"},
             {"period": "65 to 90 days", "charge": "25%"},
@@ -153,8 +157,13 @@ def normalize_booking(value: dict) -> dict:
         lead = int(value.get("leadDays"))
     except (TypeError, ValueError):
         lead = DEFAULTS["booking"]["leadDays"]
+    try:
+        balance_days = int(value.get("balanceDueDays"))
+    except (TypeError, ValueError):
+        balance_days = DEFAULTS["booking"]["balanceDueDays"]
     return {
         "leadDays": max(0, min(lead, 730)),
+        "balanceDueDays": max(0, min(balance_days, 365)),
         "cancellationTerms": _clean_terms(value.get("cancellationTerms")),
         "cancellationNote": str(value.get("cancellationNote") or "").strip()[:1000],
     }
@@ -162,6 +171,27 @@ def normalize_booking(value: dict) -> dict:
 
 def booking_defaults(db: Optional[Session] = None) -> dict:
     return get_setting(db, "booking")
+
+
+def balance_due_days(db: Optional[Session] = None) -> int:
+    """Days before departure the remaining balance of a regular booking is due
+    (Site settings → booking.balanceDueDays, default 30)."""
+    try:
+        return max(0, int(booking_defaults(db).get("balanceDueDays", DEFAULTS["booking"]["balanceDueDays"])))
+    except (TypeError, ValueError):
+        return DEFAULTS["booking"]["balanceDueDays"]
+
+
+def compute_balance_due_date(departure, booked_on: Optional[date] = None, db: Optional[Session] = None) -> Optional[date]:
+    """Balance due date for a regular booking: departure − balance_due_days(),
+    but never before the booking date (late bookings owe everything at once).
+    ``departure`` may be a date or datetime; returns None when it is unknown."""
+    if departure is None:
+        return None
+    dep = departure.date() if isinstance(departure, datetime) else departure
+    due = dep - timedelta(days=balance_due_days(db))
+    booked = booked_on or date.today()
+    return max(due, booked)
 
 
 def cancellation_lines(terms: list, note: Optional[str] = None) -> list:
