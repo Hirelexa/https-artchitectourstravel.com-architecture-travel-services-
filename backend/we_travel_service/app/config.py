@@ -114,6 +114,13 @@ class Settings(BaseSettings):
     # Uploads
     UPLOAD_DIR: str = "uploads"
     MAX_UPLOAD_SIZE_MB: int = 100
+    # Images are downscaled to 2400 px anyway; anything bigger is a camera RAW/
+    # TIFF export the admin should resize first. Shown in the admin UI.
+    MAX_IMAGE_UPLOAD_MB: int = 20
+    # Public origin of the API for upload URLs stored in the database, e.g.
+    # "https://api.artchitectours.com". When unset the URL is built from the
+    # request (X-Forwarded-Proto / X-Forwarded-Host / Host).
+    PUBLIC_BASE_URL: Optional[str] = None
 
     # ─── Aramix / Servivuelo flight engine (SOAP/WCF) ───
     # Start on TEST. Production is an env-only switch (URLs + credentials).

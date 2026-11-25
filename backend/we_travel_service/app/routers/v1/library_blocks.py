@@ -50,12 +50,13 @@ def list_blocks(
     skip: int = 0,
     limit: int = 200,
     lang: Optional[str] = Query(None),
+    translate: bool = Query(True, description="false = stored source texts (used by the block editor and when inserting a block)"),
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_optional_user),
 ):
     try:
         blocks = LibraryBlockCRUD.get_all(db, block_type=block_type, search=search, skip=skip, limit=limit)
-        return [_fmt(db, b, lang) for b in blocks]
+        return [_fmt(db, b, lang if translate else None) for b in blocks]
     except Exception as e:
         logger.exception("Failed to list library blocks: %s", e)
         raise HTTPException(status_code=500, detail=f"Failed to list library blocks: {e}")
@@ -80,6 +81,7 @@ def create_block(
 def get_block(
     block_id: str,
     lang: Optional[str] = Query(None),
+    translate: bool = Query(True, description="false = stored source texts (the block editor loads and saves these)"),
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_optional_user),
 ):
@@ -87,7 +89,7 @@ def get_block(
         block = LibraryBlockCRUD.get_by_id(db, block_id)
         if not block:
             raise HTTPException(status_code=404, detail="Library block not found")
-        return _fmt(db, block, lang)
+        return _fmt(db, block, lang if translate else None)
     except HTTPException:
         raise
     except Exception as e:

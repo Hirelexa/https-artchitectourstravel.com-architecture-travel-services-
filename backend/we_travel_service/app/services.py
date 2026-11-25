@@ -1,6 +1,6 @@
 import json
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Optional, List
 from sqlalchemy.orm import Session
 from sqlalchemy import func, text
@@ -112,22 +112,43 @@ class CRMService:
 
     @staticmethod
     def add_note(
-        db: Session, contact_id: str, body: str, created_by: str
+        db: Session, contact_id: str, body: str, created_by: str, opportunity_id: Optional[str] = None
     ) -> models.Note:
         if not ContactCRUD.get_by_id(db, contact_id):
             raise HTTPException(status_code=404, detail="Contact not found")
-        note = NoteCRUD.create(db, contact_id=contact_id, body=body, created_by=created_by)
-        ActivityLogCRUD.create(db, contact_id, "note_added", "Note added")
+        if not (body or "").strip():
+            raise HTTPException(status_code=400, detail="The note is empty")
+        from .crm_links import log_activity, touch_contact_opportunities
+        note = NoteCRUD.create(db, contact_id=contact_id, body=body.strip(), created_by=created_by)
+        if opportunity_id:
+            note.opportunity_id = opportunity_id
+        touch_contact_opportunities(db, contact_id, only=opportunity_id)
+        log_activity(db, contact_id, "note_added", "Note added", opportunity_id=opportunity_id, user_id=created_by)
+        db.refresh(note)
         return note
 
     @staticmethod
     def add_task(
-        db: Session, contact_id: str, data: schemas.CRMTaskCreate
+        db: Session, contact_id: str, data: schemas.CRMTaskCreate, created_by: Optional[str] = None
     ) -> models.CRMTask:
         if not ContactCRUD.get_by_id(db, contact_id):
             raise HTTPException(status_code=404, detail="Contact not found")
+        from .crm_links import log_activity, validate_staff_user
+        try:
+            validate_staff_user(db, data.assigned_to)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+        if not (data.title or "").strip():
+            raise HTTPException(status_code=400, detail="Enter a task title")
         task_data = data.model_dump()
-        return CRMTaskCRUD.create(db, contact_id, task_data)
+        task_data["title"] = data.title.strip()
+        task_data["assigned_to"] = data.assigned_to or None
+        task_data["created_by"] = created_by
+        task = CRMTaskCRUD.create(db, contact_id, task_data)
+        log_activity(db, contact_id, "task_added", f"Task added: {task.title}",
+                     opportunity_id=task.opportunity_id, user_id=created_by)
+        db.refresh(task)
+        return task
 
 
 # ════════════════════════════════════════
@@ -208,11 +229,16 @@ class TripService:
                 return
             tours = db.query(models.Tour).filter(models.Tour.trip_id == trip.id).all()
             if tours:
-                for tour in tours:
-                    if tour.status != "cancelled":
-                        tour.departure_date = trip.start_date
-                        tour.return_date = trip.end_date or trip.start_date
-                db.commit()
+                # Only a trip's single, unbooked departure follows the trip's
+                # dates. Rewriting every departure (as before) collapsed all of
+                # a trip's dates onto one day, booked ones included (found in
+                # platform tests 25/11). Several departures or any booking →
+                # Manage dates owns them.
+                live = [t for t in tours if t.status != "cancelled"]
+                if len(live) == 1 and not (live[0].booked_slots or 0):
+                    live[0].departure_date = trip.start_date
+                    live[0].return_date = trip.end_date or trip.start_date
+                    db.commit()
                 return
             TourCRUD.create(db, {
                 "trip_id": trip.id,
@@ -354,6 +380,11 @@ class BookingService:
         enqueue_and_broadcast(db, "invoice.created", {
             "id": invoice.id, "booking_id": booking.id, "invoice_number": invoice_number,
         })
+        # CRM (platform tests 25/11 §3.4): link the booking to an opportunity
+        # (before the confirmation email, whose hook would link it without a source).
+        from .crm_links import safe_sync_booking
+        safe_sync_booking(db, booking.id, source="Admin booking")
+        db.refresh(booking)
         EmailService.send_booking_confirmation(db, booking.id)
         return booking
 
@@ -972,7 +1003,8 @@ class EmailService:
             "trip_button": reg.button_html(labels[code], trip_url) if trip_url else "",
         }
         for k, v in extra.items():
-            data[k] = _fmt_date(v, lang=code) if isinstance(v, datetime) else v
+            # date or datetime → DD/MM/YYYY (a bare `date` used to print as YYYY-MM-DD).
+            data[k] = _fmt_date(v, lang=code) if isinstance(v, (datetime, date)) else v
         return data
 
     @staticmethod
@@ -1750,7 +1782,7 @@ class EmailService:
 
     @staticmethod
     def _new_trip_email(db: Session, trip: models.Trip) -> tuple[str, str]:
-        from .email_templates import new_trip_email
+        from .email_templates import _fmt_date, new_trip_email
 
         metadata = _parse_trip_metadata(trip)
         trip_name = trip.title or trip.destination or "a new trip"
@@ -1760,7 +1792,14 @@ class EmailService:
         if len(short_description) > 220:
             short_description = short_description[:217].rsplit(" ", 1)[0] + "…"
 
-        dates_line = _trip_dates(trip) or (
+        # DD/MM/YYYY in the email (client 25/11 #2.4); _trip_dates keeps its own format.
+        if trip.start_date:
+            dates_line = _fmt_date(trip.start_date) + (
+                f" – {_fmt_date(trip.end_date)}" if trip.end_date else ""
+            )
+        else:
+            dates_line = None
+        dates_line = dates_line or _trip_dates(trip) or (
             f"{trip.duration_days} day{'s' if trip.duration_days != 1 else ''}" if trip.duration_days else None
         )
         price = _trip_price(trip, metadata)

@@ -35,6 +35,24 @@ DEFAULTS: dict = {
     # Payment / pre-departure reminders stay OFF until the client confirms.
     "reminders": {"paymentEnabled": False, "departureEnabled": False},
     "reviews": {"order": "newest"},
+    # Booking defaults (platform tests 25/11 #2.15): the lead time and the
+    # cancellation table of the Booking conditions, prefilled on new trips and
+    # "Make your own trip" trips, and shown on trip pages without their own policy.
+    "booking": {
+        "leadDays": 90,
+        "cancellationTerms": [
+            {"period": "More than 90 days", "charge": "15%"},
+            {"period": "65 to 90 days", "charge": "25%"},
+            {"period": "32 to 64 days", "charge": "75%"},
+            {"period": "15 to 31 days", "charge": "85%"},
+            {"period": "7 to 14 days", "charge": "95%"},
+            {"period": "Less than 7 days", "charge": "100%"},
+        ],
+        "cancellationNote": (
+            "*Once air tickets are issued, they will generate 100% of the expenses, unless the rate "
+            "permits changes or full/partial refunds under service provider conditions."
+        ),
+    },
 }
 
 _cache: dict = {}
@@ -106,7 +124,55 @@ def _validate(key: str, value: dict) -> dict:
         return {"paymentEnabled": bool(value.get("paymentEnabled")), "departureEnabled": bool(value.get("departureEnabled"))}
     if key == "reviews":
         return {"order": "manual" if value.get("order") == "manual" else "newest"}
+    if key == "booking":
+        return normalize_booking(value)
     raise ValueError("Unknown setting")
+
+
+def _clean_terms(rows) -> list:
+    out = []
+    for row in rows or []:
+        if isinstance(row, dict):
+            period = str(row.get("period") or "").strip()[:120]
+            charge = str(row.get("charge") or "").strip()[:120]
+        elif isinstance(row, str) and row.strip():
+            # "More than 90 days - 15% of the price" (MOT / older free-text lines)
+            parts = [p.strip() for p in row.split(" - ", 1)]
+            period, charge = (parts[0][:120], parts[1][:120]) if len(parts) == 2 else (row.strip()[:120], "")
+        else:
+            continue
+        if period or charge:
+            out.append({"period": period, "charge": charge})
+    return out[:40]
+
+
+def normalize_booking(value: dict) -> dict:
+    """Validated booking defaults / per-trip booking policy."""
+    value = value or {}
+    try:
+        lead = int(value.get("leadDays"))
+    except (TypeError, ValueError):
+        lead = DEFAULTS["booking"]["leadDays"]
+    return {
+        "leadDays": max(0, min(lead, 730)),
+        "cancellationTerms": _clean_terms(value.get("cancellationTerms")),
+        "cancellationNote": str(value.get("cancellationNote") or "").strip()[:1000],
+    }
+
+
+def booking_defaults(db: Optional[Session] = None) -> dict:
+    return get_setting(db, "booking")
+
+
+def cancellation_lines(terms: list, note: Optional[str] = None) -> list:
+    """Cancellation table as text lines ("More than 90 days - 15%"), for the
+    "Make your own trip" terms list and other plain-text consumers."""
+    lines = []
+    for row in _clean_terms(terms):
+        lines.append(" - ".join(x for x in (row["period"], row["charge"]) if x))
+    if note and str(note).strip():
+        lines.append(str(note).strip())
+    return lines
 
 
 def team_emails() -> list:

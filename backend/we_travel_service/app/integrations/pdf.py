@@ -26,7 +26,8 @@ class PDFClient:
         buffer = io.BytesIO()
         doc = SimpleDocTemplate(buffer, pagesize=A4, topMargin=2 * cm, bottomMargin=2 * cm)
         styles = getSampleStyleSheet()
-        issued = (issued_at or datetime.utcnow()).strftime("%B %d, %Y")
+        # DD/MM/YYYY like the emails (client feedback 25/11 #2.4).
+        issued = (issued_at or datetime.utcnow()).strftime("%d/%m/%Y")
 
         header_style = ParagraphStyle("header", fontSize=22, fontName="Helvetica-Bold", textColor=colors.HexColor("#111827"))
         sub_style = ParagraphStyle("sub", fontSize=10, fontName="Helvetica", textColor=colors.HexColor("#6B7280"))

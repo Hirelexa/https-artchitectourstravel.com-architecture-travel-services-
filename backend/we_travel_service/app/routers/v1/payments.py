@@ -42,7 +42,40 @@ def create_manual_payment(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ):
-    payment = PaymentCRUD.create(db, data.model_dump())
+    payload = data.model_dump()
+    booking = None
+    if data.booking_id:
+        # Offline payment for a booking (platform tests 25/11 §3.2): it counts as
+        # the deposit / balance, so the booking's participant-task stages unlock.
+        booking = db.query(models.Booking).filter(models.Booking.id == data.booking_id).first()
+        if booking is None:
+            raise HTTPException(status_code=404, detail="Booking not found")
+        if data.amount is None or data.amount <= 0:
+            raise HTTPException(status_code=400, detail="Enter an amount greater than 0")
+        customer = db.query(models.User).filter(models.User.id == booking.customer_id).first() if booking.customer_id else None
+        if not payload.get("customer_email") and customer is not None:
+            payload["customer_email"] = customer.email
+        if not payload.get("customer_name") and customer is not None:
+            payload["customer_name"] = customer.full_name or customer.email
+    else:
+        payload.pop("booking_id", None)
+    payment = PaymentCRUD.create(db, payload)
+    if booking is not None and payment.status == "completed":
+        paid = sum(
+            (p.amount or 0) - (p.refunded_amount or 0)
+            for p in db.query(models.Payment).filter(models.Payment.booking_id == booking.id, models.Payment.status == "completed").all()
+        )
+        booking.deposit_paid = round(paid, 2)
+        booking.balance_due = round(max((booking.total_price or 0) - paid, 0.0), 2)
+        status_now = getattr(booking.status, "value", booking.status)
+        if status_now == "pending":
+            booking.status = models.BookingStatus.CONFIRMED
+        db.commit()
+        db.refresh(payment)
+        # Unlocks post-deposit / health stages (+ email) and moves the CRM opportunity to "Booked".
+        from ...participant_tasks import on_booking_event
+
+        on_booking_event(db, booking.id)
     if payment.customer_email:
         try:
             from ...services import EmailService

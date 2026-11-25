@@ -3,6 +3,7 @@ import re
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import cast, func, text, String
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 from typing import List, Optional
 from . import models, schemas
@@ -204,7 +205,7 @@ class PipelineStageCRUD:
 
     @staticmethod
     def create(db: Session, stage: schemas.PipelineStageCreate) -> models.PipelineStage:
-        db_stage = models.PipelineStage(**stage.model_dump())
+        db_stage = models.PipelineStage(**stage.model_dump(exclude_none=True))
         db.add(db_stage)
         db.commit()
         db.refresh(db_stage)
@@ -225,7 +226,8 @@ class OpportunityCRUD:
 
     @staticmethod
     def create(db: Session, opp: schemas.OpportunityCreate) -> models.Opportunity:
-        db_opp = models.Opportunity(**opp.model_dump())
+        fields = {"title", "contact_id", "stage_id", "source", "value", "assigned_to"}
+        db_opp = models.Opportunity(**{k: v for k, v in opp.model_dump().items() if k in fields})
         db.add(db_opp)
         db.commit()
         db.refresh(db_opp)
@@ -241,6 +243,9 @@ class OpportunityCRUD:
 
     @staticmethod
     def delete(db: Session, opp: models.Opportunity):
+        # Notes / tasks / activity / emails stay on the contact (platform tests 25/11 §3.1).
+        for model in (models.Note, models.CRMTask, models.ActivityLog, models.CRMEmailMessage):
+            db.query(model).filter(model.opportunity_id == opp.id).update({"opportunity_id": None}, synchronize_session=False)
         db.delete(opp)
         db.commit()
 
@@ -332,8 +337,10 @@ class ActivityLogCRUD:
         )
 
     @staticmethod
-    def create(db: Session, contact_id: str, type: str, description: str) -> models.ActivityLog:
-        log = models.ActivityLog(contact_id=contact_id, type=type, description=description)
+    def create(db: Session, contact_id: str, type: str, description: str,
+               opportunity_id: Optional[str] = None, user_id: Optional[str] = None) -> models.ActivityLog:
+        log = models.ActivityLog(contact_id=contact_id, type=type, description=description,
+                                 opportunity_id=opportunity_id, user_id=user_id)
         db.add(log)
         db.commit()
         db.refresh(log)
@@ -945,10 +952,52 @@ class TripCRUD:
         return trip
 
     @staticmethod
+    def with_trip_type(trip: models.Trip) -> models.Trip:
+        """Attach ``trip_type`` (catalogue / open / past, the same rule as the
+        public site — trip_type_of) for TripResponse (platform tests 25/11 #1.1)."""
+        if trip is not None:
+            try:
+                trip.trip_type = trip_type_of(trip)
+            except Exception:  # noqa: BLE001 — never break the admin list over it
+                trip.trip_type = None
+        return trip
+
+    # ── Trip ID (trip_ref), platform tests 25/11 #1.4 ─────────────────────────
+    # Free text typed by the admin (any characters, accents, spaces, length),
+    # trimmed, unique (case-insensitive). Empty on create → generated.
+    @staticmethod
+    def trip_ref_owner(db: Session, ref: str, exclude_id: Optional[str] = None) -> Optional[models.Trip]:
+        q = db.query(models.Trip).filter(func.lower(models.Trip.trip_ref) == ref.lower())
+        if exclude_id:
+            q = q.filter(models.Trip.id != exclude_id)
+        return q.first()
+
+    @staticmethod
+    def trip_ref_taken_error(ref: str, owner: Optional[models.Trip]):
+        from fastapi import HTTPException
+        title = (owner.title if owner is not None else None) or "another trip"
+        return HTTPException(status_code=409, detail=f"Trip ID '{ref}' is already used by trip '{title}'.")
+
+    @staticmethod
+    def generate_trip_ref(db: Session) -> str:
+        """Next "TRIP 000123" from the sequence, skipping values already taken
+        (e.g. typed by hand)."""
+        for _ in range(200):
+            try:
+                seq_val = db.execute(text("SELECT nextval('we_travel.trip_ref_seq')")).scalar()
+                ref = f"TRIP {seq_val:06d}"
+            except Exception:
+                db.rollback()
+                ref = f"TRIP {uuid.uuid4().hex[:6].upper()}"
+            if not TripCRUD.trip_ref_owner(db, ref):
+                return ref
+        return f"TRIP {uuid.uuid4().hex[:8].upper()}"
+
+    @staticmethod
     def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.Trip]:
         trips = (
             db.query(models.Trip)
-            .options(selectinload(models.Trip.packages), selectinload(models.Trip.tasks))
+            .options(selectinload(models.Trip.packages), selectinload(models.Trip.tasks), selectinload(models.Trip.tours))
             .order_by(models.Trip.created_at.desc().nullslast())
             .offset(skip)
             .limit(limit)
@@ -997,27 +1046,44 @@ class TripCRUD:
             dest_exists = db.query(models.Destination.id).filter(models.Destination.id == dest_id).first()
             if not dest_exists:
                 data["destination_id"] = None
-        try:
-            seq_val = db.execute(text("SELECT nextval('we_travel.trip_ref_seq')")).scalar()
-            data["trip_ref"] = f"TRIP {seq_val:06d}"
-        except Exception:
-            db.rollback()
-            data["trip_ref"] = f"TRIP {uuid.uuid4().hex[:6].upper()}"
+        # Trip ID typed in the wizard wins; empty → generated (platform tests 25/11 #1.4).
+        ref = str(data.get("trip_ref") or "").strip()
+        if ref:
+            owner = TripCRUD.trip_ref_owner(db, ref)
+            if owner is not None:
+                raise TripCRUD.trip_ref_taken_error(ref, owner)
+            data["trip_ref"] = ref
+        else:
+            data["trip_ref"] = TripCRUD.generate_trip_ref(db)
         db_trip = models.Trip(**data)
         db.add(db_trip)
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            owner = TripCRUD.trip_ref_owner(db, data["trip_ref"])
+            if owner is not None:
+                raise TripCRUD.trip_ref_taken_error(data["trip_ref"], owner)
+            raise
         db.refresh(db_trip)
         return db_trip
 
     @staticmethod
     def update(db: Session, trip: models.Trip, data: dict) -> models.Trip:
-        new_id = data.pop("new_id", None)
-        if new_id and new_id != trip.id:
-            existing = db.query(models.Trip).filter(models.Trip.id == new_id).first()
-            if existing:
-                from fastapi import HTTPException
-                raise HTTPException(status_code=400, detail=f"Trip ID '{new_id}' is already taken.")
-            trip.id = new_id
+        # Trip ID edits (platform tests 25/11 #1.4): trimmed, unique → 409. An
+        # empty value keeps the current ID (a trip always has one). The old
+        # `new_id` primary-key rewrite was removed: nothing used it, and changing
+        # trips.id would orphan bookings/tours/opportunities.
+        data.pop("new_id", None)
+        if "trip_ref" in data:
+            ref = str(data.get("trip_ref") or "").strip()
+            if not ref or ref == (trip.trip_ref or ""):
+                data.pop("trip_ref")
+            else:
+                owner = TripCRUD.trip_ref_owner(db, ref, exclude_id=trip.id)
+                if owner is not None:
+                    raise TripCRUD.trip_ref_taken_error(ref, owner)
+                data["trip_ref"] = ref
 
         if "destination_id" in data and data["destination_id"]:
             dest_exists = db.query(models.Destination.id).filter(models.Destination.id == data["destination_id"]).first()
@@ -1031,7 +1097,16 @@ class TripCRUD:
                     v = val.upper()
             if hasattr(trip, k):
                 setattr(trip, k, v)
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:
+            # Unique trip_ref / slug race — never a bare 500 (platform tests 25/11 #1.4).
+            db.rollback()
+            ref = data.get("trip_ref")
+            from fastapi import HTTPException
+            if ref:
+                raise TripCRUD.trip_ref_taken_error(ref, TripCRUD.trip_ref_owner(db, ref, exclude_id=trip.id))
+            raise HTTPException(status_code=409, detail="This trip could not be saved: a unique value (Trip ID or URL) is already used by another trip.")
         db.refresh(trip)
         return trip
 
@@ -1110,11 +1185,54 @@ class TripCRUD:
     def add_task(db: Session, trip_id: str, task: schemas.ParticipantTaskCreate) -> models.ParticipantTask:
         data = task.model_dump()
         data["options"] = json.dumps(data["options"]) if data.get("options") is not None else None
+        if data.get("sort_order") is None:
+            # New tasks go to the end of their stage (platform tests 25/11 #2.1).
+            data["sort_order"] = TripCRUD._next_task_position(db, trip_id, data.get("stage") or "registration")
         db_task = models.ParticipantTask(**data, trip_id=trip_id)
         db.add(db_task)
         db.commit()
         db.refresh(db_task)
         return db_task
+
+    @staticmethod
+    def _next_task_position(db: Session, trip_id: str, stage: str, exclude_id: Optional[str] = None) -> int:
+        q = db.query(func.max(models.ParticipantTask.sort_order)).filter(
+            models.ParticipantTask.trip_id == trip_id,
+            func.coalesce(models.ParticipantTask.stage, "registration") == stage,
+        )
+        if exclude_id:
+            q = q.filter(models.ParticipantTask.id != exclude_id)
+        current = q.scalar()
+        return (current + 1) if current is not None else 0
+
+    @staticmethod
+    def list_tasks(db: Session, trip_id: str) -> List[models.ParticipantTask]:
+        """A trip's tasks in admin order: stage, drag & drop position, title."""
+        return (
+            db.query(models.ParticipantTask)
+            .filter(models.ParticipantTask.trip_id == trip_id)
+            .order_by(models.ParticipantTask.stage, models.ParticipantTask.sort_order, models.ParticipantTask.title)
+            .all()
+        )
+
+    @staticmethod
+    def reorder_tasks(db: Session, trip_id: str, ids: List[str], stage: Optional[str] = None) -> List[models.ParticipantTask]:
+        """Drag & drop: `ids` get positions 0..n-1 (and `stage` when given, for a
+        drop into another stage). Unknown ids are ignored."""
+        tasks = {
+            t.id: t for t in db.query(models.ParticipantTask)
+            .filter(models.ParticipantTask.trip_id == trip_id, models.ParticipantTask.id.in_(ids or []))
+            .all()
+        }
+        for position, task_id in enumerate(ids or []):
+            task = tasks.get(task_id)
+            if task is None:
+                continue
+            if stage:
+                task.stage = stage
+            task.sort_order = position
+        db.commit()
+        return TripCRUD.list_tasks(db, trip_id)
 
     @staticmethod
     def get_task(db: Session, trip_id: str, task_id: str) -> Optional[models.ParticipantTask]:
@@ -1128,6 +1246,10 @@ class TripCRUD:
     def update_task(db: Session, task: models.ParticipantTask, data: dict) -> models.ParticipantTask:
         if "options" in data:
             data = {**data, "options": json.dumps(data["options"]) if data["options"] is not None else None}
+        new_stage = data.get("stage")
+        if new_stage and new_stage != (task.stage or "registration") and data.get("sort_order") is None:
+            # Moved to another stage: append it at the end of that stage.
+            data = {**data, "sort_order": TripCRUD._next_task_position(db, task.trip_id, new_stage, exclude_id=task.id)}
         for k, v in data.items():
             if hasattr(task, k):
                 setattr(task, k, v)
@@ -1493,6 +1615,12 @@ class BookingCRUD:
         booking.status = status
         db.commit()
         db.refresh(booking)
+        # CRM (platform tests 25/11 §3.4): a confirmed booking moves its opportunity to "Booked".
+        if getattr(booking.status, "value", booking.status) in ("confirmed", "completed"):
+            from .crm_links import safe_sync_booking
+
+            safe_sync_booking(db, booking.id)
+            db.refresh(booking)
         return booking
 
     @staticmethod
@@ -2812,6 +2940,55 @@ def strip_catalogue_dates(item: dict) -> dict:
         item["returnDate"] = None
         item["departures"] = []
         item["estimatedNextDate"] = None
+        strip_catalogue_prices(item)
+    return item
+
+
+# Catalogue trips are offered on request: never a date OR a price (platform
+# tests 25/11 #1.3 — client decision: no price line at all, not even "On
+# request"). The CTA becomes the enquiry ("Get my budget" popup on the site).
+CATALOGUE_CTA_LABEL = "Get my budget"
+_PRICE_TEXT = re.compile(
+    r"(?:[€$£]\s?\d|\d[\d.,\s]*\s?(?:€|\$|£|\b(?:EUR|USD|GBP|CHF)\b)|\b(?:EUR|USD|GBP|CHF)\s?\d)",
+    re.IGNORECASE,
+)
+_PRICE_HEADING = re.compile(r"^\W*(?:price|prices|precio|precios|prix|tarif)s?\b", re.IGNORECASE)
+_PRICE_SUFFIX = re.compile(r"\s*[-–:]\s*(?:[€$£]\s?[\d.,]+|[\d.,]+\s?(?:€|EUR|USD|GBP))\s*$", re.IGNORECASE)
+
+
+def has_price_text(value) -> bool:
+    return bool(value) and bool(_PRICE_TEXT.search(str(value)))
+
+
+def strip_catalogue_prices(item: dict) -> dict:
+    """Remove every price / deposit detail from a public catalogue-trip payload
+    (list item, detail, translated overlay, programme PDF input)."""
+    item["price"] = None
+    item["originalPrice"] = None
+    item["pricing_matrix"] = None
+    item["bookingCtaLabel"] = CATALOGUE_CTA_LABEL
+    # Structured booking options (booking wizard) carry prices and deposits:
+    # a catalogue trip can't be booked online, so none are exposed.
+    if "packages" in item:
+        item["packages"] = []
+    if "addonsDetailed" in item:
+        item["addonsDetailed"] = []
+    if isinstance(item.get("addons"), list):
+        item["addons"] = [
+            a for a in (_PRICE_SUFFIX.sub("", str(x)).strip() for x in item["addons"]) if a and not has_price_text(a)
+        ]
+    for key in ("bookingConditions", "cancellation"):
+        if isinstance(item.get(key), list):
+            item[key] = [line for line in item[key] if not has_price_text(line) and not _PRICE_HEADING.match(str(line))]
+    if isinstance(item.get("hotels"), list):
+        item["hotels"] = [{**h, "price": None} if isinstance(h, dict) else h for h in item["hotels"]]
+    if isinstance(item.get("transport"), list):
+        item["transport"] = [{**t, "price": None} if isinstance(t, dict) else t for t in item["transport"]]
+    if isinstance(item.get("meta"), list):
+        item["meta"] = [
+            m for m in item["meta"]
+            if not (isinstance(m, dict) and str(m.get("label") or "").strip().lower() in ("price", "original price", "regular price"))
+        ]
     return item
 
 
@@ -3647,7 +3824,36 @@ def trip_to_public_detail(trip: models.Trip, related_slugs: list, db: Optional[S
     item["hasProgramPdf"] = bool(program_pdf_for(metadata))
     # Per-trip switch (off by default): "arrange your own hotel" note.
     item["allowOwnAccommodation"] = bool(metadata.get("allowOwnAccommodation"))
+    # Lead time + cancellation table (platform tests 25/11 #2.15).
+    item.update(trip_booking_policy(metadata, db, has_legacy_lines=bool(item.get("cancellation"))))
+    item["isPreview"] = False
     return strip_catalogue_dates(item)
+
+
+def trip_booking_policy(metadata: dict, db: Optional[Session] = None, has_legacy_lines: bool = False) -> dict:
+    """The trip's own booking policy (wizard → Pricing → Booking policy, stored
+    in trip_metadata.bookingPolicy), else the central Site settings → Booking
+    defaults. Legacy WordPress trips that carry their own cancellation lines
+    (trip_metadata.cancellation) keep them: no default table is added then."""
+    from . import site_settings as ss
+
+    defaults = ss.booking_defaults(db)
+    own = metadata.get("bookingPolicy") if isinstance(metadata.get("bookingPolicy"), dict) else None
+    if own:
+        policy = ss.normalize_booking({**defaults, **{k: v for k, v in own.items() if v not in (None, "")}})
+        if not own.get("cancellationTerms"):
+            policy["cancellationTerms"] = [] if has_legacy_lines else list(defaults.get("cancellationTerms") or [])
+        if "cancellationNote" not in own:
+            policy["cancellationNote"] = "" if has_legacy_lines else defaults.get("cancellationNote") or ""
+    elif has_legacy_lines:
+        policy = {"leadDays": defaults.get("leadDays"), "cancellationTerms": [], "cancellationNote": ""}
+    else:
+        policy = ss.normalize_booking(defaults)
+    return {
+        "bookingLeadDays": policy.get("leadDays"),
+        "cancellationTerms": policy.get("cancellationTerms") or [],
+        "cancellationNote": policy.get("cancellationNote") or None,
+    }
 
 
 class PublicTourCRUD:

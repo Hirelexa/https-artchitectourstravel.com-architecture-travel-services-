@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Depends
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from typing import Optional
@@ -56,11 +57,41 @@ def list_public_tours(
     response_model=schemas.PublicTourDetail,
     responses={404: {"description": "Tour not found"}},
 )
-def get_public_tour(slug: str, site: Optional[str] = None, lang: Optional[str] = None, db: Session = Depends(get_db)):
+def get_public_tour(
+    slug: str,
+    site: Optional[str] = None,
+    lang: Optional[str] = None,
+    preview: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    if preview:
+        # Signed admin preview link (platform tests 25/11 #1.5): also returns a
+        # draft / private trip, but only the trip the token was issued for.
+        trip = _preview_trip(db, slug, preview)
+        if trip is not None:
+            detail = public_detail_for(db, trip, lang)
+            detail["isPreview"] = True
+            return JSONResponse(
+                content=jsonable_encoder(schemas.PublicTourDetail(**detail)),
+                headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow"},
+            )
     trip = PublicTourCRUD.get_public_trip_by_slug(db, slug, site=site)
     if trip is None:
         return JSONResponse(status_code=404, content={"error": "Tour not found"})
     return public_detail_for(db, trip, lang)
+
+
+def _preview_trip(db: Session, slug: str, token: str):
+    from ...trip_preview import verify_preview_token
+    from ... import models
+
+    trip_id = verify_preview_token(token)
+    if not trip_id:
+        return None
+    trip = db.query(models.Trip).filter(models.Trip.id == trip_id).first()
+    if trip is None or (trip.slug and trip.slug != slug and trip.id != slug):
+        return None
+    return trip
 
 
 def public_detail_for(db: Session, trip, lang: Optional[str] = None) -> dict:

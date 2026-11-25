@@ -8,6 +8,27 @@ DEFAULT_CANCELLATION_TERMS = [
     "Less than 7 days - 100% of the price",
     "Once air tickets are issued, they will generate 100% of the expenses, unless the rate permits changes or full or partial refunds.",
 ]
+DEFAULT_LEAD_DAYS = 90
+
+
+def default_cancellation_terms() -> list:
+    """Site settings → Booking defaults as text lines (platform tests 25/11
+    #2.15); the constant above only if the settings can't be read."""
+    try:
+        from . import site_settings as ss
+        b = ss.booking_defaults()
+        lines = ss.cancellation_lines(b.get("cancellationTerms") or [], b.get("cancellationNote"))
+        return lines or list(DEFAULT_CANCELLATION_TERMS)
+    except Exception:  # noqa: BLE001
+        return list(DEFAULT_CANCELLATION_TERMS)
+
+
+def default_lead_days() -> int:
+    try:
+        from . import site_settings as ss
+        return int(ss.booking_defaults().get("leadDays", DEFAULT_LEAD_DAYS))
+    except Exception:  # noqa: BLE001
+        return DEFAULT_LEAD_DAYS
 
 """Business logic for the standalone "Make Your Own Trip" (MOT) product.
 
@@ -117,7 +138,7 @@ def serialize_trip(cfg: models.MOTTripConfig) -> dict:
         "deposit_per_person": cfg.deposit_per_person or 0.0,
         "pre_night_price_per_person": cfg.pre_night_price_per_person or 0.0,
         "booking_conditions": _lines(cfg.booking_conditions_json),
-        "cancellation_terms": _lines(cfg.cancellation_terms_json) or list(DEFAULT_CANCELLATION_TERMS),
+        "cancellation_terms": _lines(cfg.cancellation_terms_json) or default_cancellation_terms(),
         "included": _lines(getattr(cfg, "included_json", None)),
         "not_included": _lines(getattr(cfg, "not_included_json", None)),
         "transportation": getattr(cfg, "transportation", "") or "",
@@ -337,7 +358,7 @@ def derive_config_from_trip(db: Session, trip) -> models.MOTTripConfig:
         starting_price=starting_price,
         season_months_json=json.dumps(months or _DEFAULT_SEASON),
         start_weekdays_json=json.dumps(weekdays or _DEFAULT_WEEKDAYS),
-        booking_lead_days=90,
+        booking_lead_days=trip_crud.trip_booking_policy(meta).get("bookingLeadDays") or default_lead_days(),
         min_pax=trip.min_pax or 1,
         max_pax=trip.max_pax or 20,
         activity_level=models.ActivityLevel.MEDIUM,
@@ -345,7 +366,7 @@ def derive_config_from_trip(db: Session, trip) -> models.MOTTripConfig:
         deposit_per_person=deposit,
         pre_night_price_per_person=0.0,
         booking_conditions_json=json.dumps({"lines": trip_crud._metadata_string_list(meta.get("bookingConditions"))}),
-        cancellation_terms_json=json.dumps({"policy_lines": trip_crud._metadata_string_list(meta.get("cancellation")) or DEFAULT_CANCELLATION_TERMS}),
+        cancellation_terms_json=json.dumps({"policy_lines": trip_crud._metadata_string_list(meta.get("cancellation")) or default_cancellation_terms()}),
         included_json=json.dumps(trip_crud._metadata_string_list(meta.get("includedItems")) or (trip_crud._split_lines(trip.includes) if hasattr(trip, "includes") else [])),
         not_included_json=json.dumps(trip_crud._metadata_string_list(meta.get("notIncludedItems")) or (trip_crud._split_lines(trip.excludes) if hasattr(trip, "excludes") else [])),
         transportation=meta.get("transportation") or (meta.get("transport") and meta.get("transport")[0].get("mode") if isinstance(meta.get("transport"), list) and meta.get("transport") and isinstance(meta.get("transport")[0], dict) else None) or None,

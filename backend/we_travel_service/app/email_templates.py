@@ -52,45 +52,106 @@ def _money(amount: Optional[float], currency: str = "EUR") -> str:
     return f"{symbol}{amount:,.2f}"
 
 
-def _fmt_date(dt: Optional[datetime], with_year: bool = True, lang: str = "en") -> str:
-    if not dt:
+# Dates and times in emails (client feedback 25/11 #2.4): DD/MM/YYYY and 24-hour
+# HH:MM in every language. Date-only values (departure / due dates) are printed
+# as stored; timezone-aware datetimes (payment / issue instants, stored in UTC)
+# are shown on the company's local clock so a late-evening payment never lands
+# on the next day.
+EMAIL_TIMEZONE = "Europe/Madrid"
+
+
+def _email_tz():
+    try:
+        from zoneinfo import ZoneInfo
+
+        return ZoneInfo(EMAIL_TIMEZONE)
+    except Exception:  # noqa: BLE001 - no tz database: keep the value's own clock
+        return None
+
+
+def _local_wall_clock(dt):
+    """Aware datetimes → company local time; naive datetimes and dates unchanged."""
+    if isinstance(dt, datetime) and dt.tzinfo is not None:
+        tz = _email_tz()
+        if tz is not None:
+            return dt.astimezone(tz)
+    return dt
+
+
+def _parse_date_text(value: str):
+    """'YYYY-MM-DD', 'YYYY-MM-DDTHH:MM[:SS][Z|±HH:MM]' or 'DD/MM/YYYY' → date/datetime, else None."""
+    text = value.strip()
+    if not text:
+        return None
+    try:
+        return datetime.strptime(text, "%d/%m/%Y").date()
+    except ValueError:
+        pass
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if ("T" in text or " " in text) else parsed.date()
+
+
+def _fmt_date(dt, with_year: bool = True, lang: str = "en") -> str:
+    """DD/MM/YYYY (DD/MM without the year), the same in every language.
+
+    Accepts a date, a datetime or an ISO / DD-MM-YYYY string; `lang` is kept for
+    the callers' signature (the format no longer varies by language).
+    """
+    if dt is None or dt == "":
         return "—"
-    if hasattr(dt, "date"):
-        d = dt.date()
-        weekday_idx = dt.weekday()
-        month_idx = dt.month - 1
-        year_val = dt.year
-        day_val = dt.day
-    elif hasattr(dt, "year"):
-        weekday_idx = dt.weekday()
-        month_idx = dt.month - 1
-        year_val = dt.year
-        day_val = dt.day
-    else:
+    if isinstance(dt, str):
+        parsed = _parse_date_text(dt)
+        if parsed is None:
+            return dt
+        dt = parsed
+    if not hasattr(dt, "year"):
         return str(dt)
-
-    months_en = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-    months_es = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"]
-    months_fr = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
-    days_en = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
-    days_es = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
-    days_fr = ["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."]
-
-    l = (lang or "en").lower()[:2]
-    m_list = months_es if l == "es" else (months_fr if l == "fr" else months_en)
-    d_list = days_es if l == "es" else (days_fr if l == "fr" else days_en)
-
-    day_name = d_list[weekday_idx]
-    month_name = m_list[month_idx]
+    dt = _local_wall_clock(dt)
     if with_year:
-        return f"{day_name}, {day_val} {month_name} {year_val}"
-    return f"{day_val} {month_name}"
+        return f"{dt.day:02d}/{dt.month:02d}/{dt.year:04d}"
+    return f"{dt.day:02d}/{dt.month:02d}"
 
 
-def _fmt_time(dt: Optional[datetime]) -> str:
-    if not dt:
+def _fmt_time(dt) -> str:
+    """24-hour HH:MM."""
+    if dt is None or dt == "":
         return "—"
-    return dt.strftime("%I:%M %p").lstrip("0")
+    if isinstance(dt, str):
+        parsed = _parse_date_text(dt)
+        if not isinstance(parsed, datetime):
+            return dt
+        dt = parsed
+    dt = _local_wall_clock(dt)
+    return f"{dt.hour:02d}:{dt.minute:02d}"
+
+
+def _fmt_datetime(value) -> str:
+    """'DD/MM/YYYY HH:MM' for flight times and other date-times.
+
+    Text such as '2026-05-05T10:30:00' keeps its wall clock (flight times are the
+    airport's local time); a 'Z' / offset instant is shown on the company clock.
+    Anything that is not a recognisable date is returned unchanged.
+    """
+    if value is None or value == "":
+        return ""
+    if isinstance(value, str):
+        text = value.strip()
+        parsed = _parse_date_text(text)
+        if parsed is None:
+            return value
+        if isinstance(parsed, datetime):
+            # Offset given explicitly (e.g. "+02:00"): that is already the local
+            # time of the place — keep it; only UTC "Z" instants are converted.
+            if parsed.tzinfo is not None and not text.endswith("Z"):
+                parsed = parsed.replace(tzinfo=None)
+            return f"{_fmt_date(parsed)} {_fmt_time(parsed)}"
+        return _fmt_date(parsed)
+    if isinstance(value, datetime):
+        return f"{_fmt_date(value)} {_fmt_time(value)}"
+    return _fmt_date(value)
 
 
 # ── Shared components ──────────────────────────────────────────────────
@@ -854,8 +915,9 @@ def flight_ticket_email(
         l_flt = leg.get("flight_number") or flight_number or "FL-101"
         l_orig = leg.get("origin") or origin or "Departure Airport"
         l_dest = leg.get("destination") or destination or "Arrival Airport"
-        l_dept = leg.get("departure_time") or departure_time or "Scheduled Time"
-        l_arr = leg.get("arrival_time") or arrival_time or "Scheduled Time"
+        # DD/MM/YYYY HH:MM (24 h), airport wall clock kept (client 25/11 #2.4).
+        l_dept = _fmt_datetime(leg.get("departure_time") or departure_time) or "Scheduled Time"
+        l_arr = _fmt_datetime(leg.get("arrival_time") or arrival_time) or "Scheduled Time"
         l_cabin = leg.get("cabin") or cabin_class or "Economy"
 
         flight_legs_html += f"""

@@ -114,9 +114,19 @@ class ContactResponse(ContactBase):
     trips_count: int = 0
     total_booked: float = 0.0
     last_booked_at: Optional[datetime] = None
+    # Trips linked to the contact: booked ones + those on its opportunities
+    # (powers the Contacts "Trips" filter).
+    trip_ids: List[str] = []
 
     class Config:
         from_attributes = True
+
+
+class StaffUserResponse(BaseModel):
+    id: str
+    email: Optional[str] = None
+    name: str
+    role: Optional[str] = None
 
 
 class PipelineStageBase(BaseModel):
@@ -125,11 +135,24 @@ class PipelineStageBase(BaseModel):
     color_code: Optional[str] = None
     order_index: Optional[int] = 0
 
-class PipelineStageCreate(PipelineStageBase):
-    pass
+class PipelineStageCreate(BaseModel):
+    name: str
+    description: Optional[str] = None
+    color_code: Optional[str] = None
+    order_index: Optional[int] = None
+
+class PipelineStageUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    color_code: Optional[str] = None
+    order_index: Optional[int] = None
+
+class PipelineStageReorder(BaseModel):
+    ids: List[str]
 
 class PipelineStageResponse(PipelineStageBase):
     id: str
+    opportunity_count: Optional[int] = None
 
     class Config:
         from_attributes = True
@@ -142,14 +165,40 @@ class OpportunityBase(BaseModel):
     source: Optional[str] = None
     value: Optional[float] = None
 
-class OpportunityCreate(OpportunityBase):
-    pass
+class OpportunityCreate(BaseModel):
+    title: str
+    contact_id: str
+    stage_id: Optional[str] = None
+    source: Optional[str] = None
+    value: Optional[float] = None
+    assigned_to: Optional[str] = None
+    # Optional trip to link straight away, and a first note.
+    trip_id: Optional[str] = None
+    note: Optional[str] = None
 
 class OpportunityUpdate(BaseModel):
     title: Optional[str] = None
     stage_id: Optional[str] = None
     source: Optional[str] = None
     value: Optional[float] = None
+    assigned_to: Optional[str] = None
+
+class OpportunityFromInquiry(BaseModel):
+    email: EmailStr
+    name: Optional[str] = None
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    phone: Optional[str] = None
+    title: Optional[str] = None
+    source: Optional[str] = None
+    message: Optional[str] = None
+    inquiry_id: Optional[str] = None
+
+class ContactTripLink(BaseModel):
+    # Link the trip through this existing opportunity, or (when omitted)
+    # through a new one called `title` (default "<trip> – <contact>").
+    opportunity_id: Optional[str] = None
+    title: Optional[str] = None
 
 class TripBriefResponse(BaseModel):
     id: str
@@ -159,6 +208,12 @@ class TripBriefResponse(BaseModel):
     start_date: Optional[datetime] = None
     end_date: Optional[datetime] = None
     status: Optional[str] = None
+    # Contact → trips: "booked" or "opportunity" (+ which one), when relevant.
+    relation: Optional[str] = None
+    opportunity_id: Optional[str] = None
+    opportunity_title: Optional[str] = None
+    booking_id: Optional[str] = None
+    booking_status: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -173,6 +228,9 @@ class OpportunityResponse(OpportunityBase):
     stage: Optional[PipelineStageResponse] = None
     email: Optional[str] = None
     trips: List[TripBriefResponse] = []
+    assigned_to: Optional[str] = None
+    assigned_to_name: Optional[str] = None
+    contact_name: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -180,12 +238,15 @@ class OpportunityResponse(OpportunityBase):
 
 class NoteCreate(BaseModel):
     body: str
+    opportunity_id: Optional[str] = None
 
 class NoteResponse(BaseModel):
     id: str
     contact_id: str
     body: str
-    created_by: str
+    created_by: Optional[str] = None
+    author_name: Optional[str] = None
+    opportunity_id: Optional[str] = None
     created_at: datetime
 
     class Config:
@@ -196,14 +257,32 @@ class CRMTaskCreate(BaseModel):
     title: str
     due_date: Optional[datetime] = None
     assigned_to: Optional[str] = None
+    opportunity_id: Optional[str] = None
+
+class CRMTaskUpdate(BaseModel):
+    title: Optional[str] = None
+    due_date: Optional[datetime] = None
+    assigned_to: Optional[str] = None
+    completed: Optional[bool] = None
+    opportunity_id: Optional[str] = None
 
 class CRMTaskResponse(BaseModel):
     id: str
     contact_id: str
     title: str
     due_date: Optional[datetime] = None
+    # Calendar day of the due date ("YYYY-MM-DD", UTC) — what the UI shows.
+    due_on: Optional[str] = None
     completed: bool
+    completed_at: Optional[datetime] = None
     assigned_to: Optional[str] = None
+    assigned_to_name: Optional[str] = None
+    opportunity_id: Optional[str] = None
+    opportunity_title: Optional[str] = None
+    contact_name: Optional[str] = None
+    contact_email: Optional[str] = None
+    created_by: Optional[str] = None
+    created_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True
@@ -214,10 +293,44 @@ class ActivityLogResponse(BaseModel):
     contact_id: str
     type: str
     description: str
+    opportunity_id: Optional[str] = None
+    user_id: Optional[str] = None
+    user_name: Optional[str] = None
     created_at: datetime
 
     class Config:
         from_attributes = True
+
+
+class CRMEmailMessageResponse(BaseModel):
+    id: str
+    provider: str
+    direction: str
+    thread_id: Optional[str] = None
+    contact_id: Optional[str] = None
+    opportunity_id: Optional[str] = None
+    from_address: Optional[str] = None
+    to_addresses: Optional[str] = None
+    cc_addresses: Optional[str] = None
+    subject: Optional[str] = None
+    snippet: Optional[str] = None
+    body_text: Optional[str] = None
+    body_html: Optional[str] = None
+    sent_at: Optional[datetime] = None
+    is_read: bool = True
+    owner_user_id: Optional[str] = None
+    owner_name: Optional[str] = None
+
+    class Config:
+        from_attributes = True
+
+
+class CRMEmailSendRequest(BaseModel):
+    subject: str
+    body: str
+    opportunity_id: Optional[str] = None
+    # CRMEmailMessage.id being answered (keeps the provider thread).
+    reply_to_id: Optional[str] = None
 
 
 # ════════════════════════════════════════
@@ -329,6 +442,8 @@ class ParticipantTaskBase(BaseModel):
     # What the participant fills in on the "My trip tasks" page (client 02/11 #4).
     task_type: Optional[str] = "text"   # text | textarea | file | checkbox | select | date
     options: Optional[List[str]] = None  # choices for "select"
+    # Position inside the stage (admin drag & drop, platform tests 25/11 #2.1).
+    sort_order: Optional[int] = None
 
     @field_validator("options", mode="before")
     @classmethod
@@ -338,6 +453,12 @@ class ParticipantTaskBase(BaseModel):
 class ParticipantTaskCreate(ParticipantTaskBase):
     pass
 
+class ParticipantTaskReorder(BaseModel):
+    """PUT /trips/{id}/tasks/reorder — `ids` in their new order. With `stage`,
+    the listed tasks are also moved to that stage (drag between stages)."""
+    ids: List[str]
+    stage: Optional[str] = None
+
 class ParticipantTaskUpdate(BaseModel):
     title: Optional[str] = None
     description: Optional[str] = None
@@ -345,6 +466,7 @@ class ParticipantTaskUpdate(BaseModel):
     stage: Optional[str] = None
     task_type: Optional[str] = None
     options: Optional[List[str]] = None
+    sort_order: Optional[int] = None
 
     @field_validator("options", mode="before")
     @classmethod
@@ -381,7 +503,9 @@ class TripBase(BaseModel):
     waitlist_enabled: Optional[bool] = False
 
 class TripCreate(TripBase):
-    pass
+    # Trip ID typed in the wizard (platform tests 25/11 #1.4): free text, must
+    # be unique; empty → generated ("TRIP 000123").
+    trip_ref: Optional[str] = None
 
 class TripUpdate(BaseModel):
     title: Optional[str] = None
@@ -404,11 +528,13 @@ class TripUpdate(BaseModel):
     duration: Optional[str] = None
     waitlist_enabled: Optional[bool] = None
     trip_ref: Optional[str] = None
-    new_id: Optional[str] = None
 
 class TripResponse(TripBase):
     id: str
     trip_ref: Optional[str] = None
+    # "catalogue" | "open" | "past" — crud.trip_type_of, the one rule shared by
+    # the admin tabs and the trips site (platform tests 25/11 #1.1).
+    trip_type: Optional[str] = None
     translations_ready: Optional[bool] = False
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
@@ -657,6 +783,10 @@ class PaymentManualCreate(BaseModel):
     status: str = "completed"
     provider_ref: Optional[str] = None
     customer_email: Optional[str] = None
+    # Offline payment (bank transfer, cash…) for a booking: updates the booking's
+    # deposit and unlocks its participant-task stages (platform tests 25/11 §3.2).
+    booking_id: Optional[str] = None
+    customer_name: Optional[str] = None
 
 class PaymentResponse(BaseModel):
     id: str
@@ -1419,11 +1549,8 @@ class WidgetConfigResponse(BaseModel):
 #  ACCOUNT — CRM EMAIL SETTINGS
 # ════════════════════════════════════════
 class CRMEmailSettingsUpdate(BaseModel):
-    provider: Optional[str] = None
-    email_address: Optional[str] = None
-    access_token: Optional[str] = None
-    refresh_token: Optional[str] = None
-    is_connected: Optional[bool] = None
+    # Only the user's preference can be changed here; the mailbox, tokens and
+    # connection state come from the OAuth callback only (platform tests 25/11 §3.3).
     sync_enabled: Optional[bool] = None
 
 class CRMEmailSettingsResponse(BaseModel):
@@ -1434,6 +1561,9 @@ class CRMEmailSettingsResponse(BaseModel):
     is_connected: bool
     sync_enabled: bool
     last_synced_at: Optional[datetime] = None
+    last_error: Optional[str] = None
+    gmail_configured: bool = False
+    outlook_configured: bool = False
     created_at: datetime
     updated_at: Optional[datetime] = None
 
@@ -1862,6 +1992,13 @@ class PublicTourDetail(PublicTourListItem):
     galleryItems: List[dict] = []
     # Per-trip switch: show the "arrange your own hotel" note (never on Open trips).
     allowOwnAccommodation: bool = False
+    # Booking defaults (platform tests 25/11 #2.15): the trip's own values from
+    # the wizard, else Site settings → Booking defaults.
+    bookingLeadDays: Optional[int] = None
+    cancellationTerms: List[dict] = []   # [{"period": "More than 90 days", "charge": "15%"}]
+    cancellationNote: Optional[str] = None
+    # True when served through a signed admin preview link (draft / unpublished).
+    isPreview: bool = False
 
 class PublicTourListResponse(BaseModel):
     data: List[PublicTourListItem]

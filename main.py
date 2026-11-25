@@ -579,6 +579,8 @@ async def lifespan(app: FastAPI):
                 # reviews carousel fields (#14).
                 conn.execute(text("ALTER TABLE we_travel.participant_tasks ADD COLUMN IF NOT EXISTS task_type VARCHAR(30) DEFAULT 'text'"))
                 conn.execute(text("ALTER TABLE we_travel.participant_tasks ADD COLUMN IF NOT EXISTS options TEXT"))
+                # Platform tests 25/11 #2.1: drag & drop order of participant tasks inside a stage.
+                conn.execute(text("ALTER TABLE we_travel.participant_tasks ADD COLUMN IF NOT EXISTS sort_order INTEGER DEFAULT 0"))
                 conn.execute(text("ALTER TABLE we_travel.site_reviews ADD COLUMN IF NOT EXISTS author_name VARCHAR"))
                 conn.execute(text("ALTER TABLE we_travel.site_reviews ADD COLUMN IF NOT EXISTS location VARCHAR"))
                 conn.execute(text("ALTER TABLE we_travel.site_reviews ADD COLUMN IF NOT EXISTS trip_slug VARCHAR"))
@@ -596,6 +598,19 @@ async def lifespan(app: FastAPI):
                 conn.execute(text("ALTER TABLE we_travel.contacts ADD COLUMN IF NOT EXISTS job_title VARCHAR"))
                 conn.execute(text("ALTER TABLE we_travel.contacts ADD COLUMN IF NOT EXISTS address TEXT"))
                 conn.execute(text("ALTER TABLE we_travel.contacts ADD COLUMN IF NOT EXISTS description TEXT"))
+                # CRM (platform tests 25/11 §3.1–3.3): opportunity owner, task management,
+                # activity/notes linked to an opportunity, mailbox token expiry.
+                conn.execute(text("ALTER TABLE we_travel.opportunities ADD COLUMN IF NOT EXISTS assigned_to VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.notes ADD COLUMN IF NOT EXISTS opportunity_id VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.crm_tasks ADD COLUMN IF NOT EXISTS opportunity_id VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.crm_tasks ADD COLUMN IF NOT EXISTS created_by VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.crm_tasks ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITH TIME ZONE DEFAULT now()"))
+                conn.execute(text("ALTER TABLE we_travel.crm_tasks ADD COLUMN IF NOT EXISTS completed_at TIMESTAMP WITH TIME ZONE"))
+                conn.execute(text("ALTER TABLE we_travel.crm_tasks ADD COLUMN IF NOT EXISTS reminder_sent_on VARCHAR(10)"))
+                conn.execute(text("ALTER TABLE we_travel.activity_logs ADD COLUMN IF NOT EXISTS opportunity_id VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.activity_logs ADD COLUMN IF NOT EXISTS user_id VARCHAR"))
+                conn.execute(text("ALTER TABLE we_travel.crm_email_settings ADD COLUMN IF NOT EXISTS token_expires_at TIMESTAMP WITH TIME ZONE"))
+                conn.execute(text("ALTER TABLE we_travel.crm_email_settings ADD COLUMN IF NOT EXISTS last_error TEXT"))
 
                 # Base backfill updates
                 conn.execute(text("UPDATE we_travel.trips SET customizable = TRUE WHERE customizable IS NULL OR customizable = FALSE"))

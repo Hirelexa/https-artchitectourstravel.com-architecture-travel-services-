@@ -43,6 +43,10 @@ def send_inquiry_confirmation_email(inquiry: dict):
     form_type = inquiry.get("formType", "tour-package")
     city = inquiry.get("city") or "N/A"
     date_val = inquiry.get("date") or "Flexible"
+    # DD/MM/YYYY (client feedback 25/11 #2.4): the forms send ISO "YYYY-MM-DD".
+    _iso = str(date_val).strip()
+    if len(_iso) >= 10 and _iso[4] == "-" and _iso[7] == "-" and _iso[:4].isdigit():
+        date_val = f"{_iso[8:10]}/{_iso[5:7]}/{_iso[0:4]}"
     package_type = inquiry.get("packageType") or "N/A"
     group_size = inquiry.get("groupSize") or "N/A"
     message = inquiry.get("message") or "N/A"
