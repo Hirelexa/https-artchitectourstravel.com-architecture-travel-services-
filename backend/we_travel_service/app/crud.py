@@ -1792,6 +1792,26 @@ class PaymentCRUD:
         return payment
 
 
+# cf261126 payments
+def recalc_booking_paid_totals(db: Session, booking: models.Booking) -> float:
+    """Recompute a booking's paid total and outstanding balance from its ledger.
+
+    paid = sum of (amount − refunded_amount) over the booking's payments whose
+    status is in PAID_STATUSES (admin "record payment", gateway payments and
+    payment-link payments alike); balance_due = total_price − paid, never below 0.
+    Sets ``booking.deposit_paid`` / ``booking.balance_due`` without committing:
+    the caller owns the transaction. Returns the paid total."""
+    rows = (
+        db.query(models.Payment)
+        .filter(models.Payment.booking_id == booking.id, models.Payment.status.in_(PAID_STATUSES))
+        .all()
+    )
+    paid = round(sum(max((p.amount or 0.0) - (p.refunded_amount or 0.0), 0.0) for p in rows), 2)
+    booking.deposit_paid = paid
+    booking.balance_due = round(max((booking.total_price or 0.0) - paid, 0.0), 2)
+    return paid
+
+
 class PaymentLinkCRUD:
     @staticmethod
     def create(db: Session, data: dict, created_by: Optional[str] = None) -> models.PaymentLink:
@@ -1990,9 +2010,29 @@ class PaymentLinkCRUD:
             link.payment_id = payment.id
         except Exception as e:
             print(f"[Warning] Failed to log payment ledger entry for payment link {link.id}: {e}")
+            booking_id = None
+
+        # cf261126 payments: a paid link that belongs to a booking updates that
+        # booking's paid total and balance, like an admin-recorded payment does.
+        booking = None
+        if booking_id:
+            try:
+                booking = db.query(models.Booking).filter(models.Booking.id == booking_id).first()
+                if booking is not None:
+                    db.flush()
+                    recalc_booking_paid_totals(db, booking)
+            except Exception as recalc_err:  # noqa: BLE001 — never lose the paid link
+                print(f"[Warning] Could not update booking totals for payment link {link.id}: {recalc_err}")
+                booking = None
 
         db.commit()
         db.refresh(link)
+        if booking is not None:
+            # Unlocks payment-gated participant-task stages and syncs the CRM
+            # opportunity, as for an admin-recorded payment. Never raises.
+            from .participant_tasks import on_booking_event
+
+            on_booking_event(db, booking.id)
         return link
 
 
