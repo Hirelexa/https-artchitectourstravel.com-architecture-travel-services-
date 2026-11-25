@@ -138,8 +138,8 @@ class Template:
 SITE = "https://artchitectourstravel.com"
 _SAMPLE_COMMON = {"first_name": "Laura", "site_url": SITE, "company_email": "info@artchitectours.com"}
 _SAMPLE_TRIP = {**_SAMPLE_COMMON, "trip_name": "Architecture trip to Japan: Tradition + Contemporary",
-                "trip_url": f"{SITE}/trips/architecture-trip-to-japan", "departure_date": "17 March 2027",
-                "return_date": "28 March 2027", "booking_ref": "#A1B2C3D4", "travelers": "2"}
+                "trip_url": f"{SITE}/trips/architecture-trip-to-japan", "departure_date": "17/03/2027",
+                "return_date": "28/03/2027", "booking_ref": "#A1B2C3D4", "travelers": "2"}
 
 T: dict = {}
 
@@ -333,7 +333,7 @@ _add(Template(
     "7 days before a payment is due (balance due 30 days before departure). Only while the switch in Admin → Company & email settings → Automatic reminders is ON (off by default).",
     "Reminds the traveller of the amount and due date.",
     ["first_name", "trip_name", "booking_ref", "amount_due", "due_date", "trip_url", "trip_button"],
-    {**_SAMPLE_TRIP, "amount_due": "€3,480.00", "due_date": "15 February 2027", "trip_button": None},
+    {**_SAMPLE_TRIP, "amount_due": "€3,480.00", "due_date": "15/02/2027", "trip_button": None},
     {
         "en": ("Payment reminder — {trip_name} (due {due_date})",
                "<p>Hi {first_name},</p><p>This is a friendly reminder that a payment of <strong>{amount_due}</strong> for {trip_name} (booking {booking_ref}) is due on <strong>{due_date}</strong>.</p>{trip_button}<p>If you have already paid, please ignore this email.</p>"),
@@ -357,7 +357,7 @@ _add(Template(
     "7 days before departure. Only while the switch in Admin → Company & email settings → Automatic reminders is ON (off by default).",
     "Last reminder before the trip starts.",
     ["first_name", "trip_name", "departure_date", "trip_url", "trip_button"],
-    {**_SAMPLE_TRIP, "departure_date": "17 March 2027", "trip_button": None},
+    {**_SAMPLE_TRIP, "departure_date": "17/03/2027", "trip_button": None},
     {
         "en": ("Your trip starts in 7 days — {trip_name}",
                "<p>Hi {first_name},</p><p><strong>{trip_name}</strong> starts on <strong>{departure_date}</strong>. We can't wait to travel with you!</p><p>Please check your travel documents and the final details of the programme.</p>{trip_button}"),
@@ -451,7 +451,7 @@ def _builtin_welcome(lang):
 
 def _builtin_new_trip(lang):
     return _et().new_trip_email(
-        trip_name=_SAMPLE_TRIP["trip_name"], destination="Japan", dates_label="17–28 March 2027", duration_days=12,
+        trip_name=_SAMPLE_TRIP["trip_name"], destination="Japan", dates_label="17/03/2027 – 28/03/2027", duration_days=12,
         price="€4,680", hero_image=None, description="From Ito, Kuma, Ando, Ishigami…", trip_url=_SAMPLE_TRIP["trip_url"])
 
 

@@ -252,11 +252,32 @@ def create_public_booking(
     if not trip or trip.status == models.TripStatus.DRAFT:
         raise HTTPException(status_code=404, detail="Trip not found")
 
+    # Platform tests 25/11: Catalogue trips (no dates, no prices) are offered on
+    # request only — never bookable online, whatever the client sends. Checked
+    # before _get_or_create_tour(), which would otherwise create a departure.
+    # City tours (tripType "tour", 4h/8h bookings) keep their own rules.
+    trip_meta = crud_module._parse_trip_metadata(trip)
+    is_tour_booking = (str(trip_meta.get("tripType") or "").lower() == "tour") or data.tourDuration in ("4h", "8h")
+    if not is_tour_booking and crud_module.trip_type_of(trip, trip_meta) == "catalogue":
+        raise HTTPException(
+            status_code=409,
+            detail="This trip is offered on request and cannot be booked online. Please send us an enquiry.",
+        )
+
     tour = _get_or_create_tour(db, trip, data.travelers, data.tourId, data.departureDate)
 
-    # Enforce minimum 20-day booking advance requirement
+    # Minimum booking advance: trips use their booking policy (wizard → Booking
+    # policy, else Site settings → Booking defaults, 90 days); city tours keep
+    # the previous 20 days.
+    if is_tour_booking:
+        lead_days = 20
+    else:
+        try:
+            lead_days = int(crud_module.trip_booking_policy(trip_meta, db).get("bookingLeadDays") or 0)
+        except Exception:
+            lead_days = 90
     today_date = datetime.utcnow().date()
-    min_advance_date = today_date + timedelta(days=20)
+    min_advance_date = today_date + timedelta(days=lead_days)
     dep_date_to_check = None
     if data.departureDate:
         try:
@@ -276,7 +297,10 @@ def create_public_booking(
     if dep_date_to_check and dep_date_to_check < min_advance_date:
         raise HTTPException(
             status_code=400,
-            detail=f"Bookings must be made at least 20 days in advance. Earliest available date is {min_advance_date.isoformat()}."
+            detail=(
+                f"Bookings must be made at least {lead_days} days before departure. "
+                f"Earliest available date is {min_advance_date.strftime('%d/%m/%Y')}."
+            )
         )
 
     if (tour.available_slots - tour.booked_slots) < data.travelers:
@@ -553,6 +577,11 @@ def create_public_booking(
         db.rollback()
         print("Contact identity resolution failed (Booking):", contact_err)
 
+    # ── CRM opportunity (platform tests 25/11 §3.4): attach the booking to the
+    # contact's open opportunity for this trip, or create one; idempotent. ──
+    from ...crm_links import safe_sync_booking
+    safe_sync_booking(db, booking.id, source="Website booking")
+
     # ── Global Payments Open Banking (Pay by Bank) ──
     bank_redirect_url = None
     bank_transaction_id = None
@@ -657,6 +686,9 @@ def sync_public_bank_payment(db: Session, booking_id: str):
             EmailService.send_invoice(db, booking.id)
         except Exception as email_err:
             logger.warning("Error dispatching emails for bank payment on booking %s: %s", booking.id, email_err)
+        # CRM: the opportunity for this booking moves to "Booked" (platform tests 25/11 §3.4).
+        from ...crm_links import safe_sync_booking
+        safe_sync_booking(db, booking.id)
         return {
             "id": booking.id,
             "reference": ref,

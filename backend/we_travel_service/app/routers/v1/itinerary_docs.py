@@ -55,13 +55,14 @@ def list_docs(
     skip: int = 0,
     limit: int = 200,
     lang: Optional[str] = Query(None),
+    translate: bool = Query(True, description="false = return the stored (source-language) texts; the builder edits these"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     docs = ItineraryDocCRUD.get_all(
         db, category=category, status=status, search=search, skip=skip, limit=limit
     )
-    return [_fmt(db, d, lang) for d in docs]
+    return [_fmt(db, d, lang if translate else None) for d in docs]
 
 
 @router.post("", status_code=201)
@@ -102,13 +103,15 @@ def create_doc(
 def get_doc(
     doc_id: str,
     lang: Optional[str] = Query(None),
+    translate: bool = Query(True, description="false = stored source texts (the builder loads and saves these; "
+                                              "machine-translated output is only for traveller views)"),
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_optional_user),
 ):
     doc = ItineraryDocCRUD.get_by_id(db, doc_id)
     if not doc:
         raise HTTPException(status_code=404, detail="Itinerary not found")
-    return _fmt(db, doc, lang)
+    return _fmt(db, doc, lang if translate else None)
 
 
 @router.post("/{doc_id}/feedback")

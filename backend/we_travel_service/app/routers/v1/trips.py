@@ -9,7 +9,7 @@ from ...db_config import get_db
 from ... import schemas
 from ...crud import TripCRUD, ItineraryCRUD, BookingCRUD, _participant_to_response
 from ...services import TripService, EmailService
-from ...middleware.auth import get_current_user
+from ...middleware.auth import get_current_user, require_staff
 from ...models import User, UserRole
 from ...realtime.publisher import enqueue_and_broadcast
 
@@ -40,6 +40,9 @@ def create_trip(
 ):
     try:
         trip = TripService.create_trip(db, data)
+    except HTTPException:
+        # e.g. 409 "Trip ID … is already used by trip …" (platform tests 25/11 #1.4)
+        raise
     except IntegrityError as e:
         db.rollback()
         raise HTTPException(
@@ -55,7 +58,7 @@ def create_trip(
         enqueue_and_broadcast(db, "trip.created", _trip_event_payload(trip))
     except Exception as e:
         logger.warning("enqueue_and_broadcast trip.created failed: %s", e)
-    return trip
+    return TripCRUD.with_trip_type(trip)
 
 
 @router.get("", response_model=List[schemas.TripResponse])
@@ -63,6 +66,9 @@ def list_trips(skip: int = 0, limit: int = 100, lang: Optional[str] = None, db: 
     safe_limit = min(limit, 5000) if limit > 0 else 100
     try:
         trips = TripCRUD.get_all(db, skip=skip, limit=safe_limit)
+        # trip_type = the shared catalogue / open / past rule (#1.1)
+        for t in trips:
+            TripCRUD.with_trip_type(t)
         if lang and str(lang).strip().lower() not in ("en", "eng", "english"):
             try:
                 from ...utils.translator import translate_trip_list_item
@@ -89,6 +95,7 @@ def get_trip(trip_id: str, lang: Optional[str] = None, db: Session = Depends(get
         trip = TripCRUD.get_by_id(db, trip_id)
         if not trip:
             raise HTTPException(status_code=404, detail="Trip not found")
+        TripCRUD.with_trip_type(trip)
         if lang:
             from ...utils.translator import translate_trip_detail
             data = schemas.TripResponse.model_validate(trip).model_dump()
@@ -125,7 +132,35 @@ def update_trip(
         enqueue_and_broadcast(db, "trip.updated", _trip_event_payload(trip))
     except Exception as e:
         logger.warning("enqueue_and_broadcast trip.updated failed: %s", e)
-    return trip
+    return TripCRUD.with_trip_type(trip)
+
+
+@router.get("/{trip_id}/preview-link")
+def get_trip_preview_link(
+    trip_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_staff),
+):
+    """Signed link to see a draft / unpublished trip on the trips site
+    (platform tests 25/11 #1.5). Staff only; valid 7 days."""
+    trip = TripCRUD.get_by_id(db, trip_id)
+    if not trip:
+        raise HTTPException(status_code=404, detail="Trip not found")
+    from ...crud import _ensure_trip_slug
+    from ...trip_preview import make_preview_token
+    from ...config import settings
+
+    slug = _ensure_trip_slug(db, trip)
+    token, expires = make_preview_token(trip.id)
+    site = (settings.TRIPS_SITE_URL or "").rstrip("/")
+    return {
+        "trip_id": trip.id,
+        "slug": slug,
+        "token": token,
+        "expires_at": expires,
+        "path": f"/trips/{slug}?preview={token}",
+        "url": f"{site}/trips/{slug}?preview={token}" if site else None,
+    }
 
 
 @router.delete("/{trip_id}", status_code=204)
@@ -175,7 +210,7 @@ def publish_trip(
     enqueue_and_broadcast(db, "trip.updated", _trip_event_payload(trip))
     if should_notify:
         background_tasks.add_task(EmailService.notify_new_trip_background, trip.id)
-    return trip
+    return TripCRUD.with_trip_type(trip)
 
 
 @router.get("/{trip_id}/translations")
@@ -246,6 +281,29 @@ def delete_package(
     if not package:
         raise HTTPException(status_code=404, detail="Package not found")
     TripCRUD.delete_package(db, package)
+
+
+@router.get("/{trip_id}/tasks", response_model=List[schemas.ParticipantTaskResponse])
+def list_tasks(trip_id: str, db: Session = Depends(get_db)):
+    """Tasks in admin order: stage, drag & drop position, title (#2.1)."""
+    if not TripCRUD.get_by_id(db, trip_id):
+        raise HTTPException(status_code=404, detail="Trip not found")
+    return TripCRUD.list_tasks(db, trip_id)
+
+
+@router.put("/{trip_id}/tasks/reorder", response_model=List[schemas.ParticipantTaskResponse])
+def reorder_tasks(
+    trip_id: str,
+    data: schemas.ParticipantTaskReorder,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_staff),
+):
+    """Drag & drop of participant tasks (platform tests 25/11 #2.1): `ids` in
+    their new order inside one stage; with `stage`, they are moved there too.
+    Declared before PUT /{trip_id}/tasks/{task_id} so "reorder" isn't a task id."""
+    if not TripCRUD.get_by_id(db, trip_id):
+        raise HTTPException(status_code=404, detail="Trip not found")
+    return TripCRUD.reorder_tasks(db, trip_id, data.ids, data.stage)
 
 
 @router.post("/{trip_id}/tasks", response_model=schemas.ParticipantTaskResponse, status_code=201)

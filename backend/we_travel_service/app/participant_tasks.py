@@ -10,6 +10,13 @@ where each traveller answers / uploads what is asked. Stages unlock:
   health_medical  → when the deposit is received
   pre_departure   → 30 days before departure
 
+Mandatory tasks gate the next stages (platform tests 25/11 §3.2): a stage
+opens for a traveller only when its milestone is reached AND that traveller
+has completed every mandatory task of the earlier stage groups
+(registration → post-deposit + health & medical → pre-departure). The page and
+the admin tab say which stage is blocking and why. A manual / bank-transfer
+payment recorded against the booking counts as the deposit.
+
 One email goes out per newly unlocked group of stages (templates
 participant_tasks_registration / _post_deposit / _pre_departure, editable in
 Admin → Email templates). Answers are stored in participant_task_responses and
@@ -42,6 +49,10 @@ STAGES = [
     {"key": "pre_departure", "label": "Pre-departure", "unlockRule": "30 days before departure"},
 ]
 STAGE_KEYS = [s["key"] for s in STAGES]
+STAGE_LABELS = {s["key"]: s["label"] for s in STAGES}
+# Stages unlocking at the same milestone form one group; mandatory tasks of an
+# earlier group must be done before a later group opens.
+STAGE_GROUP = {"registration": 0, "post_deposit": 1, "health_medical": 1, "pre_departure": 2}
 PRE_DEPARTURE_DAYS = int(os.getenv("PARTICIPANT_TASKS_PRE_DEPARTURE_DAYS", "30"))
 # Email template per group of stages; the most advanced newly-unlocked group wins.
 _GROUP_TEMPLATE = [
@@ -111,8 +122,8 @@ def _deposit_received_at(db: Session, booking: models.Booking) -> Optional[datet
     return None
 
 
-def stage_unlocks(db: Session, booking: models.Booking, tour: Optional[models.Tour]) -> dict:
-    """{stage: {"unlocked": bool, "unlockedAt": iso|None}}"""
+def milestone_unlocks(db: Session, booking: models.Booking, tour: Optional[models.Tour]) -> dict:
+    """{stage: {"unlocked": bool, "unlockedAt": iso|None}} from the booking milestones only."""
     cancelled = getattr(booking.status, "value", booking.status) == "cancelled"
     out = {k: {"unlocked": False, "unlockedAt": None} for k in STAGE_KEYS}
     if cancelled:
@@ -129,6 +140,106 @@ def stage_unlocks(db: Session, booking: models.Booking, tour: Optional[models.To
         if _now() >= opens:
             out["pre_departure"] = {"unlocked": True, "unlockedAt": max(opens, created).isoformat()}
     return out
+
+
+def stage_unlocks(
+    db: Session,
+    booking: models.Booking,
+    tour: Optional[models.Tour],
+    tasks: Optional[list] = None,
+    people: Optional[list] = None,
+    responses: Optional[list] = None,
+) -> dict:
+    """Milestones + mandatory-task gating, per traveller.
+
+    {stage: {"unlocked": open for at least one traveller, "unlockedAt",
+             "milestone": bool, "milestoneAt", "openForAll": bool,
+             "blockedBy": earlier stage key holding a traveller back | None,
+             "participants": {key: {"unlocked", "blockedBy", "missing": [task titles]}}}}
+    """
+    milestones = milestone_unlocks(db, booking, tour)
+    if tasks is None or people is None:
+        _trip, _tour, contact = booking_context(db, booking)
+        if tasks is None:
+            tasks = [task_dict(t) for t in trip_tasks(db, _trip.id)] if _trip else []
+        if people is None:
+            people = participants_of(booking, contact)
+    if responses is None:
+        responses = _responses(db, booking.id)
+    done = set()
+    for r in responses:
+        completed = r.get("completed") if isinstance(r, dict) else r.completed
+        task_id = r.get("taskId") if isinstance(r, dict) else r.task_id
+        key = r.get("participantKey") if isinstance(r, dict) else r.participant_key
+        if completed:
+            done.add((str(task_id), str(key)))
+    mandatory = {k: [t for t in tasks if t["stage"] == k and t.get("is_mandatory")] for k in STAGE_KEYS}
+    out = {}
+    for k in STAGE_KEYS:
+        m = milestones[k]
+        per = {}
+        for p in people:
+            if not m["unlocked"]:
+                per[p["key"]] = {"unlocked": False, "blockedBy": None, "missing": []}
+                continue
+            blocked_by, missing = None, []
+            for earlier in STAGE_KEYS:
+                if STAGE_GROUP[earlier] >= STAGE_GROUP[k]:
+                    continue
+                miss = [t["title"] for t in mandatory[earlier] if (str(t["id"]), str(p["key"])) not in done]
+                if miss:
+                    blocked_by, missing = earlier, miss
+                    break
+            per[p["key"]] = {"unlocked": blocked_by is None, "blockedBy": blocked_by, "missing": missing}
+        any_open = m["unlocked"] and (not per or any(v["unlocked"] for v in per.values()))
+        all_open = m["unlocked"] and all(v["unlocked"] for v in per.values())
+        blocked_by = next((v["blockedBy"] for v in per.values() if v["blockedBy"]), None)
+        out[k] = {
+            "unlocked": bool(any_open),
+            "unlockedAt": m["unlockedAt"] if any_open else None,
+            "milestone": m["unlocked"],
+            "milestoneAt": m["unlockedAt"],
+            "openForAll": bool(all_open),
+            "blockedBy": blocked_by,
+            "participants": per,
+        }
+    return out
+
+
+def blocking_info(state: dict, tasks: list, people: list, booking: models.Booking) -> Optional[dict]:
+    """First stage (with tasks) that is not open for everyone, and why — for the admin tab."""
+    if getattr(booking.status, "value", booking.status) == "cancelled":
+        return {"stage": None, "label": "", "reason": "cancelled", "message": "Booking cancelled — all stages are closed"}
+    names = {p["key"]: p["name"] for p in people}
+    with_tasks = {t["stage"] for t in tasks}
+    for k in STAGE_KEYS:
+        if k not in with_tasks:
+            continue
+        st = state[k]
+        if st["openForAll"]:
+            continue
+        label = STAGE_LABELS[k]
+        if not st["milestone"]:
+            rule = next((s["unlockRule"] for s in STAGES if s["key"] == k), "")
+            waiting = {
+                "post_deposit": "waiting for the deposit (record a bank transfer with “Record payment”)",
+                "health_medical": "waiting for the deposit (record a bank transfer with “Record payment”)",
+                "pre_departure": f"opens {PRE_DEPARTURE_DAYS} days before departure",
+            }.get(k, rule)
+            return {"stage": k, "label": label, "reason": "milestone", "message": f"{label}: {waiting}"}
+        held = [(key, v) for key, v in st["participants"].items() if not v["unlocked"]]
+        first = held[0][1] if held else {"blockedBy": st["blockedBy"], "missing": []}
+        who = ", ".join(names.get(key, key) for key, _v in held)
+        missing = ", ".join(first.get("missing") or [])
+        return {
+            "stage": k, "label": label, "reason": "required_tasks",
+            "blockedBy": first.get("blockedBy"),
+            "participants": [names.get(key, key) for key, _v in held],
+            "missing": first.get("missing") or [],
+            "message": f"{label}: waiting for the required {STAGE_LABELS.get(first.get('blockedBy'), '')} tasks"
+                       + (f" ({missing})" if missing else "") + (f" — {who}" if who else ""),
+        }
+    return None
 
 
 def participants_of(booking: models.Booking, contact: Optional[models.User]) -> list:
@@ -166,11 +277,18 @@ def file_url(token: str, stored_name: str) -> str:
 
 
 def trip_tasks(db: Session, trip_id: str) -> list:
-    return (
+    """Tasks in stage order, then the admin's order (sort_order), then title."""
+    rows = (
         db.query(models.ParticipantTask)
         .filter(models.ParticipantTask.trip_id == trip_id)
         .all()
     )
+
+    def key(task):
+        stage = task.stage if task.stage in STAGE_KEYS else "registration"
+        return (STAGE_KEYS.index(stage), getattr(task, "sort_order", 0) or 0, (task.title or "").lower())
+
+    return sorted(rows, key=key)
 
 
 def _responses(db: Session, booking_id: str) -> list:
@@ -207,11 +325,13 @@ def public_view(db: Session, link: models.ParticipantTaskLink, lang: Optional[st
     trip, tour, contact = booking_context(db, booking)
     if trip is None:
         return None
-    unlocks = stage_unlocks(db, booking, tour)
     tasks = [task_dict(t) for t in trip_tasks(db, trip.id)]
+    people = participants_of(booking, contact)
+    raw_responses = _responses(db, booking.id)
+    unlocks = stage_unlocks(db, booking, tour, tasks=tasks, people=people, responses=raw_responses)
     if lang and lang[:2] in ("es", "fr"):
         tasks = _translate_tasks(db, tasks, lang[:2])
-    responses = [_response_dict(r, link.token) for r in _responses(db, booking.id)]
+    responses = [_response_dict(r, link.token) for r in raw_responses]
     stages = []
     for s in STAGES:
         stage_tasks = [t for t in tasks if t["stage"] == s["key"]]
@@ -231,7 +351,7 @@ def public_view(db: Session, link: models.ParticipantTaskLink, lang: Optional[st
             "contactName": getattr(contact, "full_name", None) or "",
             "cancelled": getattr(booking.status, "value", booking.status) == "cancelled",
         },
-        "participants": [{"key": p["key"], "name": p["name"]} for p in participants_of(booking, contact)],
+        "participants": [{"key": p["key"], "name": p["name"]} for p in people],
         "stages": stages,
         "responses": responses,
     }
@@ -267,12 +387,17 @@ def save_response(db: Session, link: models.ParticipantTaskLink, payload: dict) 
     if task is None or trip is None or task.trip_id != trip.id:
         raise TaskError("Unknown task")
     stage = task.stage if task.stage in STAGE_KEYS else "registration"
-    if not stage_unlocks(db, booking, tour)[stage]["unlocked"]:
-        raise TaskError("This stage is not open yet")
-    people = {p["key"]: p["name"] for p in participants_of(booking, contact)}
+    people_list = participants_of(booking, contact)
+    people = {p["key"]: p["name"] for p in people_list}
     key = str(payload.get("participantKey") or next(iter(people)))
     if key not in people:
         raise TaskError("Unknown traveller")
+    state = stage_unlocks(db, booking, tour, people=people_list)[stage]
+    if not state["milestone"]:
+        raise TaskError("This stage is not open yet")
+    mine = state["participants"].get(key) or {}
+    if not mine.get("unlocked"):
+        raise TaskError(f"Complete the required tasks of {STAGE_LABELS.get(mine.get('blockedBy'), 'the previous stage')} first")
     row = (
         db.query(models.ParticipantTaskResponse)
         .filter(
@@ -340,13 +465,21 @@ def admin_view(db: Session, trip_id: str) -> dict:
     for b in bookings:
         _trip, tour, contact = booking_context(db, b)
         link = ensure_link(db, b)
-        responses = [_response_dict(r, link.token) for r in _responses(db, b.id)]
+        raw = _responses(db, b.id)
+        responses = [_response_dict(r, link.token) for r in raw]
         people = participants_of(b, contact)
-        unlocks = stage_unlocks(db, b, tour)
-        open_tasks = [t for t in tasks if unlocks[t["stage"]]["unlocked"]]
+        unlocks = stage_unlocks(db, b, tour, tasks=tasks, people=people, responses=raw)
+        open_pairs = [
+            (t, p) for t in tasks for p in people
+            if (unlocks[t["stage"]]["participants"].get(p["key"]) or {}).get("unlocked")
+        ]
         done = sum(
-            1 for t in open_tasks for p in people
+            1 for t, p in open_pairs
             if any(r["taskId"] == t["id"] and r["participantKey"] == p["key"] and r["completed"] for r in responses)
+        )
+        paid = sum(
+            (pay.amount or 0) - (pay.refunded_amount or 0)
+            for pay in db.query(models.Payment).filter(models.Payment.booking_id == b.id, models.Payment.status == "completed").all()
         )
         out.append({
             "bookingId": b.id,
@@ -359,7 +492,14 @@ def admin_view(db: Session, trip_id: str) -> dict:
             "stages": unlocks,
             "notifiedStages": _notified(link),
             "responses": responses,
-            "progress": {"done": done, "total": len(open_tasks) * len(people)},
+            "progress": {"done": done, "total": len(open_pairs)},
+            "blocking": blocking_info(unlocks, tasks, people, b),
+            "payment": {
+                "total": b.total_price or 0,
+                "depositPaid": b.deposit_paid or 0,
+                "paidCompleted": round(paid, 2),
+                "balanceDue": b.balance_due,
+            },
         })
     return {"stages": STAGES, "tasks": tasks, "bookings": out}
 
@@ -411,7 +551,7 @@ def notify_unlocked(db: Session, booking: models.Booking, force: bool = False) -
     variables = {
         "first_name": (getattr(contact, "full_name", "") or "").split(" ")[0],
         "trip_name": trip.title,
-        "departure_date": departure.strftime("%d %b %Y") if departure else "",
+        "departure_date": departure.strftime("%d/%m/%Y") if departure else "",
         "tasks_link": url,
         "tasks_button": reg.button_html(button, url),
         "stage_tasks": reg.bullet_list(stage_titles),
@@ -464,3 +604,10 @@ def on_booking_event(db: Session, booking_id: str) -> None:
     except Exception:  # noqa: BLE001
         db.rollback()
         logger.exception("participant task hook failed for booking %s", booking_id)
+    # CRM: keep the booking's opportunity linked / move it to "Booked" once paid.
+    try:
+        from .crm_links import safe_sync_booking
+
+        safe_sync_booking(db, booking_id)
+    except Exception:  # noqa: BLE001
+        logger.exception("CRM booking hook failed for booking %s", booking_id)

@@ -69,6 +69,16 @@ def _jobs():
         jobs.append(("participant_task_notifications", send_stage_unlock_notifications))
     except Exception:  # noqa: BLE001
         logger.exception("participant task notifications unavailable")
+    # CRM (platform tests 25/11 §3.2/§3.3): sync connected mailboxes that have
+    # "Email sync" on, and (opt-in, CRM_TASK_REMINDER_EMAILS=1) task reminders.
+    try:
+        from .integrations.crm_mail import sync_all_mailboxes
+        from .crm_links import send_task_reminders
+
+        jobs.append(("crm_mail_sync", sync_all_mailboxes))
+        jobs.append(("crm_task_reminders", send_task_reminders))
+    except Exception:  # noqa: BLE001
+        logger.exception("CRM jobs unavailable")
     # Payment / pre-departure reminders normally run from Celery beat (hourly).
     # They never actually sent before (TypeError, fixed in services.py), so
     # running them here too is opt-in: INPROCESS_BOOKING_REMINDERS=1 for

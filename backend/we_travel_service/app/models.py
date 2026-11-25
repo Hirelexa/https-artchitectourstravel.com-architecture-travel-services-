@@ -155,6 +155,9 @@ class Opportunity(Base):
     stage_id         = Column(String, ForeignKey("pipeline_stages.id"))
     source           = Column(String, nullable=True)
     value            = Column(Float, nullable=True)
+    # Owner (platform tests 25/11 §3.1): staff user id, no FK so the column can be
+    # added to existing databases with ALTER TABLE; validated by the API.
+    assigned_to      = Column(String, nullable=True, index=True)
     last_activity_at = Column(DateTime(timezone=True), server_default=func.now())
     created_at       = Column(DateTime(timezone=True), server_default=func.now())
     updated_at       = Column(DateTime(timezone=True), onupdate=func.now())
@@ -179,6 +182,8 @@ class Note(Base):
     __tablename__ = "notes"
     id         = Column(String, primary_key=True, default=generate_uuid)
     contact_id = Column(String, ForeignKey("contacts.id"))
+    # Optional: the opportunity the note was written on (no FK, see Opportunity.assigned_to).
+    opportunity_id = Column(String, nullable=True, index=True)
     body       = Column(Text)
     created_by = Column(String, ForeignKey("users.id"))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
@@ -194,6 +199,12 @@ class CRMTask(Base):
     due_date    = Column(DateTime(timezone=True), nullable=True)
     completed   = Column(Boolean, default=False)
     assigned_to = Column(String, ForeignKey("users.id"), nullable=True)
+    # Platform tests 25/11 §3.2 (no FKs on the added columns, see Opportunity.assigned_to).
+    opportunity_id   = Column(String, nullable=True, index=True)
+    created_by       = Column(String, nullable=True)
+    created_at       = Column(DateTime(timezone=True), server_default=func.now())
+    completed_at     = Column(DateTime(timezone=True), nullable=True)
+    reminder_sent_on = Column(String(10), nullable=True)  # "YYYY-MM-DD" of the last reminder email
 
     contact = relationship("Contact", back_populates="crm_tasks")
 
@@ -204,6 +215,8 @@ class ActivityLog(Base):
     contact_id  = Column(String, ForeignKey("contacts.id"))
     type        = Column(String)
     description = Column(Text)
+    opportunity_id = Column(String, nullable=True, index=True)
+    user_id        = Column(String, nullable=True)
     created_at  = Column(DateTime(timezone=True), server_default=func.now())
 
     contact = relationship("Contact", back_populates="activity_logs")
@@ -260,7 +273,9 @@ class Trip(Base):
 
     destination_rel = relationship("Destination", back_populates="trips")
     packages        = relationship("TripPackage", back_populates="trip", cascade="all, delete")
-    tasks           = relationship("ParticipantTask", back_populates="trip", cascade="all, delete")
+    # Ordered like the admin shows them: stage, then the drag & drop order (platform tests 25/11 #2.1).
+    tasks           = relationship("ParticipantTask", back_populates="trip", cascade="all, delete",
+                                   order_by="[ParticipantTask.stage, ParticipantTask.sort_order, ParticipantTask.title]")
     tours           = relationship("Tour", back_populates="trip")
     itineraries     = relationship("Itinerary", back_populates="trip", cascade="all, delete")
     resources       = relationship("Resource", back_populates="trip")
@@ -322,6 +337,8 @@ class ParticipantTask(Base):
     # text | textarea | file | checkbox | select | date. `options` = JSON list (select).
     task_type    = Column(String(30), default="text")
     options      = Column(Text, nullable=True)
+    # Position inside its stage (admin drag & drop, platform tests 25/11 #2.1).
+    sort_order   = Column(Integer, default=0, nullable=True)
 
     trip = relationship("Trip", back_populates="tasks")
 
@@ -719,6 +736,25 @@ class LibraryBlock(Base):
 
 
 # ════════════════════════════════════════
+#  MEDIA LIBRARY (every file uploaded through POST /upload)
+# ════════════════════════════════════════
+class MediaAsset(Base):
+    __tablename__ = "media_assets"
+    id           = Column(String, primary_key=True, default=generate_uuid)
+    url          = Column(String, nullable=False, index=True)
+    filename     = Column(String, nullable=True)      # original file name
+    content_type = Column(String, nullable=True)
+    kind         = Column(String(20), default="file", index=True)  # image | document | video | file
+    size         = Column(Integer, nullable=True)     # bytes stored
+    width        = Column(Integer, nullable=True)
+    height       = Column(Integer, nullable=True)
+    uploaded_by  = Column(String, ForeignKey("users.id"), nullable=True)
+    created_at   = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+
+    uploader = relationship("User")
+
+
+# ════════════════════════════════════════
 #  ITINERARY DOCUMENTS
 # ════════════════════════════════════════
 class ItineraryDoc(Base):
@@ -939,13 +975,43 @@ class CRMEmailSettings(Base):
     user_id        = Column(String, ForeignKey("users.id"), unique=True)
     provider       = Column(String, nullable=True)
     email_address  = Column(String, nullable=True)
+    # Both tokens are stored encrypted (app/integrations/crm_mail.py) and never returned.
     access_token   = Column(Text, nullable=True)
     refresh_token  = Column(Text, nullable=True)
     is_connected   = Column(Boolean, default=False)
     sync_enabled   = Column(Boolean, default=False)
     last_synced_at = Column(DateTime(timezone=True), nullable=True)
+    token_expires_at = Column(DateTime(timezone=True), nullable=True)
+    last_error     = Column(Text, nullable=True)
     created_at     = Column(DateTime(timezone=True), server_default=func.now())
     updated_at     = Column(DateTime(timezone=True), onupdate=func.now())
+
+
+class CRMEmailMessage(Base):
+    """One email to/from a CRM contact, sent from or synced out of a staff
+    user's connected Gmail / Outlook mailbox (platform tests 25/11 §3.3).
+    Idempotent by (owner, provider, provider message id)."""
+    __tablename__ = "crm_email_messages"
+    __table_args__ = (UniqueConstraint("owner_user_id", "provider", "provider_message_id", name="uq_crm_email_provider_msg"),)
+    id                  = Column(String, primary_key=True, default=generate_uuid)
+    owner_user_id       = Column(String, nullable=False, index=True)
+    provider            = Column(String(20), nullable=False)
+    provider_message_id = Column(String, nullable=False)
+    thread_id           = Column(String, nullable=True, index=True)
+    internet_message_id = Column(String, nullable=True)
+    contact_id          = Column(String, nullable=True, index=True)
+    opportunity_id      = Column(String, nullable=True, index=True)
+    direction           = Column(String(3), nullable=False, default="in")  # "in" | "out"
+    from_address        = Column(String, nullable=True)
+    to_addresses        = Column(Text, nullable=True)   # comma-separated
+    cc_addresses        = Column(Text, nullable=True)
+    subject             = Column(Text, nullable=True)
+    snippet             = Column(Text, nullable=True)
+    body_text           = Column(Text, nullable=True)
+    body_html           = Column(Text, nullable=True)
+    sent_at             = Column(DateTime(timezone=True), nullable=True, index=True)
+    is_read             = Column(Boolean, default=True)
+    created_at          = Column(DateTime(timezone=True), server_default=func.now())
 
 
 # Site-wide marketing stats shown on the public trips site (e.g. "Countries
@@ -1573,7 +1639,7 @@ class MOTTripConfig(Base):
     starting_price          = Column(Float, default=0.0)           # land price per person
     season_months_json      = Column(Text, nullable=True)          # ["April", "May", ...]
     start_weekdays_json     = Column(Text, nullable=True)          # ["Monday", "Wednesday", ...]
-    booking_lead_days       = Column(Integer, default=0)           # min days between today and start
+    booking_lead_days       = Column(Integer, default=90)          # min days between today and start (default 90, platform tests 25/11 #2.15)
     min_pax                 = Column(Integer, default=1)
     max_pax                 = Column(Integer, default=20)
     activity_level          = Column(Enum(ActivityLevel), default=ActivityLevel.MEDIUM)

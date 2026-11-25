@@ -34,7 +34,7 @@ LABELS = {
         "itinerary": "Day-by-day itinerary", "day": "Day", "hotels": "Hotels", "highlights": "Highlights",
         "terms": "Price & terms", "included": "Included", "notIncluded": "Not included",
         "conditions": "Booking conditions", "cancellation": "Cancellation", "onRequest": "On request",
-        "page": "Page",
+        "page": "Page", "termsOnly": "Terms", "transport": "Transport", "leadTime": "Book at least {n} days before departure",
     },
     "es": {
         "programme": "Programa del viaje", "destination": "Destino", "dates": "Fechas",
@@ -42,7 +42,7 @@ LABELS = {
         "itinerary": "Itinerario día a día", "day": "Día", "hotels": "Hoteles", "highlights": "Puntos destacados",
         "terms": "Precio y condiciones", "included": "Incluido", "notIncluded": "No incluido",
         "conditions": "Condiciones de reserva", "cancellation": "Cancelación", "onRequest": "Bajo petición",
-        "page": "Página",
+        "page": "Página", "termsOnly": "Condiciones", "transport": "Transporte", "leadTime": "Reserva con al menos {n} días de antelación",
     },
     "fr": {
         "programme": "Programme du voyage", "destination": "Destination", "dates": "Dates",
@@ -50,7 +50,7 @@ LABELS = {
         "itinerary": "Itinéraire jour par jour", "day": "Jour", "hotels": "Hôtels", "highlights": "Points forts",
         "terms": "Prix et conditions", "included": "Inclus", "notIncluded": "Non inclus",
         "conditions": "Conditions de réservation", "cancellation": "Annulation", "onRequest": "Sur demande",
-        "page": "Page",
+        "page": "Page", "termsOnly": "Conditions", "transport": "Transport", "leadTime": "Réservez au moins {n} jours avant le départ",
     },
 }
 
@@ -284,7 +284,8 @@ def build_programme_pdf(detail: dict, lang: str = "en") -> bytes:
         (L["dates"], None if is_catalogue else detail.get("dates")),
         (L["duration"], detail.get("duration")),
         (L["group"], next((m.get("value") for m in detail.get("meta") or [] if str(m.get("label", "")).lower() == "group size"), None)),
-        (L["price"], detail.get("price") or L["onRequest"]),
+        # Catalogue trips: no price line at all (platform tests 25/11 #1.3).
+        (L["price"], None if is_catalogue else (detail.get("price") or L["onRequest"])),
     ]
     cells = [Paragraph(f"<b>{_text(k).upper()}</b><br/>{_text(v)}", st["fact"]) for k, v in facts if v]
     if cells:
@@ -365,8 +366,22 @@ def build_programme_pdf(detail: dict, lang: str = "en") -> bytes:
     bullet_list(L["hotels"], hotels)
     bullet_list(L["highlights"], detail.get("highlights"))
 
-    story.append(Paragraph(_text(L["terms"]).upper(), st["h2"]))
-    story.append(Paragraph(_text(detail.get("price") or L["onRequest"]), st["price"]))
+    # Trip-level transport options (wizard → Trip Page → Transport, #2.16).
+    transport = []
+    for tr in detail.get("transport") or []:
+        if isinstance(tr, dict) and tr.get("mode"):
+            bits = [str(tr.get("mode")).title(), str(tr.get("departureCity") or "")]
+            if tr.get("price") and not is_catalogue:
+                bits.append(str(tr["price"]))
+            transport.append(" · ".join(b for b in bits if b))
+    bullet_list(L["transport"], transport)
+
+    # Catalogue trips: "Terms" without any price (platform tests 25/11 #1.3).
+    story.append(Paragraph(_text(L["termsOnly"] if is_catalogue else L["terms"]).upper(), st["h2"]))
+    if not is_catalogue:
+        story.append(Paragraph(_text(detail.get("price") or L["onRequest"]), st["price"]))
+    if detail.get("bookingLeadDays") and not is_catalogue:
+        story.append(Paragraph(_text(L["leadTime"].format(n=detail["bookingLeadDays"])), st["body"]))
     if not is_catalogue:
         for dep in detail.get("departures") or []:
             when = dep.get("date")
@@ -376,7 +391,16 @@ def build_programme_pdf(detail: dict, lang: str = "en") -> bytes:
     bullet_list(L["included"], detail.get("included"))
     bullet_list(L["notIncluded"], detail.get("notIncluded"))
     bullet_list(L["conditions"], detail.get("bookingConditions"))
-    bullet_list(L["cancellation"], detail.get("cancellation"))
+    cancellation = detail.get("cancellation") or []
+    if not cancellation:
+        # Booking defaults / the trip's own policy (#2.15).
+        cancellation = [
+            f"{row.get('period')}: {row.get('charge')}" for row in detail.get("cancellationTerms") or []
+            if isinstance(row, dict) and row.get("period")
+        ]
+        if detail.get("cancellationNote"):
+            cancellation.append(str(detail["cancellationNote"]))
+    bullet_list(L["cancellation"], cancellation)
 
     doc.build(story)
     return buf.getvalue()

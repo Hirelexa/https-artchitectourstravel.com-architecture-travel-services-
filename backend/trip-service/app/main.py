@@ -372,6 +372,7 @@ def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, request: Request, ba
         "first_name": inquiry_in.firstName, "last_name": inquiry_in.lastName,
         "email": inquiry_in.email, "phone": inquiry_in.phone, "inquiry_type": inquiry_in.inquiryType,
         "destination": inquiry_in.destination, "group_size": inquiry_in.groupSize,
+        "preferred_date": inquiry_in.preferredDate,
         "language": inquiry_in.language, "message": inquiry_in.message, "source": "Trips Portal Inquiry",
     })
 

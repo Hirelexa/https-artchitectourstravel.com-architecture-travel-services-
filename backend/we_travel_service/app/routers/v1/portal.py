@@ -7,29 +7,7 @@ from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
-from typing import List
-
-_GOOGLE_CLIENT_ID     = os.getenv("GOOGLE_CLIENT_ID", "")
-_GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
-_MS_CLIENT_ID         = os.getenv("MICROSOFT_CLIENT_ID", "")
-_MS_CLIENT_SECRET     = os.getenv("MICROSOFT_CLIENT_SECRET", "")
-_BACKEND_URL          = os.getenv("APP_URL", "http://localhost:8000")
-_FRONTEND_URL         = os.getenv("FRONTEND_URL", "http://localhost:5173")
-
-
-def _post_json(url: str, data: dict) -> dict:
-    body = urllib.parse.urlencode(data).encode()
-    req = urllib.request.Request(url, data=body, method="POST")
-    req.add_header("Content-Type", "application/x-www-form-urlencoded")
-    with urllib.request.urlopen(req, timeout=10) as r:
-        return _json.loads(r.read())
-
-
-def _get_json(url: str, token: str) -> dict:
-    req = urllib.request.Request(url)
-    req.add_header("Authorization", f"Bearer {token}")
-    with urllib.request.urlopen(req, timeout=10) as r:
-        return _json.loads(r.read())
+from typing import List, Optional
 
 from ...db_config import get_db
 from ... import schemas
@@ -541,8 +519,17 @@ def regenerate_api_key(
 
 
 # ════════════════════════════════════════
-#  CRM EMAIL SETTINGS
+#  CRM EMAIL SETTINGS (platform tests 25/11 §3.3 — see app/integrations/crm_mail.py)
 # ════════════════════════════════════════
+def _ces_out(row) -> schemas.CRMEmailSettingsResponse:
+    from ...integrations import crm_mail
+
+    out = schemas.CRMEmailSettingsResponse.model_validate(row)
+    out.gmail_configured = crm_mail.provider_configured("gmail")
+    out.outlook_configured = crm_mail.provider_configured("outlook")
+    return out
+
+
 @router.get("/crm-email", response_model=schemas.CRMEmailSettingsResponse)
 def get_crm_email_settings(
     db: Session = Depends(get_db),
@@ -551,7 +538,7 @@ def get_crm_email_settings(
     ces = CRMEmailSettingsCRUD.get_by_user(db, current_user.id)
     if not ces:
         ces = CRMEmailSettingsCRUD.upsert(db, current_user.id, {})
-    return ces
+    return _ces_out(ces)
 
 
 @router.put("/crm-email", response_model=schemas.CRMEmailSettingsResponse)
@@ -560,7 +547,12 @@ def update_crm_email_settings(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("admin", "manager", "staff")),
 ):
-    return CRMEmailSettingsCRUD.upsert(db, current_user.id, data.model_dump(exclude_none=True))
+    # Only the sync preference: tokens / mailbox / connection state are set by
+    # the OAuth callback alone and never accepted from the browser.
+    changes = {}
+    if data.sync_enabled is not None:
+        changes["sync_enabled"] = bool(data.sync_enabled)
+    return _ces_out(CRMEmailSettingsCRUD.upsert(db, current_user.id, changes))
 
 
 @router.delete("/crm-email/disconnect", response_model=schemas.CRMEmailSettingsResponse)
@@ -568,10 +560,31 @@ def disconnect_crm_email(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("admin", "manager", "staff")),
 ):
-    ces = CRMEmailSettingsCRUD.disconnect(db, current_user.id)
+    from ...integrations import crm_mail
+
+    ces = crm_mail.disconnect(db, current_user.id)
     if not ces:
         raise HTTPException(status_code=404, detail="CRM email settings not found")
-    return ces
+    return _ces_out(ces)
+
+
+@router.post("/crm-email/sync")
+def sync_crm_email_now(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("admin", "manager", "staff")),
+):
+    """"Sync now": recent messages of the connected mailbox that involve a CRM contact."""
+    from ...integrations import crm_mail
+
+    row = CRMEmailSettingsCRUD.get_by_user(db, current_user.id)
+    try:
+        if row is None or not row.is_connected:
+            raise crm_mail.MailNotConnected("Connect your Gmail or Outlook mailbox first")
+        result = crm_mail.sync_mailbox(db, row)
+    except crm_mail.MailError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc))
+    db.refresh(row)
+    return {**result, "settings": _ces_out(row)}
 
 
 # ════════════════════════════════════════
@@ -580,98 +593,45 @@ def disconnect_crm_email(
 @router.get("/crm-email/oauth/{provider}")
 def initiate_crm_oauth(
     provider: str,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_roles("admin", "manager", "staff")),
 ):
-    if provider == "gmail":
-        if not _GOOGLE_CLIENT_ID:
-            raise HTTPException(
-                status_code=503,
-                detail="Gmail OAuth is not configured. Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to your .env file.",
-            )
-        params = urllib.parse.urlencode({
-            "client_id": _GOOGLE_CLIENT_ID,
-            "redirect_uri": f"{_BACKEND_URL}/api/v1/portal/crm-email/oauth/gmail/callback",
-            "response_type": "code",
-            "scope": "https://www.googleapis.com/auth/gmail.modify https://www.googleapis.com/auth/userinfo.email",
-            "access_type": "offline",
-            "state": current_user.id,
-            "prompt": "consent",
-        })
-        return {"auth_url": f"https://accounts.google.com/o/oauth2/v2/auth?{params}"}
+    from ...integrations import crm_mail
 
-    if provider == "outlook":
-        if not _MS_CLIENT_ID:
-            raise HTTPException(
-                status_code=503,
-                detail="Outlook OAuth is not configured. Add MICROSOFT_CLIENT_ID and MICROSOFT_CLIENT_SECRET to your .env file.",
-            )
-        params = urllib.parse.urlencode({
-            "client_id": _MS_CLIENT_ID,
-            "redirect_uri": f"{_BACKEND_URL}/api/v1/portal/crm-email/oauth/outlook/callback",
-            "response_type": "code",
-            "scope": "offline_access Mail.ReadWrite User.Read",
-            "state": current_user.id,
-        })
-        return {"auth_url": f"https://login.microsoftonline.com/common/oauth2/v2.0/authorize?{params}"}
-
-    raise HTTPException(status_code=400, detail="Unknown provider. Use 'gmail' or 'outlook'.")
+    try:
+        return {"auth_url": crm_mail.auth_url(provider, current_user.id), "redirect_uri": crm_mail.redirect_uri(provider)}
+    except crm_mail.MailError as exc:
+        raise HTTPException(status_code=400 if provider not in crm_mail.PROVIDERS else exc.status, detail=str(exc))
 
 
-@router.get("/crm-email/oauth/gmail/callback")
-def gmail_oauth_callback(
-    code: str = Query(...),
-    state: str = Query(...),
+@router.get("/crm-email/oauth/{provider}/callback")
+def crm_oauth_callback(
+    provider: str,
+    code: Optional[str] = Query(None),
+    state: Optional[str] = Query(None),
+    error: Optional[str] = Query(None),
+    error_description: Optional[str] = Query(None),
     db: Session = Depends(get_db),
 ):
-    try:
-        tokens = _post_json("https://oauth2.googleapis.com/token", {
-            "code": code,
-            "client_id": _GOOGLE_CLIENT_ID,
-            "client_secret": _GOOGLE_CLIENT_SECRET,
-            "redirect_uri": f"{_BACKEND_URL}/api/v1/portal/crm-email/oauth/gmail/callback",
-            "grant_type": "authorization_code",
-        })
-        userinfo = _get_json("https://www.googleapis.com/oauth2/v2/userinfo", tokens["access_token"])
-        CRMEmailSettingsCRUD.upsert(db, state, {
-            "provider": "gmail",
-            "email_address": userinfo.get("email"),
-            "access_token": tokens.get("access_token"),
-            "refresh_token": tokens.get("refresh_token"),
-            "is_connected": True,
-            "sync_enabled": True,
-        })
-        return RedirectResponse(f"{_FRONTEND_URL}/account?crm=connected&provider=gmail")
-    except Exception:
-        return RedirectResponse(f"{_FRONTEND_URL}/account?crm=error")
+    """Provider redirect target. Always sends the browser back to the admin
+    (Account → CRM Email Settings) with ?crm=connected or ?crm=error&reason=…"""
+    from ...integrations import crm_mail
 
-
-@router.get("/crm-email/oauth/outlook/callback")
-def outlook_oauth_callback(
-    code: str = Query(...),
-    state: str = Query(...),
-    db: Session = Depends(get_db),
-):
+    if provider not in crm_mail.PROVIDERS:
+        return RedirectResponse(crm_mail.admin_url(crm="error", reason="Unknown email provider"))
+    if error or not code:
+        reason = error_description or error or "The sign-in was cancelled"
+        if error == "access_denied":
+            reason = "Access was not granted — the mailbox was not connected"
+        return RedirectResponse(crm_mail.admin_url(crm="error", provider=provider, reason=reason[:200]))
     try:
-        tokens = _post_json("https://login.microsoftonline.com/common/oauth2/v2.0/token", {
-            "code": code,
-            "client_id": _MS_CLIENT_ID,
-            "client_secret": _MS_CLIENT_SECRET,
-            "redirect_uri": f"{_BACKEND_URL}/api/v1/portal/crm-email/oauth/outlook/callback",
-            "grant_type": "authorization_code",
-            "scope": "offline_access Mail.ReadWrite User.Read",
-        })
-        userinfo = _get_json("https://graph.microsoft.com/v1.0/me", tokens["access_token"])
-        CRMEmailSettingsCRUD.upsert(db, state, {
-            "provider": "outlook",
-            "email_address": userinfo.get("userPrincipalName") or userinfo.get("mail"),
-            "access_token": tokens.get("access_token"),
-            "refresh_token": tokens.get("refresh_token"),
-            "is_connected": True,
-            "sync_enabled": True,
-        })
-        return RedirectResponse(f"{_FRONTEND_URL}/account?crm=connected&provider=outlook")
-    except Exception:
-        return RedirectResponse(f"{_FRONTEND_URL}/account?crm=error")
+        crm_mail.complete_connect(db, provider, code, state or "")
+    except crm_mail.MailError as exc:
+        db.rollback()
+        return RedirectResponse(crm_mail.admin_url(crm="error", provider=provider, reason=str(exc)[:200]))
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        return RedirectResponse(crm_mail.admin_url(crm="error", provider=provider, reason="Unexpected error while connecting"))
+    return RedirectResponse(crm_mail.admin_url(crm="connected", provider=provider))
 
 
 # ════════════════════════════════════════

@@ -93,6 +93,18 @@ def _lang2(lang: str | None) -> str:
         return "en"
 
 
+def _fmt_dmy(value) -> str:
+    """date / datetime / 'YYYY-MM-DD…' → 'DD/MM/YYYY' (the calendar day as given); '' if empty."""
+    if value in (None, ""):
+        return ""
+    if hasattr(value, "year") and hasattr(value, "day"):
+        return f"{value.day:02d}/{value.month:02d}/{value.year:04d}"
+    text = str(value).strip()
+    if len(text) >= 10 and text[4] == "-" and text[7] == "-":
+        return f"{text[8:10]}/{text[5:7]}/{text[0:4]}"
+    return text
+
+
 def send_team_notification(inquiry: dict, lang: str | None = None) -> bool:
     """New contact-form enquiry → the team inbox (TEAM_NOTIFICATION_EMAIL,
     default info@artchitectours.com). Client feedback 02/11 #13."""
@@ -114,12 +126,18 @@ def send_team_notification(inquiry: dict, lang: str | None = None) -> bool:
             ("Name", f"{inquiry.get('first_name') or ''} {inquiry.get('last_name') or ''}".strip()),
             ("Email", inquiry.get("email")), ("Phone", inquiry.get("phone")),
             ("Type", inquiry.get("inquiry_type")), ("Destination", inquiry.get("destination")),
+            # DD/MM/YYYY (client feedback 25/11 #2.4); empty rows are skipped.
+            ("Preferred date", _fmt_dmy(inquiry.get("preferred_date"))),
             ("Group size", inquiry.get("group_size")), ("Language", inquiry.get("language")),
             ("Source", inquiry.get("source")),
         ])
     except Exception:
         table = ""
-    variables = {**{k: ("" if v is None else v) for k, v in inquiry.items()}, "details_table": table}
+    variables = {
+        **{k: ("" if v is None else v) for k, v in inquiry.items()},
+        "preferred_date": _fmt_dmy(inquiry.get("preferred_date")),
+        "details_table": table,
+    }
     # The team reads these in English unless TEAM_NOTIFICATION_LANG says otherwise.
     sent = False
     for to in recipients:
