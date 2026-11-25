@@ -218,7 +218,8 @@ def company() -> dict:
 def upcoming_reminders(db: Session, days: int = 60) -> list:
     """Bookings that would get a payment or pre-departure reminder in the next
     ``days`` days, with the date it would be sent (same rules as the senders in
-    services.EmailService: balance due 30 days before departure, reminder 7 days
+    services.EmailService: balance due on the booking's balance_due_date — departure
+    − booking.balanceDueDays, never before the booking date — reminder 7 days
     before that; pre-departure 7 days before departure)."""
     today = date.today()
     horizon = today + timedelta(days=days)
@@ -251,7 +252,12 @@ def upcoming_reminders(db: Session, days: int = 60) -> list:
             "currency": "EUR",
         }
         if (b.balance_due or 0) > 0:
-            due = dep - timedelta(days=30)
+            # cf261126 payments: the stored balance due date, not a fixed 30 days.
+            due = getattr(b, "balance_due_date", None) or compute_balance_due_date(
+                dep, b.created_at.date() if getattr(b, "created_at", None) else None, db
+            )
+            if isinstance(due, datetime):
+                due = due.date()
             send_on = due - timedelta(days=7)
             if today <= send_on <= horizon:
                 ref = f"regular-balance-{b.id}-{due.strftime('%Y%m%d')}"
