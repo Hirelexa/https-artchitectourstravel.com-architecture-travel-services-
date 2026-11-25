@@ -741,11 +741,12 @@ async def lifespan(app: FastAPI):
         print(f"[Warning] Failed to seed Make Your Own Trip catalogue: {e}")
 
     try:
-        from backend.we_travel_service.seed import seed_cms_pages, seed_sample_payment_links
+        from backend.we_travel_service.seed import seed_cms_pages, remove_sample_payment_links
         seed_cms_pages()
-        seed_sample_payment_links()
+        # No invented payment links: remove the demo rows older starts created.
+        remove_sample_payment_links()
     except Exception as e:
-        print(f"[Warning] Failed to seed we_travel CMS pages/sample payment links: {e}")
+        print(f"[Warning] Failed to seed we_travel CMS pages/remove sample payment links: {e}")
 
     # 4. Brevo Services Initialization
     try:
