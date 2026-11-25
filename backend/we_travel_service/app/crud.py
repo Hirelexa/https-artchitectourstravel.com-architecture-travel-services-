@@ -2009,6 +2009,32 @@ class PaymentLinkCRUD:
         return link
 
     @staticmethod
+    def _sync_payer_contact(db: Session, link: models.PaymentLink) -> None:
+        """Add the payer to Database -> Contacts (name, email, phone), like the
+        website bookings and inquiries do. No marketing consent is granted.
+        Runs after the payment is committed and never raises."""
+        email = (link.client_email or "").strip()
+        if not email:
+            return
+        try:
+            from backend.brevo_services.app.identity import resolve_or_create_contact
+
+            parts = (link.client_name or "").strip().split(None, 1)
+            with db.begin_nested():
+                resolve_or_create_contact(
+                    db,
+                    email,
+                    first_name=parts[0] if parts else None,
+                    last_name=parts[1] if len(parts) > 1 else None,
+                    phone=(link.client_phone or "").strip() or None,
+                    source="Payment link",
+                )
+            db.commit()
+        except Exception as contact_err:  # noqa: BLE001 — the payment is already saved
+            db.rollback()
+            print(f"[Warning] Could not add the payer of payment link {link.id} to contacts: {contact_err}")
+
+    @staticmethod
     def mark_paid(
         db: Session,
         link: models.PaymentLink,
@@ -2070,6 +2096,7 @@ class PaymentLinkCRUD:
 
         db.commit()
         db.refresh(link)
+        PaymentLinkCRUD._sync_payer_contact(db, link)
         if booking is not None:
             # Unlocks payment-gated participant-task stages and syncs the CRM
             # opportunity, as for an admin-recorded payment. Never raises.
