@@ -539,6 +539,13 @@ async def lifespan(app: FastAPI):
         except Exception as _fb_mig_err:
             print(f"[Warning] Feedback 26/11 schema migration failed: {_fb_mig_err}")
 
+        # cf261126 users: legacy "manager" role -> "staff", users.invite_pending
+        try:
+            from backend.we_travel_service.app.users_roles_migrations import run_users_roles_migrations
+            run_users_roles_migrations(wetravel_engine)
+        except Exception as _users_mig_err:
+            print(f"[Warning] cf261126 users migration failed: {_users_mig_err}")
+
         # Migration to add new metadata columns to trips
         try:
             with wetravel_engine.begin() as conn:

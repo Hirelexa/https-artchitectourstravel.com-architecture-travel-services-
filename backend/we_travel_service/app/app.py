@@ -214,6 +214,14 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[Warning] Feedback 26/11 schema migration failed: {e}")
 
+    # cf261126 users: legacy "manager" role -> "staff" (Staff User), and
+    # users.invite_pending for invitations. Idempotent, one transaction each.
+    try:
+        from .users_roles_migrations import run_users_roles_migrations
+        run_users_roles_migrations(engine)
+    except Exception as e:
+        print(f"[Warning] cf261126 users migration failed: {e}")
+
     # Backfill latitude/longitude on destinations that predate those columns,
     # using the curated seed table. Destinations created after this point are
     # geocoded live in DestinationService.create_destination instead.
@@ -394,10 +402,16 @@ os.makedirs(settings.UPLOAD_DIR, exist_ok=True)
 app.mount("/uploads", StaticFiles(directory=settings.UPLOAD_DIR), name="uploads")
 
 # Client feedback 27/10 B1: every write on admin routers needs an Admin Portal
-# login (admin / manager / staff role); reads are unchanged.
+# login (admin / manager / staff role).
+# cf261126 users (U3): reads too: a request carrying a token must come from a
+# staff user, so customer / guide / supplier logins can't read admin data.
+# Anonymous reads still reach the endpoint, because the public websites read
+# trips, CMS pages/forms/posts, site reviews and site stats without a login
+# (see staff_for_admin_api). The name _STAFF_WRITES is kept to keep this diff
+# small.
 from fastapi import Depends as _Depends
-from .middleware.auth import staff_for_writes as _staff_for_writes
-_STAFF_WRITES = [_Depends(_staff_for_writes)]
+from .middleware.auth import staff_for_admin_api as _staff_for_admin_api
+_STAFF_WRITES = [_Depends(_staff_for_admin_api)]
 
 app.include_router(auth.router,      prefix="/api/v1/auth",       tags=["Auth"])
 app.include_router(crm.router,       prefix="/api/v1",            tags=["CRM"], dependencies=_STAFF_WRITES)
@@ -432,11 +446,16 @@ app.include_router(site_reviews.router,    prefix="/api/v1/site-reviews",   tags
 from .routers.v1 import email_templates as email_templates_router, leads as leads_router, participant_tasks as participant_tasks_router
 from .routers.v1 import site_settings as site_settings_router
 from .middleware.auth import require_staff as _require_staff
+from .middleware.auth import require_master as _require_master, staff_read_master_write as _staff_read_master_write
 # Admin-only routers: reads AND writes need an Admin Portal login.
 _STAFF_ONLY = [_Depends(_require_staff)]
-app.include_router(email_templates_router.router, prefix="/api/v1/email-templates", tags=["Email templates"], dependencies=_STAFF_ONLY)
+# cf261126 users (U1): Email Templates are Master User only; Site Settings are
+# read by any staff page (booking / reviews settings) but written by a Master.
+_MASTER_ONLY = [_Depends(_require_master)]
+_SETTINGS_GUARD = [_Depends(_staff_read_master_write)]
+app.include_router(email_templates_router.router, prefix="/api/v1/email-templates", tags=["Email templates"], dependencies=_MASTER_ONLY)
 app.include_router(leads_router.router,           prefix="/api/v1/leads",           tags=["Leads"], dependencies=_STAFF_ONLY)
-app.include_router(site_settings_router.router,   prefix="/api/v1/settings",        tags=["Site settings"], dependencies=_STAFF_ONLY)
+app.include_router(site_settings_router.router,   prefix="/api/v1/settings",        tags=["Site settings"], dependencies=_SETTINGS_GUARD)
 app.include_router(participant_tasks_router.admin_router,  prefix="/api/v1/trips",                 tags=["Participant tasks"], dependencies=_STAFF_ONLY)
 app.include_router(participant_tasks_router.public_router, prefix="/api/v1/public/participant-tasks", tags=["Participant tasks (public)"])
 app.include_router(resources.router,       prefix="/api/v1/resources",      tags=["Resources"], dependencies=_STAFF_WRITES)

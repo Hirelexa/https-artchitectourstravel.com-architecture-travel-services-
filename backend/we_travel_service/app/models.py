@@ -104,6 +104,8 @@ class User(Base):
     # area, e.g. {"dashboard": {...}, "contactsColumns": [...]}. JSONB on
     # Postgres (plain JSON elsewhere, for the SQLite test harness).
     preferences     = Column(JSON().with_variant(JSONB(), "postgresql"), nullable=True, default=dict)
+    # cf261126 users (U5): invited by a Master User, password not set yet.
+    invite_pending  = Column(Boolean, nullable=True, default=False)
 
 
 class Session(Base):

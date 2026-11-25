@@ -43,6 +43,49 @@ class UserCRUD:
     def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.User]:
         return db.query(models.User).offset(skip).limit(limit).all()
 
+    # cf261126 users (U2): the Users page lists Admin Portal accounts only
+    # (Master User = admin, Staff User = staff / legacy manager), never the
+    # customers, guides or suppliers created by bookings and the portals.
+    STAFF_ROLE_MEMBERS = (models.UserRole.ADMIN, models.UserRole.MANAGER, models.UserRole.STAFF)
+
+    @staticmethod
+    def _staff_query(db: Session, search: Optional[str] = None):
+        q = db.query(models.User).filter(models.User.role.in_(UserCRUD.STAFF_ROLE_MEMBERS))
+        term = (search or "").strip()
+        if term:
+            like = f"%{term}%"
+            q = q.filter(
+                models.User.email.ilike(like)
+                | models.User.full_name.ilike(like)
+                | models.User.first_name.ilike(like)
+                | models.User.last_name.ilike(like)
+            )
+        return q
+
+    @staticmethod
+    def get_staff(db: Session, skip: int = 0, limit: int = 50, search: Optional[str] = None) -> List[models.User]:
+        return (
+            UserCRUD._staff_query(db, search)
+            .order_by(models.User.created_at.asc(), models.User.email.asc())
+            .offset(skip)
+            .limit(limit)
+            .all()
+        )
+
+    @staticmethod
+    def count_staff(db: Session, search: Optional[str] = None) -> int:
+        return UserCRUD._staff_query(db, search).count()
+
+    @staticmethod
+    def count_active_masters(db: Session, exclude_id: Optional[str] = None) -> int:
+        q = db.query(models.User).filter(
+            models.User.role == models.UserRole.ADMIN,
+            models.User.is_active.is_(True),
+        )
+        if exclude_id:
+            q = q.filter(models.User.id != exclude_id)
+        return q.count()
+
     @staticmethod
     def create(db: Session, email: str, hashed_password: str, role: str = "customer", full_name: Optional[str] = None) -> models.User:
         user = models.User(email=email, hashed_password=hashed_password, role=role, full_name=full_name)
