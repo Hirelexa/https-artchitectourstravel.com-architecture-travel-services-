@@ -189,6 +189,29 @@ def get_admin_balance(
     }
 
 
+# 1b. Payment methods administration (client feedback 26/11) — Master user only.
+# Switches + bank-transfer details; gateway secrets stay in env vars and are only
+# reported as configured true/false.
+@router.get("/admin/payment-methods", response_model=schemas.PaymentMethodsSettingsResponse)
+def get_payment_methods(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    from ... import payment_settings
+    return payment_settings.admin_view(payment_settings.get_or_create_row(db))
+
+
+@router.put("/admin/payment-methods", response_model=schemas.PaymentMethodsSettingsResponse)
+def save_payment_methods(
+    data: schemas.PaymentMethodsSettingsUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    from ... import payment_settings
+    row = payment_settings.update(db, data.model_dump(exclude_unset=True))
+    return payment_settings.admin_view(row)
+
+
 # 2. Business Payments Submodule
 @router.get("/admin/business-payments", response_model=List[schemas.BusinessPaymentResponse])
 def list_business_payments(
@@ -213,6 +236,7 @@ def list_business_payments(
             "stripe_payment_intent_id": getattr(p, "stripe_payment_intent_id", None) or p.provider_ref,
             "receipt_url": getattr(p, "receipt_url", None),
             "refund_status": getattr(p, "refund_status", "none") or "none",
+            "paid_at": getattr(p, "paid_at", None),
         })
     return res
 
