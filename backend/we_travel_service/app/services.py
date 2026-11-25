@@ -2390,129 +2390,392 @@ def _resolve_trip_metadata_dates(trip):
 # ════════════════════════════════════════
 #  ANALYTICS SERVICE
 # ════════════════════════════════════════
+# Client feedback 26/11 (dashboard D4): every figure on the admin dashboard
+# comes from stored records — nothing is parsed out of inquiry messages and
+# nothing is estimated.
+#  - Revenue = money actually received: we_travel.payments in a paid status
+#    (crud.PAID_STATUSES) net of refunds, plus paid MOT instalments
+#    (mot_payment_schedules.status = PAID; MOT never writes `payments` rows).
+#    It is reported per currency and dated by paid_at.
+#  - Bookings = regular bookings + MOT bookings. Web-form inquiries are not
+#    bookings and are never counted.
+_DASHBOARD_DEACTIVATED_TRIP_STATUSES = {"archived", "cancelled", "deactivated"}
+_DASHBOARD_TRIP_TYPE_TO_STATUS = {"open": "active", "past": "past", "catalogue": "upcoming"}
+
+
+def _dashboard_aware(value):
+    """The value as an aware UTC datetime (a naive value is taken as UTC), so
+    dates stored at UTC midnight serialise as "...T00:00:00+00:00"."""
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        return value.astimezone(timezone.utc) if value.tzinfo else value.replace(tzinfo=timezone.utc)
+    if isinstance(value, date):
+        return datetime(value.year, value.month, value.day, tzinfo=timezone.utc)
+    return None
+
+
+def _dashboard_iso(value):
+    value = _dashboard_aware(value)
+    return value.isoformat() if value else None
+
+
+def _dashboard_currency(value) -> str:
+    # Same convention as PaymentAdminView (the Payments page): a row stored
+    # without a currency is shown as EUR.
+    return (str(value or "").strip().upper() or "EUR")[:8]
+
+
 class AnalyticsService:
     @staticmethod
     def get_dashboard_stats(db: Session) -> dict:
-        from sqlalchemy import func as sqlfunc
-
-        total_bookings = db.query(models.Booking).count()
-        confirmed = db.query(models.Booking).filter(models.Booking.status == models.BookingStatus.CONFIRMED).count()
-        pending = db.query(models.Booking).filter(models.Booking.status == models.BookingStatus.PENDING).count()
-        cancelled = db.query(models.Booking).filter(models.Booking.status == models.BookingStatus.CANCELLED).count()
-        stored_completed = db.query(models.Booking).filter(models.Booking.status == models.BookingStatus.COMPLETED).count()
-
-        # Check tour form inquiries for additional tour bookings
-        tour_inquiry_bookings = 0
-        try:
-            inquiries = db.execute(text("SELECT id, message, status FROM tours.inquiries")).fetchall()
-            for i in inquiries:
-                msg = str(i[1] or "")
-                st = str(i[2] or "").lower()
-                if "TOUR BOOKING DETAILS" in msg or "Booking ID:" in msg or "Payment Method:" in msg:
-                    tour_inquiry_bookings += 1
-                    if st == "confirmed":
-                        confirmed += 1
-                    elif st == "completed":
-                        stored_completed += 1
-                    elif st == "cancelled":
-                        cancelled += 1
-                    else:
-                        pending += 1
-        except Exception:
-            pass
-
-        total_bookings += tour_inquiry_bookings
-
-        revenue_row = db.query(sqlfunc.coalesce(sqlfunc.sum(models.Payment.amount), 0)).filter(
-            models.Payment.status == "completed"
-        ).scalar()
-        revenue_eur_row = db.query(sqlfunc.coalesce(sqlfunc.sum(models.Payment.amount), 0)).filter(
-            models.Payment.status == "completed",
-            models.Payment.currency == "EUR",
-        ).scalar()
-
-        # A CONFIRMED booking is "scheduled" while its tour's departure is still ahead,
-        # and effectively "completed" once the departure date has passed.
-        now = datetime.utcnow()
-        confirmed_tour_join = db.query(models.Booking).join(
-            models.Tour, models.Booking.tour_id == models.Tour.id
-        ).filter(models.Booking.status == models.BookingStatus.CONFIRMED)
-        scheduled = confirmed_tour_join.filter(
-            (models.Tour.departure_date.is_(None)) | (models.Tour.departure_date >= now)
-        ).count()
-        confirmed_past_departure = confirmed_tour_join.filter(
-            models.Tour.departure_date.isnot(None), models.Tour.departure_date < now
-        ).count()
-        completed = stored_completed + confirmed_past_departure
-
+        """GET /analytics/dashboard. Keeps the legacy DashboardStats keys (the
+        Reports page reads total_bookings / confirmed_bookings / total_revenue)
+        and adds the real per-currency revenue, MOT bookings, upcoming
+        departures and the latest transactions."""
         from sqlalchemy.orm import joinedload
+        from .crud import _status_key, trip_type_of
 
-        now_aware = datetime.now(timezone.utc)
-        non_draft_trips = db.query(models.Trip).options(joinedload(models.Trip.tours)).filter(
-            models.Trip.status.notin_([
-                models.TripStatus.DRAFT,
-                models.TripStatus.ARCHIVED,
-                models.TripStatus.CANCELLED,
-            ])
-        ).all()
+        now = datetime.now(timezone.utc)
+        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
 
-        active_trips = 0
-        for trip in non_draft_trips:
-            start, end = trip.start_date, trip.end_date
-            if not start:
-                scheduled_tours = sorted(
-                    (t for t in trip.tours if t.departure_date and t.status != "cancelled"),
-                    key=lambda t: t.departure_date,
-                )
-                if scheduled_tours:
-                    start = scheduled_tours[0].departure_date
-                    end = scheduled_tours[0].return_date or start
-            if not start:
-                start, end = _resolve_trip_metadata_dates(trip)
-            if not start:
-                active_trips += 1
-                continue
-            end = end or start
-            if end < now_aware:
-                continue
-            is_ongoing = start <= now_aware <= end
-            is_this_month = start.year == now_aware.year and start.month == now_aware.month
-            if is_ongoing or is_this_month or start > now_aware:
-                active_trips += 1
+        trips = db.query(models.Trip).options(joinedload(models.Trip.tours)).all()
+        trip_info = {}
+        for trip in trips:
+            meta = _parse_trip_metadata(trip)
+            status_key = _status_key(trip)
+            trip_type = trip_type_of(trip, meta)
+            if status_key == "draft":
+                effective = "draft"
+            elif status_key in _DASHBOARD_DEACTIVATED_TRIP_STATUSES:
+                effective = "archived"
+            else:
+                effective = _DASHBOARD_TRIP_TYPE_TO_STATUS.get(trip_type, "upcoming")
+            trip_info[trip.id] = {
+                "kind": "tour" if str(meta.get("tripType") or "").strip().lower() == "tour" else "trip",
+                "status": effective,
+                "trip_type": trip_type,
+            }
 
-        total_destinations = db.query(models.Destination).count()
-        tour_destinations = db.query(models.Destination).filter(
-            models.Destination.destination_type == "tours"
-        ).count()
-        trip_destinations = total_destinations - tour_destinations
+        # Active trips: the Trips page's "Active" (Open) tab — a dated trip that
+        # is neither draft nor deactivated, tour-type products excluded.
+        active_trips = sum(
+            1 for info in trip_info.values()
+            if info["kind"] != "tour" and info["status"] == "active"
+        )
 
-        # Trip bookings vs Tour bookings
-        trip_bookings = db.query(models.Booking).join(
-            models.Tour, models.Booking.tour_id == models.Tour.id
-        ).filter(
-            models.Tour.trip_id.isnot(None)
-        ).count()
-        tour_bookings = total_bookings - trip_bookings
+        bookings = AnalyticsService._dashboard_bookings(db, now, trip_info)
+        revenue = AnalyticsService._dashboard_revenue(db, now)
+        destinations = AnalyticsService._dashboard_destinations(db)
 
-        return {
-            "total_bookings": total_bookings,
-            "confirmed_bookings": confirmed,
-            "pending_bookings": pending,
-            "cancelled_bookings": cancelled,
-            "completed_bookings": completed,
-            "scheduled_bookings": scheduled,
-            "total_revenue": float(revenue_row),
-            "total_revenue_eur": float(revenue_eur_row),
+        eur = next((r for r in revenue if r["currency"] == "EUR"), None)
+        result = {
+            **bookings,
+            # Legacy keys: total_revenue sums every currency (kept for the
+            # Reports page); the dashboard uses revenue_by_currency.
+            "total_revenue": round(sum(r["total"] for r in revenue), 2),
+            "total_revenue_eur": eur["total"] if eur else 0.0,
+            "revenue_currency": revenue[0]["currency"] if revenue else None,
+            "revenue_by_currency": revenue,
             "total_contacts": db.query(models.Contact).count(),
             "total_tours": db.query(models.Tour).count(),
-            "total_trips": db.query(models.Trip).count(),
+            "total_trips": len(trips),
             "active_trips": active_trips,
-            "total_destinations": total_destinations,
-            "trip_destinations": trip_destinations,
-            "tour_destinations": tour_destinations,
+            **destinations,
+            "upcoming_departures": AnalyticsService._dashboard_upcoming_departures(
+                trips, trip_info, today_start
+            ),
+            "recent_transactions": AnalyticsService._dashboard_recent_transactions(db),
+            "generated_at": now,
+        }
+        return result
+
+    @staticmethod
+    def _dashboard_bookings(db: Session, now: datetime, trip_info: dict) -> dict:
+        """Regular + MOT booking counts and the status distribution.
+
+        Regular: CONFIRMED is "scheduled" while its departure is ahead (or has
+        no departure) and "completed" once it has passed; COMPLETED is
+        completed. MOT: cancelled or declined → cancelled; paid (deposit or
+        full) and approved by an operator → scheduled/completed by start date;
+        anything else (reserved, awaiting payment or approval) → pending.
+        Legacy MOT drafts (never checked out) are not bookings."""
+        dist = {"scheduled": 0, "completed": 0, "pending": 0, "cancelled": 0}
+        confirmed = 0
+        trip_bookings = 0
+        tour_bookings = 0
+
+        rows = (
+            db.query(models.Booking.status, models.Tour.departure_date, models.Tour.trip_id)
+            .outerjoin(models.Tour, models.Booking.tour_id == models.Tour.id)
+            .all()
+        )
+        for status_value, departure, trip_id in rows:
+            if (trip_info.get(trip_id) or {}).get("kind") == "tour":
+                tour_bookings += 1
+            else:
+                trip_bookings += 1
+            st = str(getattr(status_value, "value", status_value) or "").lower()
+            if st == "cancelled":
+                dist["cancelled"] += 1
+            elif st == "completed":
+                dist["completed"] += 1
+            elif st == "confirmed":
+                confirmed += 1
+                dep = _dashboard_aware(departure)
+                dist["completed" if dep and dep < now else "scheduled"] += 1
+            else:
+                dist["pending"] += 1
+
+        mot_rows = (
+            db.query(models.MOTBooking.status, models.MOTBooking.approval_status, models.MOTBooking.start_date)
+            .filter(
+                (models.MOTBooking.status.is_(None))
+                | (models.MOTBooking.status != models.MOTBookingStatus.DRAFT)
+            )
+            .all()
+        )
+        for status_value, approval, start in mot_rows:
+            st = str(getattr(status_value, "value", status_value) or "").upper()
+            approval = str(approval or "").lower()
+            if st == "CANCELLED" or approval == "declined":
+                dist["cancelled"] += 1
+            elif st in ("PAID_DEPOSIT", "FULLY_PAID") and approval == "approved":
+                confirmed += 1
+                start = _dashboard_aware(start)
+                dist["completed" if start and start < now else "scheduled"] += 1
+            else:
+                dist["pending"] += 1
+
+        regular = len(rows)
+        mot = len(mot_rows)
+        return {
+            "total_bookings": regular + mot,
+            "regular_bookings": regular,
+            "mot_bookings": mot,
             "trip_bookings": trip_bookings,
             "tour_bookings": tour_bookings,
+            "confirmed_bookings": confirmed,
+            "scheduled_bookings": dist["scheduled"],
+            "completed_bookings": dist["completed"],
+            "pending_bookings": dist["pending"],
+            "cancelled_bookings": dist["cancelled"],
         }
+
+    @staticmethod
+    def _dashboard_revenue(db: Session, now: datetime) -> list:
+        """Money received per currency, largest first: total (net of refunds),
+        gross, refunded, this calendar month and today (UTC, by paid_at)."""
+        from sqlalchemy import case
+        from .crud import PAID_STATUSES
+
+        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        month_start = today_start.replace(day=1)
+        buckets = {}
+
+        def add(currency, count, gross, refunded, month, today):
+            b = buckets.setdefault(_dashboard_currency(currency), {
+                "count": 0, "gross": 0.0, "refunded": 0.0, "this_month": 0.0, "today": 0.0,
+            })
+            b["count"] += int(count or 0)
+            b["gross"] += float(gross or 0)
+            b["refunded"] += float(refunded or 0)
+            b["this_month"] += float(month or 0)
+            b["today"] += float(today or 0)
+
+        P = models.Payment
+        paid_on = func.coalesce(P.paid_at, P.created_at)
+        net = func.coalesce(P.amount, 0) - func.coalesce(P.refunded_amount, 0)
+        for row in (
+            db.query(
+                P.currency,
+                func.count(P.id),
+                func.sum(func.coalesce(P.amount, 0)),
+                func.sum(func.coalesce(P.refunded_amount, 0)),
+                func.sum(case((paid_on >= month_start, net), else_=0)),
+                func.sum(case((paid_on >= today_start, net), else_=0)),
+            )
+            .filter(P.status.in_(PAID_STATUSES))
+            .group_by(P.currency)
+            .all()
+        ):
+            add(row[0], row[1], row[2], row[3], row[4], row[5])
+
+        S = models.MOTPaymentSchedule
+        amount = func.coalesce(S.amount, 0)
+        for row in (
+            db.query(
+                S.currency,
+                func.count(S.id),
+                func.sum(amount),
+                func.sum(case((S.paid_at >= month_start, amount), else_=0)),
+                func.sum(case((S.paid_at >= today_start, amount), else_=0)),
+            )
+            .filter(S.status == models.MOTScheduleStatus.PAID)
+            .group_by(S.currency)
+            .all()
+        ):
+            add(row[0], row[1], row[2], 0, row[3], row[4])
+
+        out = []
+        for currency, b in buckets.items():
+            out.append({
+                "currency": currency,
+                "total": round(b["gross"] - b["refunded"], 2),
+                "gross": round(b["gross"], 2),
+                "refunded": round(b["refunded"], 2),
+                "this_month": round(b["this_month"], 2),
+                "today": round(b["today"], 2),
+                "count": b["count"],
+            })
+        out.sort(key=lambda r: (-r["total"], r["currency"]))
+        return out
+
+    @staticmethod
+    def _dashboard_destinations(db: Session) -> dict:
+        # destination_type is "tours", "trips" or "both" (NULL = the column
+        # default, "tours"); a "both" destination counts on each side.
+        types = [str(t or "tours").strip().lower() for (t,) in db.query(models.Destination.destination_type).all()]
+        return {
+            "total_destinations": len(types),
+            "tour_destinations": sum(1 for t in types if t in ("tours", "both")),
+            "trip_destinations": sum(1 for t in types if t in ("trips", "both")),
+        }
+
+    @staticmethod
+    def _dashboard_upcoming_departures(trips: list, trip_info: dict, today_start: datetime, limit: int = 5) -> list:
+        """Departures from today on, soonest first: each non-cancelled
+        departure (Tour row) of a trip that is not deactivated, plus dated
+        trips with no upcoming departure row. Catalogue trips have no dates."""
+        rows = []
+        for trip in trips:
+            info = trip_info.get(trip.id) or {}
+            if info.get("status") == "archived":
+                continue
+            has_departure = False
+            for tour in trip.tours or []:
+                departure = _dashboard_aware(tour.departure_date)
+                tour_status = str(tour.status or "scheduled").strip().lower()
+                if not departure or tour_status == "cancelled" or departure < today_start:
+                    continue
+                has_departure = True
+                rows.append({
+                    "kind": "departure",
+                    "tour_id": tour.id,
+                    "trip_id": trip.id,
+                    "title": trip.title,
+                    "destination": trip.destination,
+                    "cover_image": trip.cover_image,
+                    "departure_date": departure.isoformat(),
+                    "return_date": _dashboard_iso(tour.return_date),
+                    "status": tour_status,
+                    "trip_status": info.get("status"),
+                    "booked": tour.booked_slots or 0,
+                    "capacity": tour.available_slots,
+                })
+            start = _dashboard_aware(trip.start_date)
+            if has_departure or not start or start < today_start or info.get("trip_type") == "catalogue":
+                continue
+            rows.append({
+                "kind": "trip",
+                "tour_id": None,
+                "trip_id": trip.id,
+                "title": trip.title,
+                "destination": trip.destination,
+                "cover_image": trip.cover_image,
+                "departure_date": start.isoformat(),
+                "return_date": _dashboard_iso(trip.end_date),
+                "status": None,
+                "trip_status": info.get("status"),
+                "booked": None,
+                "capacity": None,
+            })
+        # All values are UTC ISO strings, so they sort chronologically.
+        rows.sort(key=lambda r: r["departure_date"])
+        return rows[:limit]
+
+    @staticmethod
+    def _dashboard_recent_transactions(db: Session, limit: int = 5) -> list:
+        """The latest money received (paid payments and paid MOT instalments),
+        newest first, with the customer and the product paid for."""
+        from sqlalchemy.orm import joinedload, selectinload
+        from .crud import PAID_STATUSES
+
+        P = models.Payment
+        payments = (
+            db.query(P)
+            .options(
+                joinedload(P.booking).options(
+                    joinedload(models.Booking.tour).joinedload(models.Tour.trip),
+                    joinedload(models.Booking.customer),
+                    selectinload(models.Booking.participants),
+                )
+            )
+            .filter(P.status.in_(PAID_STATUSES))
+            .order_by(func.coalesce(P.paid_at, P.created_at).desc().nullslast())
+            .limit(limit)
+            .all()
+        )
+        link_ids = [p.payment_link_id for p in payments if p.payment_link_id]
+        links = {
+            link.id: link
+            for link in (
+                db.query(models.PaymentLink).filter(models.PaymentLink.id.in_(link_ids)).all() if link_ids else []
+            )
+        }
+
+        items = []
+        for p in payments:
+            base = PaymentAdminView._base(p)
+            link = links.get(p.payment_link_id) if p.payment_link_id else None
+            product = base["trip_title"] or (
+                (link.description or link.tour_reference or None) if link else None
+            )
+            items.append({
+                "id": p.id,
+                "source": "payment",
+                "customer_name": base["customer_name"] or (link.client_name if link else None),
+                "customer_email": base["customer_email"] or (link.client_email if link else None),
+                "product": product,
+                "product_kind": base["booking_kind"] or ("payment_link" if link else None),
+                "amount": round(float(p.amount or 0), 2),
+                "refunded_amount": round(float(p.refunded_amount or 0), 2),
+                "currency": _dashboard_currency(p.currency),
+                "method": p.method or None,
+                "status": p.status,
+                "paid_at": _dashboard_iso(p.paid_at or p.created_at),
+            })
+
+        S = models.MOTPaymentSchedule
+        instalments = (
+            db.query(S)
+            .options(joinedload(S.mot_booking).joinedload(models.MOTBooking.config))
+            .filter(S.status == models.MOTScheduleStatus.PAID, S.paid_at.isnot(None))
+            .order_by(S.paid_at.desc())
+            .limit(limit)
+            .all()
+        )
+        for s in instalments:
+            booking = s.mot_booking
+            config = booking.config if booking else None
+            items.append({
+                "id": s.id,
+                "source": "mot",
+                "customer_name": booking.customer_name if booking else None,
+                "customer_email": booking.customer_email if booking else None,
+                "product": config.title if config else None,
+                "product_kind": "mot",
+                "amount": round(float(s.amount or 0), 2),
+                "refunded_amount": 0.0,
+                "currency": _dashboard_currency(s.currency or (booking.currency if booking else None)),
+                "method": (booking.payment_provider if booking else None) or None,
+                "status": "paid",
+                "paid_at": _dashboard_iso(s.paid_at),
+            })
+
+        # paid_at values are UTC ISO strings, so they sort chronologically.
+        items.sort(key=lambda i: i["paid_at"] or "", reverse=True)
+        return items[:limit]
 
     @staticmethod
     def get_revenue_stats(db: Session) -> dict:
