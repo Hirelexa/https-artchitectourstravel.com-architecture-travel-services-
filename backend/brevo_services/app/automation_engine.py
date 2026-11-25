@@ -18,6 +18,11 @@ from .db_config import SessionLocal
 
 MAX_STEPS_PER_INVOCATION = 50
 
+# Runs for the same automation + contact + trigger event that started within
+# this window are treated as duplicates of one trigger (older stale runs,
+# e.g. from a crashed process, never block new triggers forever).
+DUPLICATE_WINDOW = timedelta(hours=1)
+
 
 def _schedule_resume(run_id: str, next_run_at: datetime) -> None:
     """Schedules the durable resumption of a WAITING run via Celery's ETA
@@ -27,11 +32,26 @@ def _schedule_resume(run_id: str, next_run_at: datetime) -> None:
     Import is lazy and failure-tolerant so automation_engine has no hard
     dependency on the workers package being importable/configured (e.g. in a
     context — like a script or test — where Celery isn't set up)."""
-    try:
-        from backend.workers.app.tasks import execute_automation_run_task
-        execute_automation_run_task.apply_async(args=[run_id], eta=next_run_at)
-    except Exception as e:
-        print(f"[Automation] Could not schedule resume for run {run_id} (Beat sweep will still catch it): {e}")
+    from .task_dispatch import celery_worker_available
+    if celery_worker_available():
+        try:
+            from backend.workers.app.tasks import execute_automation_run_task
+            execute_automation_run_task.apply_async(args=[run_id], eta=next_run_at)
+            return
+        except Exception as e:
+            print(f"[Automation] Could not schedule resume for run {run_id} via Celery: {e}")
+    # cf261126 marketing: no worker → resume in-process for short waits (a
+    # started sub-automation, a few minutes' wait). Longer waits rely on the
+    # Beat sweep; the WAITING state is durable either way.
+    delay = (next_run_at - datetime.now(timezone.utc)).total_seconds()
+    if delay <= 3600:
+        import threading
+        # At least 2 s: the caller commits the WAITING state right after this returns.
+        timer = threading.Timer(max(2.0, delay), execute_automation_run, args=[run_id])
+        timer.daemon = True
+        timer.start()
+    else:
+        print(f"[Automation] Run {run_id} waits {int(delay)}s; it resumes via the celery-beat sweep (no worker answered).")
 
 
 def _ordered_steps(db: Session, automation_id: str):
@@ -70,11 +90,10 @@ def _execute_step(db: Session, run: models.AutomationRun, step: models.Automatio
 
     if step_type == models.AutomationStepType.SEND_EMAIL:
         from .email_service import EmailService
-        from .services import personalize
-        from .tracking_tokens import append_unsubscribe_footer
-        subject = personalize(step.subject or "", contact)
-        content = personalize(step.content or "", contact)
-        content = append_unsubscribe_footer(content, contact.id)
+        from .services import render_marketing_email
+        # Same rendering as campaigns: tolerant {{ token }} replacement, all
+        # contact fields, and {{unsubscribe}} → the real unsubscribe link.
+        subject, content = render_marketing_email(step.subject or "", step.content or "", contact)
         ok = EmailService.send_automation_email(contact.email, subject, content)
         _log(db, run, models.AutomationLogStatus.SENT if ok else models.AutomationLogStatus.FAILED,
              f"Email '{subject}' {'sent' if ok else 'failed to send'}", message_id=step.id)
@@ -305,6 +324,47 @@ def execute_automation_run(run_id: str) -> None:
             models.AutomationRunState.COMPLETED, models.AutomationRunState.FAILED, models.AutomationRunState.CANCELLED,
         ):
             return  # idempotency guard — a duplicate/late trigger for an already-finished run is a no-op
+
+        # Atomic claim: only one executor (Celery worker OR web process) may
+        # run a given run. Anyone else finds it already RUNNING and stops,
+        # so a step's email can't be sent twice.
+        claimed = (
+            db.query(models.AutomationRun)
+            .filter(
+                models.AutomationRun.id == run_id,
+                models.AutomationRun.state.in_((models.AutomationRunState.PENDING, models.AutomationRunState.WAITING)),
+            )
+            .update({models.AutomationRun.state: models.AutomationRunState.RUNNING}, synchronize_session=False)
+        )
+        db.commit()
+        if not claimed:
+            return  # already being executed elsewhere (in progress)
+        db.refresh(run)
+
+        # Duplicate trigger guard: another run of the same automation for the
+        # same contact and trigger event is already in progress → skip this one.
+        # The older run wins (ties broken by id) so two simultaneous
+        # duplicates can never cancel each other.
+        if run.trigger_event and not run.current_step_id and run.started_at is not None:
+            from sqlalchemy import and_, or_
+            duplicate = db.query(models.AutomationRun.id).filter(
+                models.AutomationRun.id != run.id,
+                models.AutomationRun.automation_id == run.automation_id,
+                models.AutomationRun.contact_id == run.contact_id,
+                models.AutomationRun.trigger_event == run.trigger_event,
+                models.AutomationRun.state == models.AutomationRunState.RUNNING,
+                models.AutomationRun.started_at >= run.started_at - DUPLICATE_WINDOW,
+                or_(
+                    models.AutomationRun.started_at < run.started_at,
+                    and_(models.AutomationRun.started_at == run.started_at, models.AutomationRun.id < run.id),
+                ),
+            ).first()
+            if duplicate is not None:
+                run.state = models.AutomationRunState.CANCELLED
+                run.error = f"Skipped: run {duplicate[0]} for the same trigger event is already in progress"
+                _log(db, run, models.AutomationLogStatus.SKIPPED, run.error)
+                db.commit()
+                return
 
         automation = db.query(models.Automation).filter(models.Automation.id == run.automation_id).first()
         contact = db.query(models.Contact).filter(models.Contact.id == run.contact_id).first()

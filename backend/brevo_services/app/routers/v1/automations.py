@@ -106,17 +106,10 @@ def trigger_workflow(
     db.commit()
     db.refresh(run)
 
-    try:
-        from backend.workers.app.tasks import execute_automation_run_task
-        execute_automation_run_task.delay(run.id)
-    except Exception as celery_err:
-        pass
-
-    from ...automation_engine import execute_automation_run
-    if background_tasks is not None:
-        background_tasks.add_task(execute_automation_run, run.id)
-    else:
-        execute_automation_run(run.id)
+    # cf261126 marketing: run exactly once (Celery if a worker answers,
+    # otherwise in-process) — it used to run in both.
+    from ...task_dispatch import dispatch_automation_run
+    dispatch_automation_run(run.id, background_tasks, inline=True)
     return {"queued": True, "run_id": run.id}
 
 
@@ -176,12 +169,10 @@ def retry_run(
     db.commit()
     db.refresh(run)
 
-    try:
-        from backend.workers.app.tasks import execute_automation_run_task
-        execute_automation_run_task.delay(run.id)
-    except Exception as celery_err:
-        from ...automation_engine import execute_automation_run
-        background_tasks.add_task(execute_automation_run, run.id)
+    # cf261126 marketing: .delay() "succeeds" with no worker running, so ask
+    # task_dispatch where to run it.
+    from ...task_dispatch import dispatch_automation_run
+    dispatch_automation_run(run.id, background_tasks)
 
     return run
 
