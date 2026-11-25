@@ -142,6 +142,14 @@ async def lifespan(app: FastAPI):
                 conn.execute(tours_text("ALTER TABLE tours.destinations ADD COLUMN IF NOT EXISTS base_price_8h DOUBLE PRECISION DEFAULT 700.0"))
         except Exception as migration_error:
             print(f"[Warning] Migration for tours.*.language failed: {migration_error}")
+        # cf261126 contact-data: tours inquiries keep the visitor's language and
+        # structured extra data (phone, country, newsletter, custom form fields).
+        try:
+            with tours_engine.begin() as conn:
+                conn.execute(tours_text("ALTER TABLE tours.inquiries ADD COLUMN IF NOT EXISTS language VARCHAR(30)"))
+                conn.execute(tours_text("ALTER TABLE tours.inquiries ADD COLUMN IF NOT EXISTS extra_fields TEXT"))
+        except Exception as migration_error:
+            print(f"[Warning] Migration for tours.inquiries (contact-data) failed: {migration_error}")
         ToursBase.metadata.create_all(bind=tours_engine)
         print("Tours database tables initialized.")
     except Exception as e:
