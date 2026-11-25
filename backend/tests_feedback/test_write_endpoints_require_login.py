@@ -24,7 +24,8 @@ from starlette.routing import Mount  # noqa: E402
 
 main = pytest.importorskip("main")
 
-AUTH_DEPS = {"get_current_user", "require_admin", "checker", "require_staff", "staff_for_writes", "require_customer_login"}
+AUTH_DEPS = {"get_current_user", "require_admin", "checker", "require_staff", "staff_for_writes", "require_customer_login",
+             "staff_for_admin_api", "staff_read_master_write"}  # cf261126 users
 
 # Reviewed public write endpoints (path prefix match, method).
 PUBLIC = [
