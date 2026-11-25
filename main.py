@@ -554,6 +554,13 @@ async def lifespan(app: FastAPI):
         except Exception as _users_mig_err:
             print(f"[Warning] cf261126 users migration failed: {_users_mig_err}")
 
+        # cf261126 reports: refunds.created_at + lookup indexes for the reports.
+        try:
+            from backend.we_travel_service.app.reports_migrations import run_reports_migrations
+            run_reports_migrations(wetravel_engine)
+        except Exception as _rep_mig_err:
+            print(f"[Warning] Reports schema migration failed: {_rep_mig_err}")
+
         # Migration to add new metadata columns to trips
         try:
             with wetravel_engine.begin() as conn:

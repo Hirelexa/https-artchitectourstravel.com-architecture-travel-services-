@@ -222,6 +222,13 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[Warning] cf261126 users migration failed: {e}")
 
+    # cf261126 reports: refunds.created_at + lookup indexes for the reports.
+    try:
+        from .reports_migrations import run_reports_migrations
+        run_reports_migrations(engine)
+    except Exception as e:
+        print(f"[Warning] Reports schema migration failed: {e}")
+
     # Backfill latitude/longitude on destinations that predate those columns,
     # using the curated seed table. Destinations created after this point are
     # geocoded live in DestinationService.create_destination instead.
@@ -459,6 +466,9 @@ app.include_router(site_settings_router.router,   prefix="/api/v1/settings",    
 app.include_router(participant_tasks_router.admin_router,  prefix="/api/v1/trips",                 tags=["Participant tasks"], dependencies=_STAFF_ONLY)
 app.include_router(participant_tasks_router.public_router, prefix="/api/v1/public/participant-tasks", tags=["Participant tasks (public)"])
 app.include_router(resources.router,       prefix="/api/v1/resources",      tags=["Resources"], dependencies=_STAFF_WRITES)
+# cf261126 reports: unified Transactions + Performance reports (staff only, read-only).
+from .routers.v1 import reports as reports_router
+app.include_router(reports_router.router,  prefix="/api/v1/reports",        tags=["Reports"], dependencies=_STAFF_ONLY)
 app.include_router(mot.router,                                              tags=["Make Your Own Trip (MOT)"])
 app.include_router(flights.router,                                          tags=["Flights (Aramix)"])
 app.include_router(webhooks_router,        tags=["Webhooks"])
