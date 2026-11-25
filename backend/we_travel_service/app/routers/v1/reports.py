@@ -388,6 +388,47 @@ def _transactions_union(sql: _Sql, today: date):
         )
     )
 
+    # (e) payment links sent but not paid yet (a paid link has a payments row,
+    # arm (a)). A link for an existing booking is left out: that money is
+    # already the booking's outstanding balance, arm (b). Cancelled links are
+    # withdrawn by the team, so they are not transactions.
+    l = models.PaymentLink.__table__.alias()
+    lb = models.Booking.__table__.alias()
+    frm = l.outerjoin(lb, lb.c.id == l.c.booking_id)
+    ls = _lower_text(l.c.status)
+    link_due = sql.as_date(l.c.expires_at)
+    vals = {
+        "id": _s("link-") + l.c.id,
+        "source": _s("payment_link"),
+        "customer_name": func.nullif(l.c.client_name, ""),
+        "customer_email": func.nullif(l.c.client_email, ""),
+        "product": func.coalesce(func.nullif(l.c.tour_reference, ""), l.c.description),
+        "package": null(),
+        "pax": null(),
+        "method": null(),
+        "amount": func.coalesce(l.c.amount, 0.0),
+        "currency": func.upper(func.coalesce(func.nullif(l.c.currency, ""), "EUR")),
+        "status": case(
+            (and_(ls == "pending", or_(link_due.is_(None), link_due >= today)), _s("pending")),
+            else_=_s("failed"),
+        ),
+        "due_date": link_due,
+        "paid_date": null(),
+        "booking_ref": func.nullif(l.c.tour_reference, ""),
+        "booking_id": null(),
+        "trip_id": null(),
+        "created_at": l.c.created_at,
+        "refunded_amount": null(),
+        "extra_json": null(),
+    }
+    arms.append(
+        select(*_arm(TX_COLUMNS, vals)).select_from(frm).where(
+            l.c.payment_id.is_(None),
+            ls.in_(("pending", "expired", "failed")),
+            lb.c.id.is_(None),
+        )
+    )
+
     # (d1) refunds rows
     r = _REFUNDS.alias()
     p = models.Payment.__table__.alias()
