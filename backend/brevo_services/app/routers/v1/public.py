@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from ...db_config import get_db
 from ... import crud, models, automation_bus
-from ...identity import resolve_or_create_contact
+from ...identity import resolve_or_create_contact, save_form_data
 from ...rate_limit import check_rate_limit
 from ...tracking_tokens import read_unsubscribe_token
 
@@ -28,25 +28,22 @@ class PublicSubscribeRequest(BaseModel):
 @router.post("/subscribe", status_code=201)
 def public_subscribe(data: PublicSubscribeRequest, request: Request, db: Session = Depends(get_db)):
     check_rate_limit(request, key_suffix="subscribe")
-    existing = crud.ContactCRUD.get_by_email(db, data.email)
-    if existing:
-        if existing.status != models.ContactStatus.SUBSCRIBED:
-            existing.status = models.ContactStatus.SUBSCRIBED
-            existing.unsubscribed_at = None
-            db.commit()
-        return {"subscribed": True, "contact_id": existing.id}
-
-    contact = models.Contact(
-        email=data.email,
-        first_name=data.first_name,
-        last_name=data.last_name,
-        status=models.ContactStatus.SUBSCRIBED,
-        attributes={"source": data.source} if data.source else {},
+    # cf261126 contact-data: an explicit newsletter signup is consent, so it is
+    # recorded properly (marketing_opt_in, consent_at/source, activity row)
+    # through identity.py instead of only flipping the status. Existing data
+    # is never overwritten with blanks.
+    resolved = resolve_or_create_contact(
+        db, data.email,
+        first_name=data.first_name or None,
+        last_name=data.last_name or None,
+        source=data.source or "Website",
+        marketing_opt_in=True,
+        consent_source=f"Newsletter signup ({data.source})" if data.source else "Newsletter signup",
+        sync_we_travel=False,
     )
-    db.add(contact)
+    save_form_data(db, resolved.contact, {}, source=data.source or "Website", keep_unknown=False)
     db.commit()
-    db.refresh(contact)
-    return {"subscribed": True, "contact_id": contact.id}
+    return {"subscribed": True, "contact_id": resolved.contact.id}
 
 
 class PublicContactSyncRequest(BaseModel):
@@ -146,17 +143,24 @@ def submit_form(
     if not email:
         raise HTTPException(status_code=400, detail="Form submission must include an 'email' field")
 
-    known = {"email", "first_name", "last_name", "phone"}
     resolved = resolve_or_create_contact(
         db, email,
-        first_name=payload.data.get("first_name"),
-        last_name=payload.data.get("last_name"),
+        first_name=payload.data.get("first_name") or payload.data.get("firstName"),
+        last_name=payload.data.get("last_name") or payload.data.get("lastName"),
         phone=payload.data.get("phone"),
         source=f"Form: {form.name}",
-        attributes={k: v for k, v in payload.data.items() if k not in known},
         marketing_opt_in=payload.marketing_opt_in,
         consent_source=f"Form: {form.name}" if payload.marketing_opt_in else None,
         sync_we_travel=False,
+    )
+    # cf261126 contact-data (B7): every submitted key is mapped through the
+    # contact field dictionary (columns / typed attributes, merged, blanks
+    # ignored). Keys not in the dictionary are kept as attributes and logged.
+    # A consent checkbox inside the data can only grant consent, never revoke it.
+    save_form_data(
+        db, resolved.contact,
+        {k: v for k, v in payload.data.items() if str(k).lower() != "email"},
+        source=f"Form: {form.name}", context=f"Form: {form.name}",
     )
 
     if form.list_id:
