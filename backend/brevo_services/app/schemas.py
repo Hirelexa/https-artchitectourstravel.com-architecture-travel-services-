@@ -208,10 +208,20 @@ class ContactCreate(BaseModel):
     country: Optional[str] = None
     language: Optional[str] = None
     tags: List[str] = Field(default_factory=list)
-    status: ContactStatus = ContactStatus.SUBSCRIBED
+    # A contact added by staff has given no marketing consent yet, so it starts
+    # unsubscribed (as in identity.resolve_or_create_contact): the status pill
+    # then matches who campaigns reach. Consent is recorded with
+    # POST /contacts/{id}/consent.
+    status: ContactStatus = ContactStatus.UNSUBSCRIBED
     attributes: Dict[str, Any] = Field(default_factory=dict)
     folder_id: Optional[str] = None
     list_ids: List[str] = Field(default_factory=list)
+
+
+class ContactConsentRecord(BaseModel):
+    """Staff record that the person agreed to receive marketing emails:
+    how and when they agreed (kept as the consent source, for audit)."""
+    note: str = Field(min_length=3, max_length=300)
 
 
 class ContactUpdate(BaseModel):

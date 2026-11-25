@@ -585,6 +585,44 @@ def get_contact(
     return contact
 
 
+@router.post("/{contact_id}/consent", response_model=schemas.ContactResponse)
+def record_marketing_consent(
+    contact_id: str,
+    data: schemas.ContactConsentRecord,
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(require_staff),
+):
+    """A Staff or Master User records that this person agreed to receive
+    marketing emails (by phone, in person, on a paper form...). Sets
+    marketing_opt_in, consent_at and consent_source, subscribes the contact
+    and logs a contact_activity row. Only for people who really agreed."""
+    from datetime import datetime, timezone
+
+    contact = crud.ContactCRUD.get_by_id(db, contact_id)
+    if not contact:
+        raise HTTPException(status_code=404, detail="Contact not found")
+    if contact.marketing_opt_in and contact.status == models.ContactStatus.SUBSCRIBED:
+        return contact
+    note = data.note.strip()
+    if len(note) < 3:
+        raise HTTPException(status_code=400, detail="Say how and when the person agreed to receive marketing emails")
+    source = f"Recorded by staff user {current_user.id}: {note}"[:500]
+    was_unsubscribed = contact.unsubscribed_at is not None
+    contact.marketing_opt_in = True
+    contact.consent_at = datetime.now(timezone.utc)
+    contact.consent_source = source
+    contact.status = models.ContactStatus.SUBSCRIBED
+    contact.unsubscribed_at = None
+    db.add(models.ContactActivity(
+        contact_id=contact.id,
+        event_type="resubscribed" if was_unsubscribed else "subscribed",
+        detail={"source": source, "recorded_by": current_user.id},
+    ))
+    db.commit()
+    db.refresh(contact)
+    return contact
+
+
 @router.put("/{contact_id}", response_model=schemas.ContactResponse)
 def update_contact(
     contact_id: str,
