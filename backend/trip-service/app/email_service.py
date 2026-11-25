@@ -1,5 +1,6 @@
 import logging
 import os
+from html import escape
 
 logger = logging.getLogger(__name__)
 
@@ -224,10 +225,13 @@ def send_inquiry_confirmation_email(
     if template:
         subject, body = template
         subject = subject.replace("{{first_name}}", name)
-        body = body.replace("{{first_name}}", name).replace("{{message}}", message or "")
+        # The template is HTML; the visitor's own text is escaped (cf261126 inquiries).
+        body = body.replace("{{first_name}}", escape(name)).replace(
+            "{{message}}", escape(message or "").replace(chr(10), "<br>")
+        )
         return send_email(email, subject, body)
 
-    subject = "We've received your inquiry"
+    subject = "We've received your inquiry | Artchitectours"
     body = f"""
     <div style="background:#F3F4F1; padding: 24px 12px; font-family: Arial, Helvetica, sans-serif;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px; margin:0 auto; background:#fff; border-radius:16px; overflow:hidden;">
@@ -235,7 +239,7 @@ def send_inquiry_confirmation_email(
         <span style="color:#fff; font-size:1rem; font-weight:800; letter-spacing:0.05em;">🅰 ARTCHITECTOURS</span>
       </td></tr>
       <tr><td style="padding: 32px 24px;">
-        <div style="font-size:1.4rem; font-weight:800; color:#1F2937; margin-bottom:12px;">Thanks for reaching out, {name}!</div>
+        <div style="font-size:1.4rem; font-weight:800; color:#1F2937; margin-bottom:12px;">Thanks for reaching out, {escape(name)}!</div>
         <p style="margin: 0 0 16px; line-height: 1.6; color: #4B5563; font-size:0.9rem;">
           We've received your inquiry and a member of our team will get back to you shortly.
         </p>
