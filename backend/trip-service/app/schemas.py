@@ -291,6 +291,13 @@ class InquiryListItemSchema(BaseModel):
     interests: Optional[str] = None
     country: Optional[str] = None
     favorite_destinations: Optional[str] = None
+    # Produced by crud.serialize_inquiry but previously undeclared, so FastAPI
+    # dropped them from the list/update responses (cf261126 B3).
+    city: Optional[str] = None
+    preferredDate: Optional[str] = None
+    packageType: Optional[str] = None
+    duration: Optional[str] = None
+    source: Optional[str] = None
     brevoContactId: Optional[str] = None
 
 

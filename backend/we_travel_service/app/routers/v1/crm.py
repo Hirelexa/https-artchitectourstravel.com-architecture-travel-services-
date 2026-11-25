@@ -1040,19 +1040,39 @@ def dispatch_inquiry_reply_email(to_email: str, subject: str, body: str):
     (this service's third independent copy of it) now delegates to the one
     shared SMTP client (plan Step 19 — production hardening / email-sender
     consolidation)."""
+    import html as _html
+
+    # cf261126 inquiries (client feedback 26/11 B2): Artchitectours branding.
+    # Company name and contact email come from Admin → Company & email settings
+    # (site_settings "company"), then the configured sender; never hardcoded.
+    try:
+        from ...site_settings import company as _company_settings
+
+        company = _company_settings()
+    except Exception:  # noqa: BLE001 — settings unavailable: env fallbacks below
+        company = {}
+    brand = _html.escape(company.get("name") or "Artchitectours")
+    contact_email = company.get("email") or settings.SMTP_FROM or settings.BREVO_FROM_EMAIL or settings.SMTP_USER or ""
+    contact_link = (
+        f' | <a href="mailto:{_html.escape(contact_email, quote=True)}">{_html.escape(contact_email)}</a>'
+        if contact_email else ""
+    )
+    year = datetime.now(timezone.utc).year
+    # The admin types plain text in a textarea: escape it, then keep line breaks.
+    body_html = _html.escape(body).replace(chr(10), "<br>")
     html_content = f"""<!DOCTYPE html>
 <html>
 <body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333;">
   <div style="max-width: 600px; margin: 20px auto; padding: 20px; border: 1px solid #ddd; border-radius: 8px; background-color: #fff;">
     <div style="background-color: #0EA5B7; color: white; padding: 15px; text-align: center; border-radius: 6px 6px 0 0;">
-      <h2 style="margin: 0; font-size: 1.4rem;">We Travel Support</h2>
+      <h2 style="margin: 0; font-size: 1.4rem;">{brand}</h2>
     </div>
     <div style="padding: 24px; min-height: 150px; font-size: 1rem; color: #4B5563;">
-      {body.replace(chr(10), '<br>')}
+      {body_html}
     </div>
     <div style="background-color: #f9f9f9; padding: 15px; text-align: center; font-size: 0.8rem; color: #777; border-top: 1px solid #eee; border-radius: 0 0 6px 6px;">
-      This email was sent by We Travel Admin. If you have questions, please contact us.<br>
-      © 2026 We Travel. All rights reserved. | <a href="mailto:{settings.SMTP_USER}">{settings.SMTP_USER}</a>
+      This email was sent by the {brand} team. If you have questions, please contact us.<br>
+      &copy; {year} {brand}. All rights reserved.{contact_link}
     </div>
   </div>
 </body>
