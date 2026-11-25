@@ -10,10 +10,15 @@ from ... import schemas
 from ... import models
 from ...crud import DiscountCRUD, PaymentCRUD
 from ...services import PaymentService, RefundService, PDFService, PayPalWebhookService, PaymentAdminView
-from ...middleware.auth import get_current_user, require_admin
+from ...middleware.auth import get_current_user, require_admin, require_staff
 from ...models import User
 
 router = APIRouter()
+
+# cf261126 integration: Payments (except Payment methods) is a Staff User
+# area (client feedback 26/11), so the ledger, record payment, refunds,
+# balance, business payments and discounts take require_staff. The payment
+# methods settings stay Master-only (require_admin).
 
 
 # ─── Payments list (admin) ───────────────────────────────
@@ -22,7 +27,7 @@ def list_payments(
     skip: int = 0,
     limit: int = 100,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     return PaymentAdminView.list_view(db, skip=skip, limit=limit)
 
@@ -31,7 +36,7 @@ def list_payments(
 def get_payment_details(
     payment_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     return PaymentAdminView.detail_view(db, payment_id)
 
@@ -40,7 +45,7 @@ def get_payment_details(
 def create_manual_payment(
     data: schemas.PaymentManualCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     payload = data.model_dump()
     booking = None
@@ -218,7 +223,7 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
 def stripe_refund(
     data: schemas.StripeRefundRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     return RefundService.create_stripe_refund(
         db,
@@ -235,7 +240,7 @@ def stripe_refund(
 @router.get("/admin/balance", response_model=schemas.BalanceResponse)
 def get_admin_balance(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     all_payments = PaymentCRUD.get_all(db, skip=0, limit=10000)
     
@@ -316,7 +321,7 @@ def list_business_payments(
     skip: int = 0,
     limit: int = 100,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     payments = PaymentCRUD.get_all(db, skip=skip, limit=limit)
     res = []
@@ -378,7 +383,7 @@ async def paypal_webhook(request: Request, db: Session = Depends(get_db)):
 def paypal_refund(
     data: schemas.PayPalRefundRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     return RefundService.create_paypal_refund(
         db,
@@ -410,7 +415,7 @@ def download_invoice_pdf(
 def create_discount(
     data: schemas.DiscountCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     if DiscountCRUD.get_by_code(db, data.code):
         raise HTTPException(status_code=400, detail="A discount with this code already exists")
@@ -422,7 +427,7 @@ def list_discounts(
     trip_id: Optional[str] = None,
     global_only: bool = False,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     if trip_id:
         return DiscountCRUD.list_for_trip(db, trip_id)
@@ -436,7 +441,7 @@ def update_discount(
     discount_id: str,
     data: schemas.DiscountUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     discount = DiscountCRUD.get_by_id(db, discount_id)
     if not discount:
@@ -448,7 +453,7 @@ def update_discount(
 def delete_discount(
     discount_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     discount = DiscountCRUD.get_by_id(db, discount_id)
     if not discount:

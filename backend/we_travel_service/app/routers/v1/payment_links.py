@@ -10,7 +10,7 @@ from ...db_config import get_db
 from ... import models
 from ... import schemas
 from ...crud import PaymentLinkCRUD, PaymentCRUD
-from ...middleware.auth import require_admin
+from ...middleware.auth import require_staff  # cf261126 integration: Staff Users manage payment links
 from ...models import User
 from ...config import settings
 
@@ -64,7 +64,7 @@ def create_payment_link(
     data: schemas.PaymentLinkCreate,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     if data.amount <= 0:
         raise HTTPException(status_code=400, detail="Amount must be greater than 0")
@@ -83,7 +83,7 @@ def list_payment_links(
     status: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     links = PaymentLinkCRUD.list(db, skip=skip, limit=limit, status=status, search=search)
     return [_format_link_response(l, request) for l in links]
@@ -94,7 +94,7 @@ def get_payment_link(
     link_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     link = PaymentLinkCRUD.get_by_id(db, link_id)
     if not link:
@@ -107,7 +107,7 @@ def cancel_payment_link(
     link_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     link = PaymentLinkCRUD.get_by_id(db, link_id)
     if not link:
