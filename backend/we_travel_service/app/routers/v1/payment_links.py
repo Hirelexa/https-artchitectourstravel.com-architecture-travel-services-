@@ -164,6 +164,11 @@ def create_link_paypal_order(
     if link.status == "cancelled":
         raise HTTPException(status_code=400, detail="This payment link has been cancelled")
 
+    # The admin on/off switch (Payments -> Payment methods). Only new payments
+    # are refused; capturing or confirming one already started still works.
+    from ...payment_method_guard import ensure_enabled
+    ensure_enabled(db, "paypal")
+
     from ...integrations.paypal import PayPalClient
     try:
         order = PayPalClient.create_order(
@@ -235,6 +240,9 @@ def create_link_stripe_intent(
         raise HTTPException(status_code=400, detail="This payment link has expired")
     if link.status == "cancelled":
         raise HTTPException(status_code=400, detail="This payment link has been cancelled")
+
+    from ...payment_method_guard import ensure_enabled
+    ensure_enabled(db, "stripe")
 
     from ...integrations.stripe import StripeClient
     amount_cents = int(round(link.amount * 100))

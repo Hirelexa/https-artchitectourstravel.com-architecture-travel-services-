@@ -113,6 +113,8 @@ def pay_balance(
     booking = BookingCRUD.get_by_id(db, data.booking_id)
     if not booking or booking.customer_id != current_user.id:
         raise HTTPException(status_code=404, detail="Booking not found")
+    from ...payment_method_guard import ensure_enabled
+    ensure_enabled(db, "stripe")
     return PaymentService.create_stripe_intent(db, data.booking_id, data.amount, data.currency)
 
 

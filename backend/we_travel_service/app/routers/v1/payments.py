@@ -201,6 +201,8 @@ def stripe_create_checkout_session(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    from ...payment_method_guard import ensure_enabled
+    ensure_enabled(db, "stripe")
     return PaymentService.create_stripe_checkout_session(
         db,
         booking_id=booking_id,
