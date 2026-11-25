@@ -18,6 +18,9 @@ services:
       - REDIS_URL=redis://redis:6379/0
     volumes:
       - travel_os_uploads:/app/uploads
+      # cf261126 marketing: images/attachments uploaded in the email builder
+      # (brevo_services UPLOAD_DIR, relative to /app) when Cloudinary isn't set.
+      - travel_os_brevo_uploads:/app/uploads_brevo
     depends_on:
       redis:
         condition: service_started
@@ -52,6 +55,9 @@ services:
       - .env
     environment:
       - REDIS_URL=redis://redis:6379/0
+    volumes:
+      # The worker attaches campaign files stored on local disk.
+      - travel_os_brevo_uploads:/app/uploads_brevo
     depends_on:
       redis:
         condition: service_started
@@ -78,3 +84,4 @@ services:
 volumes:
   redisdata:
   travel_os_uploads:
+  travel_os_brevo_uploads:

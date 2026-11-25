@@ -229,9 +229,12 @@ def sweep_waiting_automation_runs():
 
 @celery.task(name="tasks.send_campaign_task")
 def send_campaign_task(campaign_id: str):
-    """Chunked-batch campaign sending (plan Step 12) replaces the old
-    FastAPI-BackgroundTask-only dispatch — /campaigns/{id}/send and the
-    scheduled-campaign sweep below both enqueue this instead."""
+    """Sends one campaign (status SENDING). Enqueued by /campaigns/{id}/send,
+    /retry (only when a worker answered a ping — see
+    brevo_services/app/task_dispatch.py) and the scheduled-campaign sweep
+    below. send_campaign_emails reuses one SMTP connection per batch of
+    messages with light throttling, and records an honest final status
+    (sent / partial / failed + last_error)."""
     from backend.brevo_services.app.services import send_campaign_emails
     send_campaign_emails(campaign_id)
 
@@ -245,7 +248,10 @@ def dispatch_scheduled_campaigns():
     from datetime import datetime, timezone
     from backend.brevo_services.app.db_config import SessionLocal as BrevoSessionLocal
     from backend.brevo_services.app import models as brevo_models
+    from backend.brevo_services.app.task_dispatch import record_scheduler_heartbeat
 
+    # Lets the admin UI show whether the scheduler (celery beat) is running.
+    record_scheduler_heartbeat()
     db = BrevoSessionLocal()
     try:
         due = db.query(brevo_models.Campaign).filter(
@@ -253,7 +259,11 @@ def dispatch_scheduled_campaigns():
             brevo_models.Campaign.scheduled_at <= datetime.now(timezone.utc),
         ).all()
         for campaign in due:
+            now = datetime.now(timezone.utc)
             campaign.status = brevo_models.CampaignStatus.SENDING
+            campaign.send_started_at = now
+            campaign.last_progress_at = now
+            campaign.last_error = None
             db.commit()
             send_campaign_task.delay(campaign.id)
         if due:

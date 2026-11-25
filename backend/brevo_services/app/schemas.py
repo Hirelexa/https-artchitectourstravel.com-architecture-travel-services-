@@ -396,6 +396,17 @@ class TemplateCreate(BaseModel):
     subject: str
     content: str
     thumbnail: Optional[str] = None
+    # cf261126 marketing: persisted (they used to be dropped); used as the
+    # defaults of campaigns that use this template.
+    sender_name: Optional[str] = None
+    sender_email: Optional[EmailStr] = None
+    reply_to_email: Optional[EmailStr] = None
+    preview_text: Optional[str] = None
+
+    @field_validator("sender_email", "reply_to_email", mode="before")
+    @classmethod
+    def _blank_email_is_none(cls, v):
+        return None if isinstance(v, str) and not v.strip() else v
 
 
 class TemplateResponse(BaseModel):
@@ -405,6 +416,10 @@ class TemplateResponse(BaseModel):
     subject: str
     content: str
     thumbnail: Optional[str] = None
+    sender_name: Optional[str] = None
+    sender_email: Optional[str] = None
+    reply_to_email: Optional[str] = None
+    preview_text: Optional[str] = None
     is_predefined: bool
     archived_at: Optional[datetime] = None
     created_at: datetime
@@ -436,6 +451,10 @@ class CampaignAttachmentResponse(BaseModel):
         from_attributes = True
 
 
+def _blank_to_none(v):
+    return None if isinstance(v, str) and not v.strip() else v
+
+
 class CampaignCreate(BaseModel):
     name: str
     list_id: Optional[str] = None
@@ -449,6 +468,11 @@ class CampaignCreate(BaseModel):
     sender_email: Optional[EmailStr] = None
     reply_to_email: Optional[EmailStr] = None
     preview_text: Optional[str] = None
+
+    @field_validator("sender_email", "reply_to_email", "template_id", "list_id", "segment_id", mode="before")
+    @classmethod
+    def _blank_is_none(cls, v):
+        return _blank_to_none(v)
 
 
 class CampaignUpdate(BaseModel):
@@ -464,6 +488,11 @@ class CampaignUpdate(BaseModel):
     sender_email: Optional[EmailStr] = None
     reply_to_email: Optional[EmailStr] = None
     preview_text: Optional[str] = None
+
+    @field_validator("sender_email", "reply_to_email", "template_id", "list_id", "segment_id", mode="before")
+    @classmethod
+    def _blank_is_none(cls, v):
+        return _blank_to_none(v)
 
 
 class CampaignResponse(BaseModel):
@@ -487,7 +516,15 @@ class CampaignResponse(BaseModel):
     preview_text: Optional[str] = None
     created_at: datetime
     attachments: List[CampaignAttachmentResponse] = Field(default_factory=list)
+    # Recipients the email was actually sent to (failures are NOT included).
     recipient_count: int = 0
+    # cf261126 marketing: honest status.
+    failed_count: Optional[int] = 0
+    total_recipients: Optional[int] = None
+    last_error: Optional[str] = None
+    send_started_at: Optional[datetime] = None
+    last_progress_at: Optional[datetime] = None
+    is_stuck: bool = False
 
     class Config:
         from_attributes = True

@@ -4,6 +4,7 @@ task the send" code that used to be duplicated per-endpoint (contacts.py's
 list-membership routes did this inline before this step; they now call
 emit() too, for one consistent path).
 """
+from datetime import datetime, timezone
 from typing import Optional
 
 from sqlalchemy.orm import Session
@@ -24,34 +25,41 @@ def emit(
     is `trigger_config.get("list_id") == list_id` and both sides are None),
     creates a durable AutomationRun per match, and starts execution.
 
-    Dispatch (plan Step 12): prefers a real Celery task
-    (execute_automation_run_task.delay) so nothing runs inline in the request
-    that triggered it and WAIT steps can actually be resumed later. Falls
-    back to `background_tasks` (FastAPI, non-blocking but same-process) or a
-    direct synchronous call only if Celery itself is unreachable (e.g. broker
-    down, or a context where workers isn't configured) — the run's *state* is
-    durable in the DB regardless of which dispatch path executes it.
+    Dispatch: each run is executed exactly ONCE — in a Celery worker when
+    one answers a ping, otherwise in this process (FastAPI background task
+    when `background_tasks` is given, else synchronously). It used to be
+    sent to Celery AND run in-process, so emails could go out twice.
+
+    A trigger that fires again while a run of the same automation for the
+    same contact and event is still pending/running does not start a second
+    run (see automation_engine's duplicate guard as well).
     """
+    from .automation_engine import DUPLICATE_WINDOW
+    from .task_dispatch import dispatch_automation_run
+
+    trigger_event = event_type.value if hasattr(event_type, "value") else str(event_type)
     automations = crud.AutomationCRUD.get_active_by_trigger(db, event_type, list_id)
     for automation in automations:
+        in_progress = db.query(models.AutomationRun.id).filter(
+            models.AutomationRun.automation_id == automation.id,
+            models.AutomationRun.contact_id == contact_id,
+            models.AutomationRun.trigger_event == trigger_event,
+            models.AutomationRun.state.in_((
+                models.AutomationRunState.PENDING, models.AutomationRunState.RUNNING,
+            )),
+            models.AutomationRun.started_at >= datetime.now(timezone.utc) - DUPLICATE_WINDOW,
+        ).first()
+        if in_progress is not None:
+            continue
+
         run = models.AutomationRun(
             automation_id=automation.id,
             contact_id=contact_id,
             state=models.AutomationRunState.PENDING,
-            trigger_event=event_type.value if hasattr(event_type, "value") else str(event_type),
+            trigger_event=trigger_event,
         )
         db.add(run)
         db.commit()
         db.refresh(run)
 
-        try:
-            from backend.workers.app.tasks import execute_automation_run_task
-            execute_automation_run_task.delay(run.id)
-        except Exception as celery_err:
-            pass
-
-        from .automation_engine import execute_automation_run
-        if background_tasks is not None:
-            background_tasks.add_task(execute_automation_run, run.id)
-        else:
-            execute_automation_run(run.id)
+        dispatch_automation_run(run.id, background_tasks, inline=True)
