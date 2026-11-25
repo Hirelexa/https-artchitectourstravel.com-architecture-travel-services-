@@ -608,6 +608,10 @@ class TemplateCRUD:
         obj = models.Template(
             name=data.name, description=data.description, subject=data.subject, content=data.content,
             thumbnail=data.thumbnail, is_predefined=False, created_by=created_by,
+            sender_name=(data.sender_name or "").strip() or None,
+            sender_email=data.sender_email,
+            reply_to_email=data.reply_to_email,
+            preview_text=(data.preview_text or "").strip() or None,
         )
         db.add(obj)
         db.commit()
@@ -656,29 +660,42 @@ class CampaignCRUD:
         return db.query(models.Campaign).filter(models.Campaign.id == campaign_id).first()
 
     @staticmethod
+    def _apply_template(db: Session, obj: models.Campaign) -> None:
+        """A campaign that uses a template always carries the template's
+        CURRENT html (re-copied on every create/update and again at send)."""
+        if not obj.template_id:
+            return
+        template = TemplateCRUD.get_by_id(db, obj.template_id)
+        if template is None:
+            return
+        if (template.content or "").strip():
+            obj.content = template.content
+        if not (obj.subject or "").strip():
+            obj.subject = template.subject
+        if not obj.preview_text and template.preview_text:
+            obj.preview_text = template.preview_text
+
+    @staticmethod
     def create(db: Session, data: schemas.CampaignCreate) -> models.Campaign:
-        subject = data.subject
-        content = data.content
-        if data.template_id and (not subject or not content):
-            template = TemplateCRUD.get_by_id(db, data.template_id)
-            if template:
-                subject = subject or template.subject
-                content = content or template.content
         obj = models.Campaign(
             name=data.name,
-            subject=subject or data.name,
-            content=content or "",
+            subject=(data.subject or "").strip() or None,
+            content=data.content or "",
             list_id=data.list_id,
             segment_id=data.segment_id,
             template_id=data.template_id,
             scheduled_at=data.scheduled_at,
             status=models.CampaignStatus.SCHEDULED if data.scheduled_at else models.CampaignStatus.DRAFT,
             sender=data.sender,
-            sender_name=data.sender_name,
+            sender_name=(data.sender_name or "").strip() or None,
             sender_email=data.sender_email,
             reply_to_email=data.reply_to_email,
-            preview_text=data.preview_text,
+            preview_text=(data.preview_text or "").strip() or None,
+            failed_count=0,
         )
+        CampaignCRUD._apply_template(db, obj)
+        obj.subject = obj.subject or data.name
+        obj.content = obj.content or ""
         db.add(obj)
         db.commit()
         db.refresh(obj)
@@ -686,7 +703,11 @@ class CampaignCRUD:
 
     @staticmethod
     def recipient_count(db: Session, campaign_id: str) -> int:
-        return db.query(models.CampaignRecipient).filter(models.CampaignRecipient.campaign_id == campaign_id).count()
+        """Recipients the email was actually sent to — failures excluded
+        (they are reported separately as failed_count)."""
+        from .services import campaign_counts
+        sent, _failed = campaign_counts(db, campaign_id)
+        return sent
 
     @staticmethod
     def get_recipients(
@@ -705,7 +726,14 @@ class CampaignCRUD:
         if not obj:
             return None
         for field, value in data.model_dump(exclude_unset=True).items():
+            if field in ("subject", "sender_name", "preview_text") and isinstance(value, str):
+                value = value.strip() or None
+            if field == "subject" and not value:
+                continue  # subject is NOT NULL; keep the current one
             setattr(obj, field, value)
+        CampaignCRUD._apply_template(db, obj)
+        if obj.content is None:
+            obj.content = ""
         db.commit()
         db.refresh(obj)
         return obj

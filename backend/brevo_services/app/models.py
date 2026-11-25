@@ -68,6 +68,8 @@ class CampaignStatus(str, enum.Enum):
     PAUSED = "paused"
     FAILED = "failed"
     CANCELLED = "cancelled"
+    # cf261126 marketing: some recipients were sent, some failed.
+    PARTIAL = "partial"
 
 
 class AutomationStatus(str, enum.Enum):
@@ -410,6 +412,12 @@ class Template(Base):
     archived_at   = Column(DateTime(timezone=True), nullable=True)
     created_by    = Column(String, nullable=True)
     created_at    = Column(DateTime(timezone=True), server_default=func.now())
+    # cf261126 marketing: the template editor's sender / reply-to / preview
+    # fields (used as campaign defaults; they used to be silently dropped).
+    sender_name    = Column(String, nullable=True)
+    sender_email   = Column(String, nullable=True)
+    reply_to_email = Column(String, nullable=True)
+    preview_text   = Column(String, nullable=True)
 
 
 class Campaign(Base):
@@ -434,6 +442,12 @@ class Campaign(Base):
     preview_text = Column(String, nullable=True)
     created_by   = Column(String, nullable=True)
     created_at   = Column(DateTime(timezone=True), server_default=func.now())
+    # cf261126 marketing: honest send status.
+    failed_count     = Column(Integer, default=0)
+    total_recipients = Column(Integer, nullable=True)  # audience size at the last send attempt
+    last_error       = Column(Text, nullable=True)
+    send_started_at  = Column(DateTime(timezone=True), nullable=True)
+    last_progress_at = Column(DateTime(timezone=True), nullable=True)  # stuck detection
 
     contact_list = relationship("ContactList")
     template     = relationship("Template")

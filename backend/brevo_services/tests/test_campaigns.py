@@ -41,21 +41,54 @@ def test_schedule_then_cancel(client, admin_headers):
     assert r3.status_code == 400
 
 
-def test_send_empty_list_completes_with_zero_sent(client, admin_headers):
-    """No fabricated numbers: a campaign to an empty list sends to 0 people,
-    not a plausible-looking fake count (plan Steps 8/9)."""
+def test_send_empty_list_is_refused(client, admin_headers):
+    """cf261126: sending to an audience with nobody who agreed to receive
+    marketing is refused with a clear 400 (it used to "succeed" and report
+    the campaign as sent to 0 people)."""
     lst = _list_with_no_members(client, admin_headers)
     campaign = client.post("/api/v1/campaigns", json={
         "name": "Empty send", "list_id": lst["id"], "subject": "Hi", "content": "<p>x</p>",
     }, headers=admin_headers).json()
 
     r = client.post(f"/api/v1/campaigns/{campaign['id']}/send", headers=admin_headers)
-    assert r.status_code == 200
-    assert r.json()["status"] == "sending"
+    assert r.status_code == 400
+    assert "no contacts who agreed to receive marketing" in r.json()["detail"]
 
     fetched = client.get(f"/api/v1/campaigns/{campaign['id']}", headers=admin_headers).json()
-    assert fetched["status"] in ("sending", "sent")
-    if fetched["status"] == "sent":
-        assert fetched["sent_count"] == 0
-        assert fetched["open_count"] == 0
-        assert fetched["click_count"] == 0
+    assert fetched["status"] == "draft"
+    assert fetched["sent_count"] == 0
+    assert fetched["failed_count"] == 0
+
+
+def test_campaign_requires_template_or_body(client, admin_headers):
+    lst = _list_with_no_members(client, admin_headers)
+    r = client.post("/api/v1/campaigns", json={
+        "name": "No body", "list_id": lst["id"], "subject": "Hi", "content": "   ",
+    }, headers=admin_headers)
+    assert r.status_code == 400
+
+
+def test_duplicate_copies_sender_and_preview(client, admin_headers):
+    lst = _list_with_no_members(client, admin_headers)
+    campaign = client.post("/api/v1/campaigns", json={
+        "name": "Original", "list_id": lst["id"], "subject": "Hi", "content": "<p>x</p>",
+        "sender_name": "Team", "sender_email": "team@example-test.invalid",
+        "reply_to_email": "reply@example-test.invalid", "preview_text": "Preview",
+    }, headers=admin_headers).json()
+    r = client.post(f"/api/v1/campaigns/{campaign['id']}/duplicate", headers=admin_headers)
+    assert r.status_code == 201
+    copy = r.json()
+    for field in ("list_id", "segment_id", "sender_name", "sender_email", "reply_to_email", "preview_text", "content"):
+        assert copy[field] == campaign[field]
+
+
+def test_personalize_is_space_tolerant_and_uses_attributes():
+    from types import SimpleNamespace
+    from app.services import personalize
+    contact = SimpleNamespace(
+        first_name="Ana", last_name="Ruiz", email="ana@example-test.invalid", phone=None,
+        country=None, language="es", attributes={"city": "Barcelona", "interests": ["Tours", "Trips"]},
+    )
+    out = personalize("Hi {{ first_name }} {{last_name}} from {{ city }} ({{ interests }}) {{ country }} {{ nope }}",
+                      contact, blank_unknown=True)
+    assert out == "Hi Ana Ruiz from Barcelona (Tours, Trips)  "

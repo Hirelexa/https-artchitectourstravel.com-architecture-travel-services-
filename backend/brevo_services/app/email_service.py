@@ -39,6 +39,10 @@ class EmailService:
 
     _provider: EmailProvider = SMTPProvider()
 
+    @staticmethod
+    def is_configured() -> bool:
+        return SMTPClient.is_configured()
+
     @classmethod
     def send_transactional(
         cls, to: str, subject: str, html: str,
