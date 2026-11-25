@@ -133,48 +133,91 @@ class ContactListCRUD:
             q = q.filter(models.ContactList.archived_at.is_(None))
         return q.order_by(models.ContactList.created_at.desc()).all()
 
+    # Inquiry-type labels used in the list mapping → the tours site's
+    # inquiries.form_type values (matched with LIKE).
+    _TOURS_FORM_TYPES = {
+        "Tailor-made Tours": "tailor-made",
+        "Tour Package Inquiry": "tour-package",
+        "Architecture Workshops": "workshop",
+        "Architecture Talks": "talk",
+        "Newsletter Subscription": "newsletter",
+        "Tour Bookings": "booking",
+    }
+
+    @staticmethod
+    def classify_trip_inquiry_type(inquiry_type: Optional[str]) -> str:
+        """Same rule trip-service's _sync_inquiry_contact uses when a new
+        trips-site inquiry arrives (keep the two in sync)."""
+        value = (inquiry_type or "").lower()
+        if "workshops" in value:
+            return "Architecture Workshops"
+        if "talk" in value:
+            return "Architecture Talks"
+        if "tailor" in value or "collaboration" in value:
+            return "Tailor-made Tours"
+        if "newsletter" in value:
+            return "Newsletter Subscription"
+        if "booking" in value:
+            return "Tour Bookings"
+        return "Tour Package Inquiry"
+
     @staticmethod
     def _sync_memberships_retroactively(db: Session, obj: models.ContactList):
+        """Adds the contacts of EXISTING website inquiries of the mapped types
+        to the list (new inquiries are added by the tours/trips services as
+        they arrive). Reads both the tours site (tours.inquiries) and the
+        trips site (trip.inquiries) — it used to read tours only."""
         if not obj.inquiry_types:
             return
-        import uuid
         from sqlalchemy.sql import text
-        mapping = {
-            "Tailor-made Tours": "tailor-made",
-            "Tour Package Inquiry": "tour-package",
-            "Architecture Workshops": "workshop",
-            "Architecture Talks": "talk",
-            "Newsletter Subscription": "newsletter",
-            "Tour Bookings": "booking"
-        }
-        for inq_type in obj.inquiry_types:
-            db_ft = mapping.get(inq_type)
+        wanted = set(obj.inquiry_types)
+        emails: set = set()
+
+        for inq_type in wanted:
+            db_ft = ContactListCRUD._TOURS_FORM_TYPES.get(inq_type)
             if not db_ft:
                 continue
             try:
-                res = db.execute(
+                rows = db.execute(
                     text("SELECT DISTINCT email FROM tours.inquiries WHERE LOWER(form_type) LIKE :ft"),
                     {"ft": f"%{db_ft.lower()}%"}
                 ).fetchall()
-                for row in res:
-                    email = row[0]
-                    contact = db.query(models.Contact).filter(models.Contact.email == email).first()
-                    if contact:
-                        exists = db.query(models.ListMembership).filter(
-                            models.ListMembership.contact_id == contact.id,
-                            models.ListMembership.list_id == obj.id
-                        ).first()
-                        if not exists:
-                            mem = models.ListMembership(
-                                id=str(uuid.uuid4()),
-                                contact_id=contact.id,
-                                list_id=obj.id
-                            )
-                            db.add(mem)
-                db.commit()
+                emails.update(r[0] for r in rows if r[0])
             except Exception as e:
                 db.rollback()
-                print(f"[Retroactive Sync Error] Failed for type {inq_type}: {e}")
+                print(f"[Retroactive Sync] tours.inquiries not readable for type {inq_type}: {e}")
+
+        try:
+            rows = db.execute(text("SELECT DISTINCT email, inquiry_type FROM trip.inquiries")).fetchall()
+            for email, inquiry_type in rows:
+                if email and ContactListCRUD.classify_trip_inquiry_type(inquiry_type) in wanted:
+                    emails.add(email)
+        except Exception as e:
+            db.rollback()
+            print(f"[Retroactive Sync] trip.inquiries not readable: {e}")
+
+        if not emails:
+            return
+        try:
+            from sqlalchemy import func as _func
+            lowered = {e.strip().lower() for e in emails if e and e.strip()}
+            contacts = (
+                db.query(models.Contact)
+                .filter(_func.lower(models.Contact.email).in_(lowered))
+                .all()
+            ) if lowered else []
+            existing = {
+                m.contact_id for m in
+                db.query(models.ListMembership.contact_id).filter(models.ListMembership.list_id == obj.id).all()
+            }
+            for contact in contacts:
+                if contact.id not in existing:
+                    db.add(models.ListMembership(contact_id=contact.id, list_id=obj.id))
+                    existing.add(contact.id)
+            db.commit()
+        except Exception as e:
+            db.rollback()
+            print(f"[Retroactive Sync Error] list {obj.id}: {e}")
 
     @staticmethod
     def get_by_id(db: Session, list_id: str) -> Optional[models.ContactList]:
