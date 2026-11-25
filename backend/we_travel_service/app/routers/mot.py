@@ -234,6 +234,10 @@ def public_checkout(
     db: Session = Depends(get_db),
     user_id: str | None = Depends(optional_customer_login),
 ):
+    # cf261126 payments: the same Admin → Payments → Payment methods switches as
+    # the regular checkout — a method that is switched off is refused (400).
+    from ..payment_method_guard import ensure_enabled
+    ensure_enabled(db, req.payment_method)
     try:
         return svc.checkout(db, req, user_id, api_base_url=str(request.base_url))
     except svc.PricingError as exc:
@@ -255,6 +259,8 @@ def public_bank_payment_status(booking_id: str, db: Session = Depends(get_db)):
 @router.post("/public/checkout/{booking_id}/bank-retry", response_model=S.MOTBankPaymentRetryResponse)
 def public_bank_payment_retry(booking_id: str, req: S.MOTBankPaymentRetryRequest,
                               request: Request, db: Session = Depends(get_db)):
+    from ..payment_method_guard import ensure_enabled
+    ensure_enabled(db, "openbank")
     try:
         return svc.retry_bank_payment(db, booking_id, req.bank_return_url, str(request.base_url))
     except svc.PricingError as exc:
@@ -281,6 +287,8 @@ def public_retry_payment(booking_id: str, db: Session = Depends(get_db)):
     """Issues a new PayPal order for an existing unpaid booking — used when the
     buyer's funding source is declined and PayPal restarts the button, so the
     retry doesn't create a second full booking via /checkout."""
+    from ..payment_method_guard import ensure_enabled
+    ensure_enabled(db, "paypal")
     try:
         order_id = svc.create_paypal_order_for_booking(db, booking_id)
         return S.MOTRetryPaymentResponse(paypal_order_id=order_id)
