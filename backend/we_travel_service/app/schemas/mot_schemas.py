@@ -560,6 +560,9 @@ class MOTCheckoutRequest(BaseModel):
     discount_code: Optional[str] = None
     promotion_password: Optional[str] = None
     language: Optional[str] = Field("en", max_length=16)
+    # cf261126 contact-data: the checkout's newsletter checkbox (sent by the
+    # trips site, previously ignored). Only True grants marketing consent.
+    newsletter_subscribed: Optional[bool] = None
 
     @field_validator("passengers")
     def _non_empty(cls, v):

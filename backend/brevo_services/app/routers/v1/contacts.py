@@ -8,7 +8,8 @@ from sqlalchemy.orm import Session
 
 from ...db_config import get_db
 from ... import schemas, crud, models, services, automation_bus
-from ...identity import resolve_or_create_contact
+from ...identity import ensure_form_extra_fields, resolve_or_create_contact, save_form_data
+from ...contact_fields import normalize_key
 from ...middleware.auth import get_current_user, require_admin, require_staff, CurrentUser
 
 router = APIRouter()
@@ -65,6 +66,14 @@ def delete_folder(
 # ════════════════════════════════════════
 @router.get("/attributes", response_model=List[schemas.ContactAttributeResponse])
 def list_attributes(db: Session = Depends(get_db), current_user: CurrentUser = Depends(get_current_user)):
+    # cf261126 contact-data: the inquiry fields the backend writes (last
+    # inquiry type/message/date, package type, duration) are registered once,
+    # so they can be picked in forms and shown as Contacts columns.
+    try:
+        ensure_form_extra_fields(db)
+        db.commit()
+    except Exception:  # noqa: BLE001 - listing must work even if this fails
+        db.rollback()
     return crud.ContactAttributeCRUD.get_all(db)
 
 
@@ -312,6 +321,9 @@ def create_contact(
     return c
 
 
+_IMPORT_BASE_COLUMNS = {"email", "first_name", "last_name", "phone", "language", "country"}
+
+
 @router.post("/import", response_model=schemas.ContactImportResult)
 def import_contacts(
     file: UploadFile = File(...),
@@ -320,7 +332,8 @@ def import_contacts(
 ):
     """Bulk-import contacts from a CSV file. Expects an `email` column
     (required) and optionally `first_name`, `last_name`, `phone`, `language`,
-    `country`. Dedupes by email via the same resolve_or_create_contact()
+    `country`, plus any contact-field column (address, city, interests,
+    date_of_birth, ... or a custom field key). Dedupes by email via the same resolve_or_create_contact()
     every other entry point uses — an existing contact's blank fields are
     filled in, non-blank ones are left alone, nothing is deleted.
 
@@ -353,7 +366,7 @@ def import_contacts(
             continue
         try:
             already_existed = crud.ContactCRUD.get_by_email(db, email) is not None
-            resolve_or_create_contact(
+            resolved = resolve_or_create_contact(
                 db,
                 email,
                 first_name=norm.get("first_name") or None,
@@ -364,6 +377,16 @@ def import_contacts(
                 source="CSV Import",
                 sync_we_travel=False,  # a bulk import is a marketing-list action, not a new CRM lead
             )
+            # cf261126 contact-data: every other column is mapped through the
+            # contact field dictionary (address, city, interests, date of
+            # birth...); unknown columns are kept as attributes. Consent
+            # columns are ignored: an import is never marketing consent.
+            extra = {
+                k: v for k, v in norm.items()
+                if k not in _IMPORT_BASE_COLUMNS and normalize_key(k) != "marketing_opt_in"
+            }
+            if extra:
+                save_form_data(db, resolved.contact, extra, source="CSV Import", context="CSV Import")
             db.commit()
             if already_existed:
                 updated += 1
@@ -568,6 +591,20 @@ def update_contact(
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_current_user),
 ):
+    # cf261126 contact-data: `attributes` is MERGED into the stored object by
+    # key, so a screen that edits a few fields never wipes the others. A key
+    # sent as null, "" or [] is removed (that is how a value is cleared).
+    if data.attributes is not None:
+        existing = crud.ContactCRUD.get_by_id(db, contact_id)
+        if not existing:
+            raise HTTPException(status_code=404, detail="Contact not found")
+        merged = dict(existing.attributes or {})
+        for key, value in data.attributes.items():
+            if value is None or value == [] or (isinstance(value, str) and not value.strip()):
+                merged.pop(key, None)
+            else:
+                merged[key] = value
+        data = data.model_copy(update={"attributes": merged})
     contact = crud.ContactCRUD.update(db, contact_id, data)
     if not contact:
         raise HTTPException(status_code=404, detail="Contact not found")

@@ -1,5 +1,5 @@
 import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, EmailStr, Field
 
@@ -368,6 +368,14 @@ class InquiryCreate(BaseModel):
     message: str = Field(min_length=1)
     source: str | None = None
     language: str | None = "English"
+    # cf261126 contact-data: sent by the Tours site (architectural-canvas) and
+    # saved on the contact (they used to be silently dropped).
+    phone: str | None = Field(default=None, max_length=60)
+    country: str | None = Field(default=None, max_length=120)
+    # GDPR: marketing consent only when the newsletter box was ticked.
+    subscribeNewsletter: bool = False
+    # Admin-added CMS form fields as {key: value}.
+    fields: dict[str, Any] | None = None
 
 
 class InquiryResponse(BaseModel):
@@ -390,6 +398,7 @@ class InquiryDetailOut(BaseModel):
     interests: str | None = None
     message: str
     source: str | None = None
+    language: str | None = None
     createdAt: datetime.datetime
     brevoContactId: str | None = None
 

@@ -245,6 +245,34 @@ def _inquiry_rate_limited(client_ip: str) -> bool:
     return False
 
 
+# cf261126 contact-data: custom CMS form fields arrive as {"fields": {key: value}}.
+_MAX_FORM_FIELDS = 40
+
+
+def _clean_form_fields(fields) -> dict:
+    """Keep only simple key/value pairs from a public form's custom fields
+    (bounded size; nested objects dropped)."""
+    if not isinstance(fields, dict):
+        return {}
+    cleaned = {}
+    for key, value in list(fields.items())[:_MAX_FORM_FIELDS]:
+        key = str(key or "").strip()[:64]
+        if not key or value is None or isinstance(value, dict):
+            continue
+        if isinstance(value, (list, tuple)):
+            value = [str(v).strip()[:500] for v in value if v is not None and str(v).strip()][:50]
+            if not value:
+                continue
+        elif isinstance(value, str):
+            value = value.strip()[:2000]
+            if not value:
+                continue
+        elif not isinstance(value, (bool, int, float)):
+            continue
+        cleaned[key] = value
+    return cleaned
+
+
 def _sync_inquiry_contact(db: Session, inquiry, inquiry_in, source: str) -> None:
     """Best-effort CRM/marketing sync shared by every lead-creating endpoint
     (contact form inquiries, email-gated PDF downloads): resolves the contact,
@@ -257,27 +285,56 @@ def _sync_inquiry_contact(db: Session, inquiry, inquiry_in, source: str) -> None
     # the form at all (see backend/brevo_services/app/identity.py docstring).
     try:
         from sqlalchemy import text
-        from backend.brevo_services.app.identity import resolve_or_create_contact
+        from backend.brevo_services.app.identity import (
+            append_to_text_field, inquiry_contact_data, resolve_or_create_contact,
+            save_form_data, set_attribute_if_missing,
+        )
 
+        consent_source = "PDF Download Form" if source == "Trips Portal PDF Download" else "Contact Form Inquiry"
         resolved = resolve_or_create_contact(
             db,
             inquiry_in.email,
             first_name=inquiry_in.firstName,
             last_name=inquiry_in.lastName,
-            phone=inquiry_in.phone,
+            phone=inquiry_in.phone or None,
             language=inquiry_in.language,
             source=source,
-            attributes={
-                "description": inquiry_in.message,
-                "tipo_de_cliente": "Viajes",
-                "city": inquiry_in.destination or "",
-            },
+            # GDPR: consent only when the newsletter box was actually ticked.
             marketing_opt_in=bool(inquiry_in.subscribeNewsletter),
-            consent_source=(
-                "PDF Download Form" if source == "Trips Portal PDF Download" else "Contact Form Inquiry"
-            ),
+            consent_source=consent_source,
         )
-        contact_id_to_member = resolved.contact.id
+
+        # cf261126 contact-data (B5): everything the form carried is saved on
+        # the contact, merged — never overwriting real data with blanks, and
+        # never overwriting `description` or the city with the destination.
+        contact = resolved.contact
+        first_touch = getattr(inquiry, "source", None) or source
+        save_form_data(db, contact, inquiry_contact_data(
+            inquiry_type=inquiry_in.inquiryType,
+            message=inquiry_in.message,
+            country=inquiry_in.country,
+            city=inquiry_in.city,
+            group_size=inquiry_in.groupSize,
+            interests=inquiry_in.interests,
+            preferred_date=inquiry_in.preferredDate,
+            package_type=inquiry_in.packageType,
+            duration=inquiry_in.duration,
+        ), source=first_touch, context=source)
+        # Admin-added CMS form fields, sent by the sites as a structured object.
+        custom_fields = _clean_form_fields(getattr(inquiry_in, "fields", None))
+        if custom_fields:
+            # A custom newsletter/consent checkbox still only ever grants
+            # consent with this form's consent source.
+            save_form_data(db, contact, custom_fields, source=consent_source, context=source)
+        for favourite in (inquiry_in.favorite_destinations, inquiry_in.destination):
+            # The passport form sends the visitor's country as "destination".
+            if favourite and favourite.strip().lower() != (inquiry_in.country or "").strip().lower():
+                append_to_text_field(contact, "favorite_destinations", favourite)
+        set_attribute_if_missing(contact, "tipo_de_cliente", "Viajes")
+        if inquiry_in.subscribeNewsletter:
+            set_attribute_if_missing(contact, "bd_newsletter", "General Updates")
+        db.flush()
+        contact_id_to_member = contact.id
 
         # ── Auto-Subscribe to Lists mapping inquiry types ──
         import json
@@ -360,6 +417,18 @@ def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, request: Request, ba
     if inquiry_in.recaptchaToken is not None and not _verify_recaptcha(inquiry_in.recaptchaToken):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="recaptcha_failed")
     inquiry = crud.create_inquiry(db, inquiry_in, source="Trips Portal Inquiry")
+
+    # cf261126 contact-data: keep the admin-added form fields on the inquiry
+    # too, structured ({"fields": {key: value}}), not only inside the message.
+    custom_fields = _clean_form_fields(inquiry_in.fields)
+    if custom_fields:
+        try:
+            import json
+            inquiry.extra_fields = json.dumps({"fields": custom_fields}, ensure_ascii=False, default=str)
+            db.commit()
+        except Exception as extra_err:  # noqa: BLE001
+            db.rollback()
+            print("Inquiry form fields not stored:", extra_err)
 
     # Dispatch confirmation email in the background (tours_service's inquiry
     # endpoint already does this — trip-service's never did).
@@ -653,12 +722,20 @@ def update_inquiry(
             phone=inquiry.phone,
             language=inquiry.language,
             source="Trips Portal Inquiry",
-            attributes={"city": inquiry.destination or ""},
             # Only ever *grant* consent (when the newsletter box is now checked);
             # identity.resolve_or_create_contact never revokes it here.
             marketing_opt_in=True if inquiry.subscribe_newsletter else None,
             consent_source="Inquiry Edit (Admin)",
         )
+        # cf261126 contact-data: the real city/country (not the destination)
+        # merged onto the contact; blanks never wipe existing values.
+        from backend.brevo_services.app.identity import save_form_data
+        save_form_data(db, resolved.contact, {
+            "country": inquiry.country,
+            "city": inquiry.city,
+            "group_size": inquiry.group_size,
+            "interests": inquiry.interests,
+        }, keep_unknown=False, context="Inquiry Edit (Admin)")
         inquiry.brevo_contact_id = resolved.contact.id
         db.add(inquiry)
         db.commit()

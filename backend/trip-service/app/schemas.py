@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from uuid import UUID
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
@@ -205,6 +205,9 @@ class InquiryCreateSchema(BaseModel):
     source: Optional[str] = Field(default=None, max_length=80)
     # Google reCAPTCHA v2 token — sent by forms that show the widget (Catalog "Get My Budget").
     recaptchaToken: Optional[str] = None
+    # cf261126 contact-data: admin-added CMS form fields as {key: value}; saved
+    # on the inquiry (extra_fields) and on the contact via the field dictionary.
+    fields: Optional[Dict[str, Any]] = None
 
 
 class InquiryResponseSchema(BaseModel):

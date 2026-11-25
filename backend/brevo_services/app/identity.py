@@ -32,14 +32,18 @@ Business rules enforced here (do not weaken without re-reading the spec):
     LEAD by this function.
 """
 from dataclasses import dataclass
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import date, datetime, timezone
+from typing import Any, Dict, Optional
+import logging
+import re
 import uuid
 
-from sqlalchemy import text
+from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
 from . import models
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -205,3 +209,186 @@ def resolve_or_create_contact(
         we_travel_contact_created=we_travel_created,
         brevo_contact_created=brevo_created,
     )
+
+
+# ───────────────────────────────────────────── form data → contact
+# Client feedback 26/11 (B5/B7): every public form (inquiries, newsletter,
+# passport, bookings, Brevo-style forms) saves ALL its data on the contact,
+# merged, never wiping what is already there. Dictionary fields go through
+# contact_fields.apply_contact_fields(); keys that are not in the dictionary
+# yet are kept in contact.attributes (and logged) instead of being dropped.
+
+# Inquiry data that has no standard field in the Phase 0 dictionary.
+# Registered once (idempotently) so they show up in Contacts -> Columns and in
+# the form builder's "Database field" list. key, label, type, group.
+FORM_EXTRA_FIELDS = [
+    ("inquiry_type", "Last inquiry type", "text", "preferences"),
+    ("package_type", "Package type", "text", "preferences"),
+    ("duration", "Trip duration", "text", "preferences"),
+    ("last_inquiry_message", "Last inquiry message", "text", "preferences"),
+    ("last_inquiry_at", "Last inquiry date", "date", "preferences"),
+]
+
+# Keys that must never be written into attributes from a public form: real
+# contact columns (status, tags, consent...) are added at runtime, plus form
+# plumbing.
+_NEVER_STORE = {
+    "message", "recaptcha_token", "privacy_consent", "consent", "password",
+    "form_type", "auth_token", "payment_token",
+}
+_MAX_UNKNOWN_FIELDS = 30
+_MAX_TEXT = 2000
+_ATTRIBUTE_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,62}$")
+
+
+def ensure_form_extra_fields(db: Session, dictionary: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Register FORM_EXTRA_FIELDS in brevo.contact_attributes when missing.
+    Runs inside a savepoint so a concurrent insert never breaks the caller's
+    transaction. Returns the (re)loaded dictionary {key: ContactAttribute}."""
+    from .contact_fields import load_dictionary
+
+    fields = dictionary if dictionary is not None else load_dictionary(db)
+    missing = [row for row in FORM_EXTRA_FIELDS if row[0] not in fields]
+    if not missing:
+        return fields
+    try:
+        with db.begin_nested():
+            top = db.query(func.max(models.ContactAttribute.sort_order)).scalar() or 0
+            for index, (key, label, ftype, group) in enumerate(missing):
+                db.add(models.ContactAttribute(
+                    name=key,
+                    type=models.ContactAttributeType(ftype),
+                    label=label,
+                    field_group=group,
+                    options=[],
+                    is_system=True,  # written by the backend: cannot be deleted
+                    sort_order=top + (index + 1) * 10,
+                    created_by="system",
+                ))
+    except Exception as exc:  # noqa: BLE001 - e.g. another request inserted it first
+        logger.warning("Contact form fields not registered: %s", exc)
+    return load_dictionary(db)
+
+
+def _clean_unknown_value(value: Any) -> Any:
+    if isinstance(value, (bool, int, float)):
+        return value
+    if isinstance(value, (list, tuple, set)):
+        items = [str(v).strip()[:500] for v in value if v is not None and str(v).strip()]
+        return items[:50] or None
+    if isinstance(value, dict):
+        return None
+    text_value = str(value).strip()
+    return text_value[:_MAX_TEXT] or None
+
+
+def save_form_data(
+    db: Session,
+    contact: models.Contact,
+    data: Dict[str, Any],
+    *,
+    source: Optional[str] = None,
+    keep_unknown: bool = True,
+    context: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Write form data (form keys -> values) onto a brevo.contacts row.
+
+    * Keys known to the field dictionary go through apply_contact_fields()
+      (columns / attributes, blanks ignored, multi values merged, consent only
+      ever granted, ``source`` kept as the first-touch origin).
+    * With keep_unknown, other keys are stored as attributes[snake_case_key]
+      (never contact columns, never removed, blanks ignored) and logged, so a
+      field an admin added to a form is not lost before it is added to the
+      dictionary.
+
+    Returns the keys apply_contact_fields() did not know. Does not commit.
+    """
+    from .contact_fields import apply_contact_fields, normalize_key
+
+    fields = ensure_form_extra_fields(db)
+    unknown = apply_contact_fields(db, contact, data or {}, source=source, dictionary=fields)
+    if not keep_unknown or not unknown:
+        return unknown
+
+    reserved = {c.name for c in models.Contact.__table__.columns} | _NEVER_STORE
+    attributes = dict(contact.attributes or {})
+    stored = []
+    for raw_key, value in list(unknown.items())[:_MAX_UNKNOWN_FIELDS]:
+        key = normalize_key(raw_key)
+        if not _ATTRIBUTE_KEY_RE.match(key) or key in reserved:
+            continue
+        cleaned = _clean_unknown_value(value)
+        if cleaned is None:
+            continue
+        if attributes.get(key) != cleaned:
+            attributes[key] = cleaned
+            stored.append(key)
+    if stored:
+        contact.attributes = attributes  # new object so the JSON change is tracked
+        logger.info(
+            "Contact %s: form field(s) not in the contact field dictionary saved as attributes: %s (%s)",
+            contact.email, ", ".join(stored), context or source or "form",
+        )
+    return unknown
+
+
+def append_to_text_field(contact: models.Contact, key: str, value: Optional[str], max_len: int = 1000) -> None:
+    """Add ``value`` to a comma-separated text attribute (e.g.
+    favorite_destinations) unless it is already there (case-insensitive)."""
+    value = (value or "").strip()
+    if not value:
+        return
+    attributes = dict(contact.attributes or {})
+    current = attributes.get(key)
+    if isinstance(current, (list, tuple)):
+        current = ", ".join(str(v) for v in current)
+    items = [p.strip() for p in re.split(r"[;,]", str(current or "")) if p.strip()]
+    if value.lower() in {p.lower() for p in items}:
+        return
+    items.append(value)
+    joined = ", ".join(items)
+    if len(joined) > max_len:
+        return
+    attributes[key] = joined
+    contact.attributes = attributes
+
+
+def set_attribute_if_missing(contact: models.Contact, key: str, value: Any) -> None:
+    """Legacy attributes (tipo_de_cliente, bd_newsletter...) are set once and
+    never overwritten by a later form."""
+    attributes = dict(contact.attributes or {})
+    if attributes.get(key) in (None, "", []):
+        attributes[key] = value
+        contact.attributes = attributes
+
+
+def inquiry_contact_data(
+    *,
+    inquiry_type: Optional[str] = None,
+    message: Optional[str] = None,
+    country: Optional[str] = None,
+    city: Optional[str] = None,
+    group_size: Any = None,
+    interests: Any = None,
+    preferred_date: Any = None,
+    package_type: Optional[str] = None,
+    duration: Optional[str] = None,
+) -> Dict[str, Any]:
+    """The contact data an inquiry carries, keyed by dictionary key. The
+    message is kept as last_inquiry_message (the full history stays on the
+    inquiries linked by brevo_contact_id); `description` is never touched."""
+    if isinstance(preferred_date, (date, datetime)):
+        preferred_date = preferred_date.isoformat()[:10]
+    message = (message or "").strip()
+    return {
+        "country": country,
+        "city": city,
+        "group_size": group_size,
+        "interests": interests,
+        "preferred_dates": preferred_date,
+        "inquiry_type": inquiry_type,
+        "package_type": package_type,
+        "duration": duration,
+        "last_inquiry_message": message[:_MAX_TEXT] or None,
+        "last_inquiry_at": date.today().isoformat() if (message or inquiry_type) else None,
+    }
