@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from ...db_config import get_db
 from ... import schemas, crud, models, services, automation_bus
 from ...identity import resolve_or_create_contact
-from ...middleware.auth import get_current_user, require_admin, CurrentUser
+from ...middleware.auth import get_current_user, require_admin, require_staff, CurrentUser
 
 router = APIRouter()
 
@@ -72,17 +72,50 @@ def list_attributes(db: Session = Depends(get_db), current_user: CurrentUser = D
 def create_attribute(
     data: schemas.ContactAttributeCreate,
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_admin),
+    current_user: CurrentUser = Depends(require_staff),
 ):
-    return crud.ContactAttributeCRUD.create(db, data, created_by=current_user.id)
+    # Client feedback 26/11: a new concept can be added to the general
+    # contact database by any Admin Portal user (key validated as snake_case
+    # by the schema; must be unique, also against real contact columns).
+    if crud.ContactAttributeCRUD.get_by_name(db, data.name):
+        raise HTTPException(status_code=409, detail=f"A contact field with the key '{data.name}' already exists")
+    reserved = {c.name for c in models.Contact.__table__.columns} - set(schemas.CONTACT_FIELD_COLUMNS)
+    if data.name in reserved:
+        raise HTTPException(status_code=400, detail=f"'{data.name}' is reserved by the contact record; choose another key")
+    if data.maps_to_column and data.maps_to_column != data.name:
+        raise HTTPException(status_code=400, detail="maps_to_column must equal the field key")
+    try:
+        return crud.ContactAttributeCRUD.create(db, data, created_by=current_user.id)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=f"A contact field with the key '{data.name}' already exists")
+
+
+@router.put("/attributes/{attribute_id}", response_model=schemas.ContactAttributeResponse)
+def update_attribute(
+    attribute_id: str,
+    data: schemas.ContactAttributeUpdate,
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(require_staff),
+):
+    attr = crud.ContactAttributeCRUD.get_by_id(db, attribute_id)
+    if not attr:
+        raise HTTPException(status_code=404, detail="Attribute not found")
+    if data.maps_to_column and data.maps_to_column != attr.name and not attr.is_system:
+        raise HTTPException(status_code=400, detail="maps_to_column must equal the field key")
+    return crud.ContactAttributeCRUD.update(db, attr, data)
 
 
 @router.delete("/attributes/{attribute_id}", status_code=204)
 def delete_attribute(
     attribute_id: str, db: Session = Depends(get_db), current_user: CurrentUser = Depends(require_admin)
 ):
-    if not crud.ContactAttributeCRUD.delete(db, attribute_id):
+    attr = crud.ContactAttributeCRUD.get_by_id(db, attribute_id)
+    if not attr:
         raise HTTPException(status_code=404, detail="Attribute not found")
+    if attr.is_system:
+        raise HTTPException(status_code=400, detail="Standard contact fields cannot be deleted")
+    crud.ContactAttributeCRUD.delete(db, attribute_id)
 
 
 # ════════════════════════════════════════

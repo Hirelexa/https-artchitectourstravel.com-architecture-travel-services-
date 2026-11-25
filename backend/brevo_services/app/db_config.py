@@ -120,6 +120,16 @@ def ensure_schema():
             # Production hardening (Step 19) — composite index for campaign
             # recipient-queue/analytics queries grouped by state.
             "CREATE INDEX IF NOT EXISTS ix_brevo_campaign_recipients_campaign_state ON brevo.campaign_recipients (campaign_id, state);",
+
+            # Client feedback 26/11 — contact field dictionary. Standard fields
+            # are seeded by contact_fields.ensure_contact_fields() after create_all.
+            "ALTER TYPE brevo.brevo_contact_attribute_type ADD VALUE IF NOT EXISTS 'multi';",
+            "ALTER TABLE brevo.contact_attributes ADD COLUMN IF NOT EXISTS label VARCHAR;",
+            "ALTER TABLE brevo.contact_attributes ADD COLUMN IF NOT EXISTS field_group VARCHAR;",
+            "ALTER TABLE brevo.contact_attributes ADD COLUMN IF NOT EXISTS options JSON DEFAULT '[]'::json;",
+            "ALTER TABLE brevo.contact_attributes ADD COLUMN IF NOT EXISTS is_system BOOLEAN DEFAULT false NOT NULL;",
+            "ALTER TABLE brevo.contact_attributes ADD COLUMN IF NOT EXISTS sort_order INTEGER DEFAULT 0;",
+            "ALTER TABLE brevo.contact_attributes ADD COLUMN IF NOT EXISTS maps_to_column VARCHAR;",
         ]:
             try:
                 conn.execute(text(stmt))

@@ -747,6 +747,10 @@ async def lifespan(app: FastAPI):
         try:
             ensure_predefined_templates(brevo_db)
             print("Brevo predefined transactional templates ensured.")
+            # Client feedback 26/11: standard contact fields (field dictionary).
+            from backend.brevo_services.app.contact_fields import ensure_contact_fields
+            ensure_contact_fields(brevo_db)
+            print("Brevo standard contact fields ensured.")
         finally:
             brevo_db.close()
     except Exception as e:

@@ -41,12 +41,72 @@ class ContactFolderCRUD:
 class ContactAttributeCRUD:
     @staticmethod
     def get_all(db: Session) -> List[models.ContactAttribute]:
-        return db.query(models.ContactAttribute).order_by(models.ContactAttribute.created_at.desc()).all()
+        # Dictionary order: standard groups first (seeded sort_order), then
+        # custom fields in the order they were added.
+        return (
+            db.query(models.ContactAttribute)
+            .order_by(
+                models.ContactAttribute.sort_order.asc().nullslast(),
+                models.ContactAttribute.created_at.asc(),
+            )
+            .all()
+        )
+
+    @staticmethod
+    def get_by_id(db: Session, attribute_id: str) -> Optional[models.ContactAttribute]:
+        return db.query(models.ContactAttribute).filter(models.ContactAttribute.id == attribute_id).first()
+
+    @staticmethod
+    def get_by_name(db: Session, name: str) -> Optional[models.ContactAttribute]:
+        from sqlalchemy import func as _func
+        return (
+            db.query(models.ContactAttribute)
+            .filter(_func.lower(models.ContactAttribute.name) == (name or "").strip().lower())
+            .first()
+        )
 
     @staticmethod
     def create(db: Session, data: schemas.ContactAttributeCreate, created_by: Optional[str]) -> models.ContactAttribute:
-        attr = models.ContactAttribute(name=data.name, type=data.type, created_by=created_by)
+        sort_order = data.sort_order
+        if sort_order is None:
+            from sqlalchemy import func as _func
+            current_max = db.query(_func.max(models.ContactAttribute.sort_order)).scalar()
+            sort_order = (current_max or 0) + 10
+        attr = models.ContactAttribute(
+            name=data.name,
+            type=data.type,
+            label=(data.label or "").strip() or None,
+            field_group=(data.field_group or "custom").strip() or "custom",
+            options=[str(o).strip() for o in (data.options or []) if str(o).strip()],
+            is_system=False,
+            sort_order=sort_order,
+            maps_to_column=data.maps_to_column,
+            created_by=created_by,
+        )
         db.add(attr)
+        db.commit()
+        db.refresh(attr)
+        return attr
+
+    @staticmethod
+    def update(db: Session, attr: models.ContactAttribute, data: schemas.ContactAttributeUpdate) -> models.ContactAttribute:
+        changes = data.model_dump(exclude_unset=True)
+        if attr.is_system:
+            # Standard fields keep their storage contract.
+            changes.pop("type", None)
+            changes.pop("maps_to_column", None)
+        if "label" in changes:
+            attr.label = (changes["label"] or "").strip() or None
+        if "field_group" in changes and changes["field_group"] is not None:
+            attr.field_group = changes["field_group"].strip() or "custom"
+        if "options" in changes and changes["options"] is not None:
+            attr.options = [str(o).strip() for o in changes["options"] if str(o).strip()]
+        if "sort_order" in changes and changes["sort_order"] is not None:
+            attr.sort_order = changes["sort_order"]
+        if "type" in changes and changes["type"] is not None:
+            attr.type = changes["type"]
+        if "maps_to_column" in changes:
+            attr.maps_to_column = changes["maps_to_column"]
         db.commit()
         db.refresh(attr)
         return attr

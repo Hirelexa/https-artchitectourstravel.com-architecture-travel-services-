@@ -21,6 +21,9 @@ async def lifespan(app: FastAPI):
     db = SessionLocal()
     try:
         ensure_predefined_templates(db)
+        # Client feedback 26/11: standard contact fields (field dictionary).
+        from .contact_fields import ensure_contact_fields
+        ensure_contact_fields(db)
     finally:
         db.close()
     yield

@@ -44,6 +44,8 @@ class ContactAttributeType(str, enum.Enum):
     DATE = "date"
     BOOLEAN = "boolean"
     CATEGORY = "category"
+    # Several values from `options` (stored as a JSON list), e.g. interests.
+    MULTI = "multi"
 
 
 class SegmentCategory(str, enum.Enum):
@@ -176,10 +178,20 @@ class ContactFolder(Base):
 
 
 class ContactAttribute(Base):
+    """The contact field dictionary (client feedback 26/11). `name` is the
+    field key (snake_case, unique). A value is stored in the real
+    brevo.contacts column named by `maps_to_column` when set, otherwise in
+    contacts.attributes[name] — see contact_fields.py."""
     __tablename__ = "contact_attributes"
     id         = Column(String, primary_key=True, default=generate_uuid)
     name       = Column(String, nullable=False, unique=True)
     type       = Column(pg_enum(ContactAttributeType, "brevo_contact_attribute_type"), default=ContactAttributeType.TEXT)
+    label          = Column(String, nullable=True)
+    field_group    = Column(String, nullable=True)       # identity | preferences | business | consent | custom
+    options        = Column(JSON, default=list)          # choices for category / multi
+    is_system      = Column(Boolean, default=False, nullable=False)  # standard field: cannot be deleted
+    sort_order     = Column(Integer, default=0)
+    maps_to_column = Column(String, nullable=True)       # real brevo.contacts column, e.g. "first_name"
     created_by = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
