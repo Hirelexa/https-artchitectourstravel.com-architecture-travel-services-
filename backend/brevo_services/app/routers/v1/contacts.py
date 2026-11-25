@@ -437,6 +437,7 @@ def get_contact_timeline(
     the CRM side (we_travel.activity_logs) and booking activity, via the
     contact's we_travel_contact_id link (identity.py). No new event bus
     beyond what already exists on each side; this is read-only aggregation."""
+    from datetime import datetime, timezone
     from sqlalchemy import text
     contact = crud.ContactCRUD.get_by_id(db, contact_id)
     if not contact:
@@ -444,25 +445,55 @@ def get_contact_timeline(
 
     events = []
 
-    for a in db.query(models.ContactActivity).filter(models.ContactActivity.contact_id == contact_id).all():
-        events.append({"source": "marketing", "event_type": a.event_type, "detail": a.detail or {}, "created_at": a.created_at})
+    # cf261126 contacts-ui: the record's own creation is a real event (it
+    # replaces the hardcoded "Contact created by ..." entry in the admin UI).
+    attrs = contact.attributes if isinstance(contact.attributes, dict) else {}
+    if contact.created_at:
+        events.append({
+            "source": "contact", "event_type": "contact_created",
+            "detail": {"source": attrs.get("source") or contact.consent_source},
+            "created_at": contact.created_at,
+        })
 
+    activity_seen = set()
+    for a in db.query(models.ContactActivity).filter(models.ContactActivity.contact_id == contact_id).all():
+        detail = a.detail if isinstance(a.detail, dict) else {}
+        if a.event_type in ("campaign_opened", "campaign_clicked") and detail.get("campaign_id"):
+            activity_seen.add((a.event_type, detail.get("campaign_id")))
+        events.append({"source": "marketing", "event_type": a.event_type, "detail": detail, "created_at": a.created_at})
+
+    automation_names = {}
     for log in (
         db.query(models.AutomationLog).filter(models.AutomationLog.contact_id == contact_id)
         .order_by(models.AutomationLog.executed_at.desc()).limit(200).all()
     ):
+        if log.automation_id not in automation_names:
+            automation = db.query(models.Automation).filter(models.Automation.id == log.automation_id).first()
+            automation_names[log.automation_id] = automation.name if automation else None
         events.append({
             "source": "automation", "event_type": f"automation_{log.status.value}",
-            "detail": {"automation_id": log.automation_id, "detail": log.detail}, "created_at": log.executed_at,
+            "detail": {
+                "automation_id": log.automation_id,
+                "automation_name": automation_names[log.automation_id],
+                "detail": log.detail,
+            },
+            "created_at": log.executed_at,
         })
 
+    campaign_names = {}
     for r in db.query(models.CampaignRecipient).filter(models.CampaignRecipient.contact_id == contact_id).all():
+        if r.campaign_id not in campaign_names:
+            campaign = db.query(models.Campaign).filter(models.Campaign.id == r.campaign_id).first()
+            campaign_names[r.campaign_id] = campaign.name if campaign else None
+        base = {"campaign_id": r.campaign_id, "campaign_name": campaign_names[r.campaign_id]}
         if r.sent_at:
-            events.append({"source": "campaign", "event_type": "campaign_sent", "detail": {"campaign_id": r.campaign_id}, "created_at": r.sent_at})
-        if r.opened_at:
-            events.append({"source": "campaign", "event_type": "campaign_opened", "detail": {"campaign_id": r.campaign_id}, "created_at": r.opened_at})
-        if r.clicked_at:
-            events.append({"source": "campaign", "event_type": "campaign_clicked", "detail": {"campaign_id": r.campaign_id}, "created_at": r.clicked_at})
+            events.append({"source": "campaign", "event_type": "campaign_sent", "detail": dict(base), "created_at": r.sent_at})
+        # Opens/clicks are also logged in contact_activity by the tracking
+        # endpoints; only fall back to the recipient row when that is missing.
+        if r.opened_at and ("campaign_opened", r.campaign_id) not in activity_seen:
+            events.append({"source": "campaign", "event_type": "campaign_opened", "detail": dict(base), "created_at": r.opened_at})
+        if r.clicked_at and ("campaign_clicked", r.campaign_id) not in activity_seen:
+            events.append({"source": "campaign", "event_type": "campaign_clicked", "detail": dict(base), "created_at": r.clicked_at})
 
     if contact.we_travel_contact_id:
         try:
@@ -470,20 +501,51 @@ def get_contact_timeline(
                 text("SELECT type, description, created_at FROM we_travel.activity_logs WHERE contact_id = :cid"),
                 {"cid": contact.we_travel_contact_id},
             ).fetchall():
-                events.append({"source": "crm", "event_type": type_, "detail": {"description": desc}, "created_at": created_at})
-
-            for booking_id, status, created_at in db.execute(
-                text(
-                    "SELECT b.id, b.status, b.created_at FROM we_travel.bookings b "
-                    "JOIN we_travel.users u ON u.id = b.customer_id WHERE u.email = :email"
-                ),
-                {"email": contact.email},
-            ).fetchall():
-                status_str = status.value if hasattr(status, "value") else status
-                events.append({"source": "booking", "event_type": f"booking_{status_str}", "detail": {"booking_id": booking_id}, "created_at": created_at})
+                type_str = type_.value if hasattr(type_, "value") else type_
+                events.append({"source": "crm", "event_type": str(type_str), "detail": {"description": desc}, "created_at": created_at})
         except Exception as cross_schema_err:
-            print(f"[Timeline] Cross-schema read failed for contact {contact_id}: {cross_schema_err}")
+            db.rollback()
+            print(f"[Timeline] CRM activity read failed for contact {contact_id}: {cross_schema_err}")
 
+    # Bookings are matched by the customer's email, so they don't depend on
+    # the CRM link being set.
+    try:
+        for booking_id, status, total_price, trip_title, departure, created_at in db.execute(
+            text(
+                "SELECT b.id, b.status, b.total_price, tr.title, t.departure_date, b.created_at "
+                "FROM we_travel.bookings b "
+                "JOIN we_travel.users u ON u.id = b.customer_id "
+                "LEFT JOIN we_travel.tours t ON t.id = b.tour_id "
+                "LEFT JOIN we_travel.trips tr ON tr.id = t.trip_id "
+                "WHERE lower(u.email) = lower(:email)"
+            ),
+            {"email": contact.email},
+        ).fetchall():
+            status_str = str(status.value if hasattr(status, "value") else (status or "unknown")).lower()
+            events.append({
+                "source": "booking", "event_type": f"booking_{status_str}",
+                "detail": {
+                    "booking_id": booking_id,
+                    "status": status_str,
+                    "total_price": float(total_price) if total_price is not None else None,
+                    "trip_title": trip_title,
+                    "departure_date": departure.isoformat() if hasattr(departure, "isoformat") else departure,
+                },
+                "created_at": created_at,
+            })
+    except Exception as cross_schema_err:
+        db.rollback()
+        print(f"[Timeline] Booking read failed for contact {contact_id}: {cross_schema_err}")
+
+    # Rows without a timestamp can't be placed on a timeline; naive timestamps
+    # (e.g. from a column created without a time zone) are taken as UTC so the
+    # sort never mixes naive and aware datetimes.
+    def _aware(value):
+        if isinstance(value, datetime) and value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value
+
+    events = [dict(e, created_at=_aware(e["created_at"])) for e in events if isinstance(e.get("created_at"), datetime)]
     events.sort(key=lambda e: e["created_at"], reverse=True)
     return events
 

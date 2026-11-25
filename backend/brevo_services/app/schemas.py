@@ -240,6 +240,11 @@ class ContactResponse(BaseModel):
     folder_id: Optional[str] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
+    # cf261126 contacts-ui: consent columns, read-only here, so the admin
+    # contacts page can show the newsletter/consent field and its source.
+    marketing_opt_in: Optional[bool] = None
+    consent_at: Optional[datetime] = None
+    consent_source: Optional[str] = None
 
     class Config:
         from_attributes = True
