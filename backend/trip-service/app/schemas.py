@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from uuid import UUID
 from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
@@ -205,6 +205,9 @@ class InquiryCreateSchema(BaseModel):
     source: Optional[str] = Field(default=None, max_length=80)
     # Google reCAPTCHA v2 token — sent by forms that show the widget (Catalog "Get My Budget").
     recaptchaToken: Optional[str] = None
+    # cf261126 contact-data: admin-added CMS form fields as {key: value}; saved
+    # on the inquiry (extra_fields) and on the contact via the field dictionary.
+    fields: Optional[Dict[str, Any]] = None
 
 
 class InquiryResponseSchema(BaseModel):
@@ -291,7 +294,16 @@ class InquiryListItemSchema(BaseModel):
     interests: Optional[str] = None
     country: Optional[str] = None
     favorite_destinations: Optional[str] = None
+    # Produced by crud.serialize_inquiry but previously undeclared, so FastAPI
+    # dropped them from the list/update responses (cf261126 B3).
+    city: Optional[str] = None
+    preferredDate: Optional[str] = None
+    packageType: Optional[str] = None
+    duration: Optional[str] = None
+    source: Optional[str] = None
     brevoContactId: Optional[str] = None
+    # Answers to admin-added form fields (extra_fields["fields"]).
+    formFields: Optional[dict] = None
 
 
 # ---------------------------------------------------------------------------

@@ -1,4 +1,5 @@
-from sqlalchemy import Column, String, Integer, Float, Boolean, ForeignKey, DateTime, Date, Text, Enum, UniqueConstraint
+from sqlalchemy import Column, String, Integer, Float, Boolean, ForeignKey, DateTime, Date, Text, Enum, UniqueConstraint, JSON
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 import uuid
@@ -99,6 +100,12 @@ class User(Base):
     role            = Column(Enum(UserRole), default=UserRole.CUSTOMER)
     is_active       = Column(Boolean, default=True)
     created_at      = Column(DateTime(timezone=True), server_default=func.now())
+    # Per-user admin UI preferences (client feedback 26/11): an object keyed by
+    # area, e.g. {"dashboard": {...}, "contactsColumns": [...]}. JSONB on
+    # Postgres (plain JSON elsewhere, for the SQLite test harness).
+    preferences     = Column(JSON().with_variant(JSONB(), "postgresql"), nullable=True, default=dict)
+    # cf261126 users (U5): invited by a Master User, password not set yet.
+    invite_pending  = Column(Boolean, nullable=True, default=False)
 
 
 class Session(Base):
@@ -411,6 +418,12 @@ class Booking(Base):
     # Language of the public site the booking was made from ("en", "es", "fr", ...),
     # sent by that site's frontend. NULL for bookings made before this was recorded.
     source_language = Column(String(16), nullable=True)
+    # Client feedback 26/11 (unified payments report): when the remaining
+    # balance is due (departure − site_settings booking.balanceDueDays, never
+    # before the booking date; the deposit is due at booking) and how many
+    # travellers were booked (requested quantity).
+    balance_due_date = Column(Date, nullable=True)
+    pax_count    = Column(Integer, nullable=True)
     created_at   = Column(DateTime(timezone=True), server_default=func.now())
 
     tour         = relationship("Tour", back_populates="bookings")
@@ -457,6 +470,13 @@ class Payment(Base):
     customer_name              = Column(String, nullable=True)
     customer_email             = Column(String, nullable=True)
     raw_metadata               = Column(Text, nullable=True)
+    # When the money was actually received (set when the status first becomes
+    # a paid status — see crud.PAID_STATUSES). NULL for pending/failed rows.
+    paid_at                    = Column(DateTime(timezone=True), nullable=True)
+    # Soft reference to we_travel.payment_links.id for payments made through a
+    # personalised payment link (no FK: payment_links.payment_id already points
+    # back here and a two-way FK would be circular).
+    payment_link_id            = Column(String, nullable=True, index=True)
     created_at                 = Column(DateTime(timezone=True), server_default=func.now())
 
     booking = relationship("Booking", back_populates="payments")
@@ -494,6 +514,9 @@ class PaymentLink(Base):
     stripe_checkout_session_id = Column(String, nullable=True)
     paypal_order_id            = Column(String, nullable=True, index=True)
     payment_id                 = Column(String, ForeignKey("payments.id"), nullable=True)
+    # Optional booking this link collects money for (soft reference). When
+    # unset, mark_paid() tries to resolve one from tour_reference.
+    booking_id                 = Column(String, nullable=True, index=True)
     created_by                 = Column(String, nullable=True)
     created_at                 = Column(DateTime(timezone=True), server_default=func.now())
     updated_at                 = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
@@ -951,6 +974,14 @@ class CompanySettings(Base):
     bank_iban           = Column(String)
     bank_swift          = Column(String)
     bank_name           = Column(String)
+    # Payment methods administration (client feedback 26/11). A gateway is
+    # offered to customers only when its flag is on AND its env credentials
+    # are configured (see payment_settings.py). Secrets stay in env vars.
+    paypal_enabled             = Column(Boolean, default=True, nullable=True)
+    stripe_enabled             = Column(Boolean, default=True, nullable=True)
+    openbanking_enabled        = Column(Boolean, default=True, nullable=True)
+    bank_transfer_enabled      = Column(Boolean, default=True, nullable=True)
+    bank_transfer_instructions = Column(Text, nullable=True)
     created_at          = Column(DateTime(timezone=True), server_default=func.now())
     updated_at          = Column(DateTime(timezone=True), onupdate=func.now())
 

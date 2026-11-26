@@ -493,6 +493,27 @@ def update_stats(db: Session, stats_in: schemas.StatsUpdate) -> dict:
 # ---------------------------------------------------------------------------
 
 
+def _inquiry_extra_fields(inquiry_in: schemas.InquiryCreate) -> str | None:
+    """JSON for tours.inquiries.extra_fields: the data that has no column of
+    its own. None when there is nothing to keep."""
+    import json
+
+    extra: dict = {}
+    for key in ("phone", "country"):
+        value = (getattr(inquiry_in, key, None) or "").strip()
+        if value:
+            extra[key] = value
+    if getattr(inquiry_in, "subscribeNewsletter", False):
+        extra["subscribeNewsletter"] = True
+    fields = {
+        str(k)[:64]: v for k, v in list((getattr(inquiry_in, "fields", None) or {}).items())[:40]
+        if v not in (None, "", [], {}) and not isinstance(v, dict)
+    }
+    if fields:
+        extra["fields"] = fields
+    return json.dumps(extra, ensure_ascii=False, default=str) if extra else None
+
+
 def create_inquiry(db: Session, inquiry_in: schemas.InquiryCreate) -> models.Inquiry:
     inquiry = models.Inquiry(
         form_type=inquiry_in.formType,
@@ -506,6 +527,10 @@ def create_inquiry(db: Session, inquiry_in: schemas.InquiryCreate) -> models.Inq
         interests=inquiry_in.interests,
         message=inquiry_in.message,
         source=inquiry_in.source,
+        # cf261126 contact-data: language and the structured extra data
+        # (phone, country, newsletter choice, admin-added form fields).
+        language=(inquiry_in.language or "")[:30] or None,
+        extra_fields=_inquiry_extra_fields(inquiry_in),
         status="received",
     )
     db.add(inquiry)

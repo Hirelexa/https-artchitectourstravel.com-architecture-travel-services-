@@ -1,4 +1,6 @@
 import json
+import os
+import secrets
 
 from .app.db_config import SessionLocal
 from .app.models import (
@@ -8,7 +10,16 @@ from .app.models import (
 from .app.utils.security import hash_password
 
 ADMIN_EMAIL = "admin@artchitectourstravel.com"
-ADMIN_PASSWORD = "Admin@123"
+
+
+def seed_admin_password() -> tuple[str, bool]:
+    """cf261126 users (U6): the first Master User's password comes from the
+    SEED_ADMIN_PASSWORD env var. Without it a random one is generated and
+    printed once in the startup log. Returns (password, generated)."""
+    configured = (os.getenv("SEED_ADMIN_PASSWORD") or "").strip()
+    if configured:
+        return configured, False
+    return secrets.token_urlsafe(16), True
 
 
 def _get_or_create_page(db, slug, title):
@@ -849,81 +860,53 @@ def seed_db():
         if existing:
             print(f"We Travel admin user already exists: {ADMIN_EMAIL}")
             return
+        password, generated = seed_admin_password()
         admin = User(
             email=ADMIN_EMAIL,
-            hashed_password=hash_password(ADMIN_PASSWORD),
+            hashed_password=hash_password(password),
             full_name="Admin",
             role=UserRole.ADMIN,
             is_active=True,
         )
         db.add(admin)
         db.commit()
-        print(f"Seeded We Travel admin user: {ADMIN_EMAIL}")
+        print(f"Seeded Master User: {ADMIN_EMAIL}")
+        if generated:
+            print(
+                "SEED_ADMIN_PASSWORD is not set; generated password for "
+                f"{ADMIN_EMAIL}: {password}  (shown once; change it after logging in)"
+            )
     finally:
         db.close()
 
 
-def seed_sample_payment_links():
-    """Seed sample payment links (pending, paid, expired) idempotently for testing."""
+# Ids of the invented demo payment links an earlier version seeded at every
+# start ("Claudia Vance", "Marcus Aurelius", "Elena Rostova").
+_SAMPLE_PAYMENT_LINK_IDS = ("sample-link-active-001", "sample-link-paid-002", "sample-link-expired-003")
+
+
+def remove_sample_payment_links():
+    """Delete the invented demo payment links (client feedback 26/11: never
+    show invented data). Idempotent. Only the seeded rows are touched
+    (created_by "system"), and never one a real payment was recorded on."""
     from .app.models import PaymentLink
-    from datetime import datetime, timedelta, timezone
     db = SessionLocal()
     try:
-        existing = db.query(PaymentLink).filter(PaymentLink.token == "sample-payment-link-demo").first()
-        if not existing:
-            now = datetime.now(timezone.utc)
-            sample_links = [
-                PaymentLink(
-                    id="sample-link-active-001",
-                    token="sample-payment-link-demo",
-                    client_name="Claudia Vance",
-                    client_email="claudia@example.com",
-                    client_phone="+34 612 345 678",
-                    tour_reference="BCN-GAUDI-2026",
-                    description="Private Architectural Tour of Barcelona Modernism (2 Guests)",
-                    amount=350.0,
-                    currency="EUR",
-                    status="pending",
-                    expires_at=now + timedelta(days=7),
-                    created_by="system",
-                ),
-                PaymentLink(
-                    id="sample-link-paid-002",
-                    token="sample-payment-link-paid",
-                    client_name="Marcus Aurelius",
-                    client_email="marcus@example.com",
-                    tour_reference="ROM-CLASSIC-2026",
-                    description="Roman Classical Architecture & Forum Guided Tour",
-                    amount=520.0,
-                    currency="EUR",
-                    status="paid",
-                    expires_at=now + timedelta(days=5),
-                    paid_at=now - timedelta(hours=2),
-                    payment_method="card",
-                    provider_ref="pi_3N4DemoStripePaidRef123",
-                    created_by="system",
-                ),
-                PaymentLink(
-                    id="sample-link-expired-003",
-                    token="sample-payment-link-expired",
-                    client_name="Elena Rostova",
-                    client_email="elena@example.com",
-                    tour_reference="VEN-BIENNALE-2026",
-                    description="Venice Biennale Architecture Preview Pass",
-                    amount=280.0,
-                    currency="EUR",
-                    status="expired",
-                    expires_at=now - timedelta(days=1),
-                    created_by="system",
-                ),
-            ]
-            for pl in sample_links:
-                db.add(pl)
-            db.commit()
-            print("Seeded sample payment links (pending, paid, expired).")
+        removed = (
+            db.query(PaymentLink)
+            .filter(
+                PaymentLink.id.in_(_SAMPLE_PAYMENT_LINK_IDS),
+                PaymentLink.created_by == "system",
+                PaymentLink.payment_id.is_(None),
+            )
+            .delete(synchronize_session=False)
+        )
+        db.commit()
+        if removed:
+            print(f"Removed {removed} sample payment link(s).")
     except Exception as e:
         db.rollback()
-        print(f"[Warning] Failed to seed sample payment links: {e}")
+        print(f"[Warning] Failed to remove sample payment links: {e}")
     finally:
         db.close()
 

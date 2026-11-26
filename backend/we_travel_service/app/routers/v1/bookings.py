@@ -6,11 +6,15 @@ from ...db_config import get_db
 from ... import schemas
 from ...crud import BookingCRUD, InvoiceCRUD, _participant_to_response
 from ...services import BookingService
-from ...middleware.auth import get_current_user
+from ...middleware.auth import get_current_user, is_staff_user
 from ...models import User, UserRole
 from ...realtime.publisher import enqueue_and_broadcast
 
 router = APIRouter()
+
+# cf261126 integration: "see / manage every booking" is for any Admin Portal
+# user (Master or Staff User), not only role admin. The router is mounted with
+# staff_for_admin_api, so customers never reach these routes with a token.
 
 
 def _booking_event_payload(booking) -> dict:
@@ -42,7 +46,7 @@ def list_bookings(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    if current_user.role == UserRole.ADMIN:
+    if is_staff_user(current_user):
         return BookingCRUD.get_all(db, skip=skip, limit=limit)
     return BookingCRUD.get_by_customer(db, current_user.id)
 
@@ -56,7 +60,7 @@ def get_booking(
     booking = BookingCRUD.get_by_id(db, booking_id)
     if not booking:
         raise HTTPException(status_code=404, detail="Booking not found")
-    if current_user.role != UserRole.ADMIN and booking.customer_id != current_user.id:
+    if not is_staff_user(current_user) and booking.customer_id != current_user.id:
         raise HTTPException(status_code=403, detail="Access denied")
     return booking
 
@@ -68,7 +72,7 @@ def update_booking_status(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    if current_user.role != UserRole.ADMIN:
+    if not is_staff_user(current_user):
         raise HTTPException(status_code=403, detail="Admin access required")
     booking = BookingCRUD.get_by_id(db, booking_id)
     if not booking:
@@ -87,7 +91,7 @@ def cancel_booking(
     booking = BookingCRUD.get_by_id(db, booking_id)
     if not booking:
         raise HTTPException(status_code=404, detail="Booking not found")
-    if current_user.role != UserRole.ADMIN and booking.customer_id != current_user.id:
+    if not is_staff_user(current_user) and booking.customer_id != current_user.id:
         raise HTTPException(status_code=403, detail="Access denied")
     BookingService.cancel_booking(db, booking_id)
     enqueue_and_broadcast(db, "booking.updated", {"id": booking_id, "status": "cancelled"})
@@ -103,7 +107,7 @@ def add_participant(
     booking = BookingCRUD.get_by_id(db, booking_id)
     if not booking:
         raise HTTPException(status_code=404, detail="Booking not found")
-    if current_user.role != UserRole.ADMIN and booking.customer_id != current_user.id:
+    if not is_staff_user(current_user) and booking.customer_id != current_user.id:
         raise HTTPException(status_code=403, detail="Access denied")
     participant = BookingCRUD.add_participant(db, booking_id, data.model_dump())
     return _participant_to_response(participant, booking)
@@ -118,7 +122,7 @@ def list_participants(
     booking = BookingCRUD.get_by_id(db, booking_id)
     if not booking:
         raise HTTPException(status_code=404, detail="Booking not found")
-    if current_user.role != UserRole.ADMIN and booking.customer_id != current_user.id:
+    if not is_staff_user(current_user) and booking.customer_id != current_user.id:
         raise HTTPException(status_code=403, detail="Access denied")
     participants = BookingCRUD.get_participants(db, booking_id)
     return [_participant_to_response(p, booking) for p in participants]
@@ -133,7 +137,7 @@ def get_invoice(
     booking = BookingCRUD.get_by_id(db, booking_id)
     if not booking:
         raise HTTPException(status_code=404, detail="Booking not found")
-    if current_user.role != UserRole.ADMIN and booking.customer_id != current_user.id:
+    if not is_staff_user(current_user) and booking.customer_id != current_user.id:
         raise HTTPException(status_code=403, detail="Access denied")
     invoice = InvoiceCRUD.get_by_booking(db, booking_id)
     if not invoice:
@@ -147,7 +151,7 @@ def trigger_scheduled_reminders(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    if current_user.role != UserRole.ADMIN:
+    if not is_staff_user(current_user):
         raise HTTPException(status_code=403, detail="Admin only")
     from ...services import EmailService
     return EmailService.run_all_scheduled_reminders(db, target_days=target_days)

@@ -19,19 +19,11 @@ def list_templates(
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_current_user),
 ):
-    templates = crud.TemplateCRUD.get_all(db, include_archived=include_archived)
-    target_lang = lang or accept_language
-    if target_lang and target_lang.strip().lower() not in ("en", "eng"):
-        from ...translator import translate_text
-        res = []
-        for t in templates:
-            t_copy = schemas.TemplateResponse.model_validate(t)
-            t_copy.name = translate_text(t.name, target_lang) or t.name
-            t_copy.description = translate_text(t.description, target_lang) if t.description else None
-            t_copy.subject = translate_text(t.subject, target_lang) or t.subject
-            res.append(t_copy)
-        return res
-    return templates
+    # Names, descriptions and subjects are written by the admin team and are
+    # returned as written (they used to be machine-translated per request,
+    # 6 s per uncached call, and the translation was then saved back on edit).
+    # `lang` is accepted for compatibility and ignored.
+    return crud.TemplateCRUD.get_all(db, include_archived=include_archived)
 
 
 @router.post("/{template_id}/archive", response_model=schemas.TemplateResponse)
@@ -85,7 +77,10 @@ def test_send_template(
     template = crud.TemplateCRUD.get_by_id(db, template_id)
     if not template:
         raise HTTPException(status_code=404, detail="Template not found")
-    from ...services import render_template
+    from ...services import render_template, smtp_configured
+    from ...integrations.smtp import SMTP_NOT_CONFIGURED_MESSAGE
+    if not smtp_configured():
+        raise HTTPException(status_code=400, detail=SMTP_NOT_CONFIGURED_MESSAGE)
     subject, content = render_template(template.subject, template.content, data.variables)
     ok = EmailService.send_test(data.to_email, f"[TEST] {subject}", content)
     if not ok:
@@ -133,6 +128,16 @@ def update_template(
     template.content = data.content
     if data.thumbnail:
         template.thumbnail = data.thumbnail
+    # cf261126 marketing: the editor's sender / reply-to / preview fields.
+    fields_sent = data.model_fields_set
+    if "sender_name" in fields_sent:
+        template.sender_name = (data.sender_name or "").strip() or None
+    if "sender_email" in fields_sent:
+        template.sender_email = data.sender_email
+    if "reply_to_email" in fields_sent:
+        template.reply_to_email = data.reply_to_email
+    if "preview_text" in fields_sent:
+        template.preview_text = (data.preview_text or "").strip() or None
     db.commit()
     db.refresh(template)
     return template
@@ -153,6 +158,10 @@ def duplicate_template(
         subject=template.subject,
         content=template.content,
         thumbnail=template.thumbnail,
+        sender_name=template.sender_name,
+        sender_email=template.sender_email,
+        reply_to_email=template.reply_to_email,
+        preview_text=template.preview_text,
         is_predefined=False,
         created_by=current_user.id
     )
@@ -170,6 +179,12 @@ def upload_file(
     file: UploadFile = File(...),
     current_user: CurrentUser = Depends(require_admin)
 ):
+    from ...config import settings
+    from ...uploads_util import ALLOWED_TYPES
+    if file.content_type not in ALLOWED_TYPES:
+        raise HTTPException(status_code=400, detail=f"File type '{file.content_type}' not allowed.")
     contents = file.file.read()
+    if len(contents) > settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024:
+        raise HTTPException(status_code=413, detail=f"File is larger than {settings.MAX_UPLOAD_SIZE_MB} MB.")
     res = save_upload(contents, file.filename, file.content_type)
     return res

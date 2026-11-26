@@ -21,12 +21,21 @@ async def lifespan(app: FastAPI):
     db = SessionLocal()
     try:
         ensure_predefined_templates(db)
+        # Client feedback 26/11: standard contact fields (field dictionary).
+        from .contact_fields import ensure_contact_fields
+        ensure_contact_fields(db)
     finally:
         db.close()
     yield
 
 
-app = FastAPI(title="Brevo Services API", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="Artchitectours Marketing API", version="1.0.0", lifespan=lifespan)
+
+# cf261126 marketing: links, images, tracking and unsubscribe URLs in emails
+# are built from APP_URL — warn loudly at import time (this also runs when the
+# app is mounted under the root main.py, where sub-app lifespans never fire).
+from .tracking_tokens import warn_if_local_app_url  # noqa: E402
+warn_if_local_app_url()
 
 
 _origins = list({
@@ -76,4 +85,4 @@ app.include_router(tracking.router, prefix="/api/v1/tracking", tags=["Tracking"]
 
 @app.get("/")
 def read_root():
-    return {"message": "Brevo Services API", "docs": "/docs", "version": "1.0.0"}
+    return {"message": "Artchitectours Marketing API", "docs": "/docs", "version": "1.0.0"}

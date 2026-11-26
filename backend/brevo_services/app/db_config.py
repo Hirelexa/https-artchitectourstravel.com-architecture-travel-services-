@@ -120,6 +120,30 @@ def ensure_schema():
             # Production hardening (Step 19) — composite index for campaign
             # recipient-queue/analytics queries grouped by state.
             "CREATE INDEX IF NOT EXISTS ix_brevo_campaign_recipients_campaign_state ON brevo.campaign_recipients (campaign_id, state);",
+
+            # Client feedback 26/11 — contact field dictionary. Standard fields
+            # are seeded by contact_fields.ensure_contact_fields() after create_all.
+            "ALTER TYPE brevo.brevo_contact_attribute_type ADD VALUE IF NOT EXISTS 'multi';",
+            "ALTER TABLE brevo.contact_attributes ADD COLUMN IF NOT EXISTS label VARCHAR;",
+            "ALTER TABLE brevo.contact_attributes ADD COLUMN IF NOT EXISTS field_group VARCHAR;",
+            "ALTER TABLE brevo.contact_attributes ADD COLUMN IF NOT EXISTS options JSON DEFAULT '[]'::json;",
+            "ALTER TABLE brevo.contact_attributes ADD COLUMN IF NOT EXISTS is_system BOOLEAN DEFAULT false NOT NULL;",
+            "ALTER TABLE brevo.contact_attributes ADD COLUMN IF NOT EXISTS sort_order INTEGER DEFAULT 0;",
+            "ALTER TABLE brevo.contact_attributes ADD COLUMN IF NOT EXISTS maps_to_column VARCHAR;",
+
+            # cf261126 marketing — honest campaign status (sent/failed counts,
+            # PARTIAL, last error, stuck detection) and the template editor's
+            # sender / reply-to / preview fields.
+            "ALTER TYPE brevo.brevo_campaign_status ADD VALUE IF NOT EXISTS 'partial';",
+            "ALTER TABLE brevo.campaigns ADD COLUMN IF NOT EXISTS failed_count INTEGER DEFAULT 0;",
+            "ALTER TABLE brevo.campaigns ADD COLUMN IF NOT EXISTS total_recipients INTEGER;",
+            "ALTER TABLE brevo.campaigns ADD COLUMN IF NOT EXISTS last_error TEXT;",
+            "ALTER TABLE brevo.campaigns ADD COLUMN IF NOT EXISTS send_started_at TIMESTAMPTZ;",
+            "ALTER TABLE brevo.campaigns ADD COLUMN IF NOT EXISTS last_progress_at TIMESTAMPTZ;",
+            "ALTER TABLE brevo.templates ADD COLUMN IF NOT EXISTS sender_name VARCHAR;",
+            "ALTER TABLE brevo.templates ADD COLUMN IF NOT EXISTS sender_email VARCHAR;",
+            "ALTER TABLE brevo.templates ADD COLUMN IF NOT EXISTS reply_to_email VARCHAR;",
+            "ALTER TABLE brevo.templates ADD COLUMN IF NOT EXISTS preview_text VARCHAR;",
         ]:
             try:
                 conn.execute(text(stmt))

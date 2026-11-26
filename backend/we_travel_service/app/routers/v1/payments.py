@@ -10,10 +10,15 @@ from ... import schemas
 from ... import models
 from ...crud import DiscountCRUD, PaymentCRUD
 from ...services import PaymentService, RefundService, PDFService, PayPalWebhookService, PaymentAdminView
-from ...middleware.auth import get_current_user, require_admin
+from ...middleware.auth import get_current_user, require_admin, require_staff
 from ...models import User
 
 router = APIRouter()
+
+# cf261126 integration: Payments (except Payment methods) is a Staff User
+# area (client feedback 26/11), so the ledger, record payment, refunds,
+# balance, business payments and discounts take require_staff. The payment
+# methods settings stay Master-only (require_admin).
 
 
 # ─── Payments list (admin) ───────────────────────────────
@@ -22,7 +27,7 @@ def list_payments(
     skip: int = 0,
     limit: int = 100,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     return PaymentAdminView.list_view(db, skip=skip, limit=limit)
 
@@ -31,7 +36,7 @@ def list_payments(
 def get_payment_details(
     payment_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     return PaymentAdminView.detail_view(db, payment_id)
 
@@ -40,7 +45,7 @@ def get_payment_details(
 def create_manual_payment(
     data: schemas.PaymentManualCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     payload = data.model_dump()
     booking = None
@@ -59,14 +64,21 @@ def create_manual_payment(
             payload["customer_name"] = customer.full_name or customer.email
     else:
         payload.pop("booking_id", None)
-    payment = PaymentCRUD.create(db, payload)
-    if booking is not None and payment.status == "completed":
-        paid = sum(
-            (p.amount or 0) - (p.refunded_amount or 0)
-            for p in db.query(models.Payment).filter(models.Payment.booking_id == booking.id, models.Payment.status == "completed").all()
-        )
-        booking.deposit_paid = round(paid, 2)
-        booking.balance_due = round(max((booking.total_price or 0) - paid, 0.0), 2)
+
+    # cf261126 payments: a bank-transfer checkout already left a "pending" row for
+    # this booking. Recording the money received completes that row instead of
+    # adding a second one, so the ledger has one transaction per transfer.
+    payment = None
+    if booking is not None and (payload.get("status") or "") in ("completed", "partial"):
+        pending = _pending_bank_transfer_row(db, booking.id, data.amount, data.currency)
+        if pending is not None:
+            payment = _complete_pending_row(db, pending, payload)
+    if payment is None:
+        payment = PaymentCRUD.create(db, payload)
+    if booking is not None and payment.status in ("completed", "partial"):
+        from ...crud import recalc_booking_paid_totals
+
+        recalc_booking_paid_totals(db, booking)
         status_now = getattr(booking.status, "value", booking.status)
         if status_now == "pending":
             booking.status = models.BookingStatus.CONFIRMED
@@ -103,6 +115,62 @@ def create_manual_payment(
     return payment
 
 
+# cf261126 payments
+def _pending_bank_transfer_row(db: Session, booking_id: str, amount: float, currency: Optional[str]):
+    """The booking's pending bank-transfer payment that an admin-recorded payment
+    settles: the one with the same amount (and currency), else the only pending
+    bank-transfer row the booking has (e.g. bank charges made the amount differ).
+    None when there is no such row or the match is ambiguous."""
+    from ...payment_method_guard import classify, BANK_TRANSFER
+
+    rows = [
+        p for p in db.query(models.Payment)
+        .filter(models.Payment.booking_id == booking_id, models.Payment.status == "pending")
+        .order_by(models.Payment.created_at.asc())
+        .all()
+        if classify(p.method) == BANK_TRANSFER
+    ]
+    if not rows:
+        return None
+    cur = (currency or "").strip().upper()
+    same_amount = [
+        p for p in rows
+        if abs((p.amount or 0.0) - (amount or 0.0)) < 0.005
+        and (not cur or not p.currency or p.currency.strip().upper() == cur)
+    ]
+    if same_amount:
+        return same_amount[0]
+    return rows[0] if len(rows) == 1 else None
+
+
+def _complete_pending_row(db: Session, payment: models.Payment, payload: dict) -> models.Payment:
+    """Turn a pending bank-transfer row into the recorded (paid) payment."""
+    import json
+    from datetime import timezone
+
+    requested = payment.amount
+    if requested is not None and abs(requested - (payload.get("amount") or 0.0)) >= 0.005 and not payment.raw_metadata:
+        # Keep what the checkout asked for when the amount received differs.
+        payment.raw_metadata = json.dumps({"requested_amount": requested})
+    payment.amount = payload.get("amount")
+    if payload.get("currency"):
+        payment.currency = payload["currency"]
+    if payload.get("method"):
+        payment.method = payload["method"]
+    if payload.get("provider_ref"):
+        payment.provider_ref = payload["provider_ref"]
+    if payload.get("customer_email") and not payment.customer_email:
+        payment.customer_email = payload["customer_email"]
+    if payload.get("customer_name") and not payment.customer_name:
+        payment.customer_name = payload["customer_name"]
+    payment.status = payload.get("status") or "completed"
+    if payment.paid_at is None:
+        payment.paid_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(payment)
+    return payment
+
+
 # ─── Stripe ─────────────────────────────────────────────
 @router.post("/stripe/create-intent")
 def stripe_create_intent(
@@ -110,6 +178,8 @@ def stripe_create_intent(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    from ...payment_method_guard import ensure_enabled
+    ensure_enabled(db, "stripe")
     return PaymentService.create_stripe_intent(
         db,
         booking_id=data.booking_id,
@@ -131,6 +201,8 @@ def stripe_create_checkout_session(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    from ...payment_method_guard import ensure_enabled
+    ensure_enabled(db, "stripe")
     return PaymentService.create_stripe_checkout_session(
         db,
         booking_id=booking_id,
@@ -153,7 +225,7 @@ async def stripe_webhook(request: Request, db: Session = Depends(get_db)):
 def stripe_refund(
     data: schemas.StripeRefundRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     return RefundService.create_stripe_refund(
         db,
@@ -170,7 +242,7 @@ def stripe_refund(
 @router.get("/admin/balance", response_model=schemas.BalanceResponse)
 def get_admin_balance(
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     all_payments = PaymentCRUD.get_all(db, skip=0, limit=10000)
     
@@ -189,13 +261,69 @@ def get_admin_balance(
     }
 
 
+# 1b. Payment methods administration (client feedback 26/11) — Master user only.
+# Switches + bank-transfer details; gateway secrets stay in env vars and are only
+# reported as configured true/false.
+@router.get("/admin/payment-methods", response_model=schemas.PaymentMethodsSettingsResponse)
+def get_payment_methods(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    from ... import payment_settings
+    return payment_settings.admin_view(payment_settings.get_or_create_row(db))
+
+
+@router.put("/admin/payment-methods", response_model=schemas.PaymentMethodsSettingsResponse)
+def save_payment_methods(
+    data: schemas.PaymentMethodsSettingsUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    from ... import payment_settings
+    changes = data.model_dump(exclude_unset=True)
+    # cf261126 payments: never store a malformed IBAN / BIC — customers copy them
+    # from the public sites. "" still clears a field.
+    if changes.get("bank_iban"):
+        changes["bank_iban"] = _normalize_iban(changes["bank_iban"])
+    if changes.get("bank_swift"):
+        changes["bank_swift"] = _normalize_bic(changes["bank_swift"])
+    row = payment_settings.update(db, changes)
+    return payment_settings.admin_view(row)
+
+
+# cf261126 payments
+def _normalize_iban(value: str) -> str:
+    """Validate an IBAN (format + ISO 13616 mod-97 check digits) and return it
+    in the printed form, groups of four ("ES91 2100 0418 ..."). 400 if invalid."""
+    import re
+
+    compact = re.sub(r"[\s-]", "", str(value)).upper()
+    if not re.fullmatch(r"[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}", compact):
+        raise HTTPException(status_code=400, detail="The IBAN is not valid. Check the country code, length and characters.")
+    rearranged = compact[4:] + compact[:4]
+    digits = "".join(str(int(ch, 36)) for ch in rearranged)
+    if int(digits) % 97 != 1:
+        raise HTTPException(status_code=400, detail="The IBAN is not valid: its check digits don't match. Please check it for typos.")
+    return " ".join(compact[i:i + 4] for i in range(0, len(compact), 4))
+
+
+def _normalize_bic(value: str) -> str:
+    """Validate a SWIFT/BIC code (8 or 11 characters). 400 if invalid."""
+    import re
+
+    compact = re.sub(r"\s", "", str(value)).upper()
+    if not re.fullmatch(r"[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}([A-Z0-9]{3})?", compact):
+        raise HTTPException(status_code=400, detail="The SWIFT/BIC code is not valid. It has 8 or 11 letters and digits, e.g. CAIXESBBXXX.")
+    return compact
+
+
 # 2. Business Payments Submodule
 @router.get("/admin/business-payments", response_model=List[schemas.BusinessPaymentResponse])
 def list_business_payments(
     skip: int = 0,
     limit: int = 100,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     payments = PaymentCRUD.get_all(db, skip=skip, limit=limit)
     res = []
@@ -213,134 +341,16 @@ def list_business_payments(
             "stripe_payment_intent_id": getattr(p, "stripe_payment_intent_id", None) or p.provider_ref,
             "receipt_url": getattr(p, "receipt_url", None),
             "refund_status": getattr(p, "refund_status", "none") or "none",
+            "paid_at": getattr(p, "paid_at", None),
         })
     return res
 
 
-# 3. Suppliers Submodule
-@router.get("/admin/suppliers", response_model=List[schemas.SupplierPaymentResponse])
-def list_supplier_payments(
-    skip: int = 0,
-    limit: int = 100,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
-):
-    from ...crud import SupplierPaymentCRUD
-    return SupplierPaymentCRUD.get_all(db, skip=skip, limit=limit)
-
-
-@router.post("/admin/suppliers", response_model=schemas.SupplierPaymentResponse, status_code=201)
-def create_supplier_payment(
-    data: schemas.SupplierPaymentCreate,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
-):
-    from ...crud import SupplierPaymentCRUD, SupplierCRUD
-    sup = SupplierCRUD.get_by_id(db, data.supplier_id)
-    sup_name = sup.name if sup else "Unknown Supplier"
-    return SupplierPaymentCRUD.create(db, {
-        "supplier_id": data.supplier_id,
-        "booking_id": data.booking_id,
-        "supplier_name": sup_name,
-        "amount_payable": data.amount_payable,
-        "currency": data.currency,
-        "payment_status": "pending",
-        "settlement_status": "unsettled",
-    })
-
-
-# 4. Payout Accounts Submodule
-@router.get("/admin/payout-accounts", response_model=List[schemas.PayoutAccountResponse])
-def list_payout_accounts(
-    skip: int = 0,
-    limit: int = 100,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
-):
-    from ...crud import PayoutAccountCRUD
-    return PayoutAccountCRUD.get_all(db, skip=skip, limit=limit)
-
-
-@router.post("/admin/payout-accounts", response_model=schemas.PayoutAccountResponse, status_code=201)
-def create_payout_account(
-    data: schemas.PayoutAccountCreate,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
-):
-    from ...crud import PayoutAccountCRUD
-    return PayoutAccountCRUD.create(db, {
-        "user_id": data.user_id or current_user.id,
-        "account_name": data.account_name or f"{current_user.full_name} Account",
-        "account_type": data.account_type,
-        "country": data.country,
-        "currency": data.currency,
-        "is_active": True,
-        "details_submitted": True,
-        "payouts_enabled": True,
-    })
-
-
-@router.get("/admin/payouts", response_model=List[schemas.PayoutResponse])
-def list_payout_history(
-    skip: int = 0,
-    limit: int = 100,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
-):
-    from ...crud import PayoutCRUD
-    return PayoutCRUD.get_all(db, skip=skip, limit=limit)
-
-
-@router.post("/admin/payouts", response_model=schemas.PayoutResponse, status_code=201)
-def create_payout(
-    data: schemas.PayoutCreate,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
-):
-    from ...crud import PayoutCRUD
-    import uuid
-    return PayoutCRUD.create(db, {
-        "payout_account_id": data.payout_account_id,
-        "amount": data.amount,
-        "currency": data.currency,
-        "stripe_payout_id": f"po_{uuid.uuid4().hex[:14]}",
-        "transfer_status": "in_transit",
-    })
-
-
-# 5. WeTravel Virtual Cards Submodule
-@router.get("/admin/wetravel-cards", response_model=List[schemas.VirtualCardResponse])
-def list_virtual_cards(
-    skip: int = 0,
-    limit: int = 100,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
-):
-    from ...crud import VirtualCardCRUD
-    return VirtualCardCRUD.get_all(db, skip=skip, limit=limit)
-
-
-@router.post("/admin/wetravel-cards", response_model=schemas.VirtualCardResponse, status_code=201)
-def create_virtual_card(
-    data: schemas.VirtualCardCreate,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
-):
-    from ...crud import VirtualCardCRUD
-    import random
-    return VirtualCardCRUD.create(db, {
-        "user_id": current_user.id,
-        "card_holder_name": data.card_holder_name,
-        "last4": str(random.randint(1000, 9999)),
-        "brand": "Visa",
-        "exp_month": random.randint(1, 12),
-        "exp_year": 2028,
-        "status": "active",
-        "spend_limit": data.spend_limit,
-        "spent_amount": 0.0,
-        "currency": data.currency,
-    })
-
+# cf261126 payments — client feedback 26/11 "Payout Accounts: remove it".
+# The supplier-payments, payout-accounts, payouts and "WeTravel cards" routes were
+# removed: none of them moved real money (payouts got invented "po_" ids, cards got
+# random digits). Their tables/models (supplier_payments, payout_accounts, payouts,
+# virtual_cards) are kept so no stored data is lost.
 
 
 # ─── PayPal ─────────────────────────────────────────────
@@ -350,6 +360,8 @@ def paypal_create_order(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    from ...payment_method_guard import ensure_enabled
+    ensure_enabled(db, "paypal")
     return PaymentService.create_paypal_order(db, data.booking_id, data.amount, data.currency)
 
 
@@ -373,7 +385,7 @@ async def paypal_webhook(request: Request, db: Session = Depends(get_db)):
 def paypal_refund(
     data: schemas.PayPalRefundRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     return RefundService.create_paypal_refund(
         db,
@@ -405,7 +417,7 @@ def download_invoice_pdf(
 def create_discount(
     data: schemas.DiscountCreate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     if DiscountCRUD.get_by_code(db, data.code):
         raise HTTPException(status_code=400, detail="A discount with this code already exists")
@@ -417,7 +429,7 @@ def list_discounts(
     trip_id: Optional[str] = None,
     global_only: bool = False,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     if trip_id:
         return DiscountCRUD.list_for_trip(db, trip_id)
@@ -431,7 +443,7 @@ def update_discount(
     discount_id: str,
     data: schemas.DiscountUpdate,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     discount = DiscountCRUD.get_by_id(db, discount_id)
     if not discount:
@@ -443,7 +455,7 @@ def update_discount(
 def delete_discount(
     discount_id: str,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     discount = DiscountCRUD.get_by_id(db, discount_id)
     if not discount:

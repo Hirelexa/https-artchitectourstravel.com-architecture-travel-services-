@@ -10,7 +10,7 @@ from ...db_config import get_db
 from ... import models
 from ... import schemas
 from ...crud import PaymentLinkCRUD, PaymentCRUD
-from ...middleware.auth import require_admin
+from ...middleware.auth import require_staff  # cf261126 integration: Staff Users manage payment links
 from ...models import User
 from ...config import settings
 
@@ -48,6 +48,8 @@ def _format_link_response(link: models.PaymentLink, request: Optional[Request] =
         "payment_method": link.payment_method,
         "provider_ref": link.provider_ref,
         "payment_url": payment_url,
+        "booking_id": link.booking_id,
+        "payment_id": link.payment_id,
         "created_at": link.created_at,
         "updated_at": link.updated_at,
     }
@@ -62,10 +64,12 @@ def create_payment_link(
     data: schemas.PaymentLinkCreate,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     if data.amount <= 0:
         raise HTTPException(status_code=400, detail="Amount must be greater than 0")
+    if data.booking_id and not db.query(models.Booking.id).filter(models.Booking.id == data.booking_id).first():
+        raise HTTPException(status_code=400, detail="Booking not found")
 
     link = PaymentLinkCRUD.create(db, data.model_dump(), created_by=current_user.id)
     return _format_link_response(link, request)
@@ -79,7 +83,7 @@ def list_payment_links(
     status: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     links = PaymentLinkCRUD.list(db, skip=skip, limit=limit, status=status, search=search)
     return [_format_link_response(l, request) for l in links]
@@ -90,7 +94,7 @@ def get_payment_link(
     link_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     link = PaymentLinkCRUD.get_by_id(db, link_id)
     if not link:
@@ -103,7 +107,7 @@ def cancel_payment_link(
     link_id: str,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_staff),
 ):
     link = PaymentLinkCRUD.get_by_id(db, link_id)
     if not link:
@@ -159,6 +163,11 @@ def create_link_paypal_order(
         raise HTTPException(status_code=400, detail="This payment link has expired")
     if link.status == "cancelled":
         raise HTTPException(status_code=400, detail="This payment link has been cancelled")
+
+    # The admin on/off switch (Payments -> Payment methods). Only new payments
+    # are refused; capturing or confirming one already started still works.
+    from ...payment_method_guard import ensure_enabled
+    ensure_enabled(db, "paypal")
 
     from ...integrations.paypal import PayPalClient
     try:
@@ -231,6 +240,9 @@ def create_link_stripe_intent(
         raise HTTPException(status_code=400, detail="This payment link has expired")
     if link.status == "cancelled":
         raise HTTPException(status_code=400, detail="This payment link has been cancelled")
+
+    from ...payment_method_guard import ensure_enabled
+    ensure_enabled(db, "stripe")
 
     from ...integrations.stripe import StripeClient
     amount_cents = int(round(link.amount * 100))

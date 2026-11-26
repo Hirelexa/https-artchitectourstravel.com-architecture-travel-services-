@@ -36,7 +36,7 @@ PREDEFINED_TEMPLATES = [
     },
     {
         "name": "Monthly Newsletter",
-        "subject": "Your monthly update from Hirelexa",
+        "subject": "Your monthly update from Artchitectours",
         "content": "<h2>Hi {{first_name}},</h2><p>Here's what's new this month. Stay tuned for more updates!</p>",
     },
     {
@@ -58,11 +58,12 @@ PREDEFINED_TEMPLATES = [
 TRANSACTIONAL_PREDEFINED_TEMPLATES = [
     {
         "name": "Inquiry Confirmation",
-        "subject": "We've received your inquiry, {{first_name}}!",
+        "subject": "We've received your inquiry, {{first_name}} | Artchitectours",
         "content": (
-            "<h2>Thanks for reaching out, {{first_name}}!</h2>"
-            "<p>We've received your inquiry and a member of our team will get back to you shortly.</p>"
+            "<h2>Thank you for contacting Artchitectours, {{first_name}}!</h2>"
+            "<p>We've received your inquiry and a member of the Artchitectours team will get back to you shortly.</p>"
             "<p><strong>Your message:</strong> {{message}}</p>"
+            "<p>The Artchitectours Team</p>"
         ),
     },
     {
@@ -92,7 +93,7 @@ TRANSACTIONAL_PREDEFINED_TEMPLATES = [
         "content": (
             "<p>Hi {{first_name}},</p>"
             "<p>{{reply_body}}</p>"
-            "<p>Thanks,<br/>The Team</p>"
+            "<p>Thanks,<br/>The Artchitectours Team</p>"
         ),
     },
 ]
@@ -113,6 +114,48 @@ def ensure_predefined_templates(db) -> None:
         db.add(Template(name=t["name"], subject=t["subject"], content=t["content"], is_predefined=True))
         added = True
     if added:
+        db.commit()
+    rebrand_predefined_templates(db)
+
+
+# cf261126 inquiries (client feedback 26/11 B2): earlier seeds shipped these
+# predefined templates with "Hirelexa" / unbranded texts. Rows created before
+# the fix are updated on startup, but ONLY while a field still holds the exact
+# old seeded text, so any edit an admin made is never overwritten.
+_LEGACY_TEMPLATE_TEXTS = [
+    # (template name, field, old seeded value)
+    ("Monthly Newsletter", "subject", "Your monthly update from Hirelexa"),
+    ("Inquiry Confirmation", "subject", "We've received your inquiry, {{first_name}}!"),
+    ("Inquiry Confirmation", "content", (
+        "<h2>Thanks for reaching out, {{first_name}}!</h2>"
+        "<p>We've received your inquiry and a member of our team will get back to you shortly.</p>"
+        "<p><strong>Your message:</strong> {{message}}</p>"
+    )),
+    ("Reply Acknowledgement", "content", (
+        "<p>Hi {{first_name}},</p>"
+        "<p>{{reply_body}}</p>"
+        "<p>Thanks,<br/>The Team</p>"
+    )),
+]
+
+
+def rebrand_predefined_templates(db) -> None:
+    """Idempotent: replaces a predefined template's subject/content with the
+    current seed text only when it still equals the old seeded text."""
+    current = {t["name"]: t for t in PREDEFINED_TEMPLATES + TRANSACTIONAL_PREDEFINED_TEMPLATES}
+    changed = False
+    for name, field, old_value in _LEGACY_TEMPLATE_TEXTS:
+        new_value = current[name][field]
+        rows = (
+            db.query(Template)
+            .filter(Template.is_predefined.is_(True), Template.name == name)
+            .all()
+        )
+        for row in rows:
+            if getattr(row, field) == old_value:
+                setattr(row, field, new_value)
+                changed = True
+    if changed:
         db.commit()
 
 

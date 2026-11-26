@@ -8,8 +8,9 @@ from sqlalchemy.orm import Session
 
 from ...db_config import get_db
 from ... import schemas, crud, models, services, automation_bus
-from ...identity import resolve_or_create_contact
-from ...middleware.auth import get_current_user, require_admin, CurrentUser
+from ...identity import ensure_form_extra_fields, resolve_or_create_contact, save_form_data
+from ...contact_fields import normalize_key
+from ...middleware.auth import get_current_user, require_admin, require_master, require_staff, CurrentUser
 
 router = APIRouter()
 
@@ -65,6 +66,14 @@ def delete_folder(
 # ════════════════════════════════════════
 @router.get("/attributes", response_model=List[schemas.ContactAttributeResponse])
 def list_attributes(db: Session = Depends(get_db), current_user: CurrentUser = Depends(get_current_user)):
+    # cf261126 contact-data: the inquiry fields the backend writes (last
+    # inquiry type/message/date, package type, duration) are registered once,
+    # so they can be picked in forms and shown as Contacts columns.
+    try:
+        ensure_form_extra_fields(db)
+        db.commit()
+    except Exception:  # noqa: BLE001 - listing must work even if this fails
+        db.rollback()
     return crud.ContactAttributeCRUD.get_all(db)
 
 
@@ -72,17 +81,52 @@ def list_attributes(db: Session = Depends(get_db), current_user: CurrentUser = D
 def create_attribute(
     data: schemas.ContactAttributeCreate,
     db: Session = Depends(get_db),
-    current_user: CurrentUser = Depends(require_admin),
+    current_user: CurrentUser = Depends(require_staff),
 ):
-    return crud.ContactAttributeCRUD.create(db, data, created_by=current_user.id)
+    # Client feedback 26/11: a new concept can be added to the general
+    # contact database by any Admin Portal user (key validated as snake_case
+    # by the schema; must be unique, also against real contact columns).
+    if crud.ContactAttributeCRUD.get_by_name(db, data.name):
+        raise HTTPException(status_code=409, detail=f"A contact field with the key '{data.name}' already exists")
+    reserved = {c.name for c in models.Contact.__table__.columns} - set(schemas.CONTACT_FIELD_COLUMNS)
+    if data.name in reserved:
+        raise HTTPException(status_code=400, detail=f"'{data.name}' is reserved by the contact record; choose another key")
+    if data.maps_to_column and data.maps_to_column != data.name:
+        raise HTTPException(status_code=400, detail="maps_to_column must equal the field key")
+    try:
+        return crud.ContactAttributeCRUD.create(db, data, created_by=current_user.id)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=f"A contact field with the key '{data.name}' already exists")
+
+
+@router.put("/attributes/{attribute_id}", response_model=schemas.ContactAttributeResponse)
+def update_attribute(
+    attribute_id: str,
+    data: schemas.ContactAttributeUpdate,
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(require_staff),
+):
+    attr = crud.ContactAttributeCRUD.get_by_id(db, attribute_id)
+    if not attr:
+        raise HTTPException(status_code=404, detail="Attribute not found")
+    if data.maps_to_column and data.maps_to_column != attr.name and not attr.is_system:
+        raise HTTPException(status_code=400, detail="maps_to_column must equal the field key")
+    return crud.ContactAttributeCRUD.update(db, attr, data)
 
 
 @router.delete("/attributes/{attribute_id}", status_code=204)
 def delete_attribute(
-    attribute_id: str, db: Session = Depends(get_db), current_user: CurrentUser = Depends(require_admin)
+    attribute_id: str, db: Session = Depends(get_db), current_user: CurrentUser = Depends(require_master)
 ):
-    if not crud.ContactAttributeCRUD.delete(db, attribute_id):
+    # Deleting a field hides its values on every contact: Master User only
+    # (phase 0 contract). Staff can add and edit fields.
+    attr = crud.ContactAttributeCRUD.get_by_id(db, attribute_id)
+    if not attr:
         raise HTTPException(status_code=404, detail="Attribute not found")
+    if attr.is_system:
+        raise HTTPException(status_code=400, detail="Standard contact fields cannot be deleted")
+    crud.ContactAttributeCRUD.delete(db, attribute_id)
 
 
 # ════════════════════════════════════════
@@ -279,6 +323,9 @@ def create_contact(
     return c
 
 
+_IMPORT_BASE_COLUMNS = {"email", "first_name", "last_name", "phone", "language", "country"}
+
+
 @router.post("/import", response_model=schemas.ContactImportResult)
 def import_contacts(
     file: UploadFile = File(...),
@@ -287,7 +334,8 @@ def import_contacts(
 ):
     """Bulk-import contacts from a CSV file. Expects an `email` column
     (required) and optionally `first_name`, `last_name`, `phone`, `language`,
-    `country`. Dedupes by email via the same resolve_or_create_contact()
+    `country`, plus any contact-field column (address, city, interests,
+    date_of_birth, ... or a custom field key). Dedupes by email via the same resolve_or_create_contact()
     every other entry point uses — an existing contact's blank fields are
     filled in, non-blank ones are left alone, nothing is deleted.
 
@@ -320,7 +368,7 @@ def import_contacts(
             continue
         try:
             already_existed = crud.ContactCRUD.get_by_email(db, email) is not None
-            resolve_or_create_contact(
+            resolved = resolve_or_create_contact(
                 db,
                 email,
                 first_name=norm.get("first_name") or None,
@@ -331,6 +379,16 @@ def import_contacts(
                 source="CSV Import",
                 sync_we_travel=False,  # a bulk import is a marketing-list action, not a new CRM lead
             )
+            # cf261126 contact-data: every other column is mapped through the
+            # contact field dictionary (address, city, interests, date of
+            # birth...); unknown columns are kept as attributes. Consent
+            # columns are ignored: an import is never marketing consent.
+            extra = {
+                k: v for k, v in norm.items()
+                if k not in _IMPORT_BASE_COLUMNS and normalize_key(k) != "marketing_opt_in"
+            }
+            if extra:
+                save_form_data(db, resolved.contact, extra, source="CSV Import", context="CSV Import")
             db.commit()
             if already_existed:
                 updated += 1
@@ -404,6 +462,7 @@ def get_contact_timeline(
     the CRM side (we_travel.activity_logs) and booking activity, via the
     contact's we_travel_contact_id link (identity.py). No new event bus
     beyond what already exists on each side; this is read-only aggregation."""
+    from datetime import datetime, timezone
     from sqlalchemy import text
     contact = crud.ContactCRUD.get_by_id(db, contact_id)
     if not contact:
@@ -411,25 +470,55 @@ def get_contact_timeline(
 
     events = []
 
-    for a in db.query(models.ContactActivity).filter(models.ContactActivity.contact_id == contact_id).all():
-        events.append({"source": "marketing", "event_type": a.event_type, "detail": a.detail or {}, "created_at": a.created_at})
+    # cf261126 contacts-ui: the record's own creation is a real event (it
+    # replaces the hardcoded "Contact created by ..." entry in the admin UI).
+    attrs = contact.attributes if isinstance(contact.attributes, dict) else {}
+    if contact.created_at:
+        events.append({
+            "source": "contact", "event_type": "contact_created",
+            "detail": {"source": attrs.get("source") or contact.consent_source},
+            "created_at": contact.created_at,
+        })
 
+    activity_seen = set()
+    for a in db.query(models.ContactActivity).filter(models.ContactActivity.contact_id == contact_id).all():
+        detail = a.detail if isinstance(a.detail, dict) else {}
+        if a.event_type in ("campaign_opened", "campaign_clicked") and detail.get("campaign_id"):
+            activity_seen.add((a.event_type, detail.get("campaign_id")))
+        events.append({"source": "marketing", "event_type": a.event_type, "detail": detail, "created_at": a.created_at})
+
+    automation_names = {}
     for log in (
         db.query(models.AutomationLog).filter(models.AutomationLog.contact_id == contact_id)
         .order_by(models.AutomationLog.executed_at.desc()).limit(200).all()
     ):
+        if log.automation_id not in automation_names:
+            automation = db.query(models.Automation).filter(models.Automation.id == log.automation_id).first()
+            automation_names[log.automation_id] = automation.name if automation else None
         events.append({
             "source": "automation", "event_type": f"automation_{log.status.value}",
-            "detail": {"automation_id": log.automation_id, "detail": log.detail}, "created_at": log.executed_at,
+            "detail": {
+                "automation_id": log.automation_id,
+                "automation_name": automation_names[log.automation_id],
+                "detail": log.detail,
+            },
+            "created_at": log.executed_at,
         })
 
+    campaign_names = {}
     for r in db.query(models.CampaignRecipient).filter(models.CampaignRecipient.contact_id == contact_id).all():
+        if r.campaign_id not in campaign_names:
+            campaign = db.query(models.Campaign).filter(models.Campaign.id == r.campaign_id).first()
+            campaign_names[r.campaign_id] = campaign.name if campaign else None
+        base = {"campaign_id": r.campaign_id, "campaign_name": campaign_names[r.campaign_id]}
         if r.sent_at:
-            events.append({"source": "campaign", "event_type": "campaign_sent", "detail": {"campaign_id": r.campaign_id}, "created_at": r.sent_at})
-        if r.opened_at:
-            events.append({"source": "campaign", "event_type": "campaign_opened", "detail": {"campaign_id": r.campaign_id}, "created_at": r.opened_at})
-        if r.clicked_at:
-            events.append({"source": "campaign", "event_type": "campaign_clicked", "detail": {"campaign_id": r.campaign_id}, "created_at": r.clicked_at})
+            events.append({"source": "campaign", "event_type": "campaign_sent", "detail": dict(base), "created_at": r.sent_at})
+        # Opens/clicks are also logged in contact_activity by the tracking
+        # endpoints; only fall back to the recipient row when that is missing.
+        if r.opened_at and ("campaign_opened", r.campaign_id) not in activity_seen:
+            events.append({"source": "campaign", "event_type": "campaign_opened", "detail": dict(base), "created_at": r.opened_at})
+        if r.clicked_at and ("campaign_clicked", r.campaign_id) not in activity_seen:
+            events.append({"source": "campaign", "event_type": "campaign_clicked", "detail": dict(base), "created_at": r.clicked_at})
 
     if contact.we_travel_contact_id:
         try:
@@ -437,20 +526,51 @@ def get_contact_timeline(
                 text("SELECT type, description, created_at FROM we_travel.activity_logs WHERE contact_id = :cid"),
                 {"cid": contact.we_travel_contact_id},
             ).fetchall():
-                events.append({"source": "crm", "event_type": type_, "detail": {"description": desc}, "created_at": created_at})
-
-            for booking_id, status, created_at in db.execute(
-                text(
-                    "SELECT b.id, b.status, b.created_at FROM we_travel.bookings b "
-                    "JOIN we_travel.users u ON u.id = b.customer_id WHERE u.email = :email"
-                ),
-                {"email": contact.email},
-            ).fetchall():
-                status_str = status.value if hasattr(status, "value") else status
-                events.append({"source": "booking", "event_type": f"booking_{status_str}", "detail": {"booking_id": booking_id}, "created_at": created_at})
+                type_str = type_.value if hasattr(type_, "value") else type_
+                events.append({"source": "crm", "event_type": str(type_str), "detail": {"description": desc}, "created_at": created_at})
         except Exception as cross_schema_err:
-            print(f"[Timeline] Cross-schema read failed for contact {contact_id}: {cross_schema_err}")
+            db.rollback()
+            print(f"[Timeline] CRM activity read failed for contact {contact_id}: {cross_schema_err}")
 
+    # Bookings are matched by the customer's email, so they don't depend on
+    # the CRM link being set.
+    try:
+        for booking_id, status, total_price, trip_title, departure, created_at in db.execute(
+            text(
+                "SELECT b.id, b.status, b.total_price, tr.title, t.departure_date, b.created_at "
+                "FROM we_travel.bookings b "
+                "JOIN we_travel.users u ON u.id = b.customer_id "
+                "LEFT JOIN we_travel.tours t ON t.id = b.tour_id "
+                "LEFT JOIN we_travel.trips tr ON tr.id = t.trip_id "
+                "WHERE lower(u.email) = lower(:email)"
+            ),
+            {"email": contact.email},
+        ).fetchall():
+            status_str = str(status.value if hasattr(status, "value") else (status or "unknown")).lower()
+            events.append({
+                "source": "booking", "event_type": f"booking_{status_str}",
+                "detail": {
+                    "booking_id": booking_id,
+                    "status": status_str,
+                    "total_price": float(total_price) if total_price is not None else None,
+                    "trip_title": trip_title,
+                    "departure_date": departure.isoformat() if hasattr(departure, "isoformat") else departure,
+                },
+                "created_at": created_at,
+            })
+    except Exception as cross_schema_err:
+        db.rollback()
+        print(f"[Timeline] Booking read failed for contact {contact_id}: {cross_schema_err}")
+
+    # Rows without a timestamp can't be placed on a timeline; naive timestamps
+    # (e.g. from a column created without a time zone) are taken as UTC so the
+    # sort never mixes naive and aware datetimes.
+    def _aware(value):
+        if isinstance(value, datetime) and value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value
+
+    events = [dict(e, created_at=_aware(e["created_at"])) for e in events if isinstance(e.get("created_at"), datetime)]
     events.sort(key=lambda e: e["created_at"], reverse=True)
     return events
 
@@ -465,6 +585,44 @@ def get_contact(
     return contact
 
 
+@router.post("/{contact_id}/consent", response_model=schemas.ContactResponse)
+def record_marketing_consent(
+    contact_id: str,
+    data: schemas.ContactConsentRecord,
+    db: Session = Depends(get_db),
+    current_user: CurrentUser = Depends(require_staff),
+):
+    """A Staff or Master User records that this person agreed to receive
+    marketing emails (by phone, in person, on a paper form...). Sets
+    marketing_opt_in, consent_at and consent_source, subscribes the contact
+    and logs a contact_activity row. Only for people who really agreed."""
+    from datetime import datetime, timezone
+
+    contact = crud.ContactCRUD.get_by_id(db, contact_id)
+    if not contact:
+        raise HTTPException(status_code=404, detail="Contact not found")
+    if contact.marketing_opt_in and contact.status == models.ContactStatus.SUBSCRIBED:
+        return contact
+    note = data.note.strip()
+    if len(note) < 3:
+        raise HTTPException(status_code=400, detail="Say how and when the person agreed to receive marketing emails")
+    source = f"Recorded by staff user {current_user.id}: {note}"[:500]
+    was_unsubscribed = contact.unsubscribed_at is not None
+    contact.marketing_opt_in = True
+    contact.consent_at = datetime.now(timezone.utc)
+    contact.consent_source = source
+    contact.status = models.ContactStatus.SUBSCRIBED
+    contact.unsubscribed_at = None
+    db.add(models.ContactActivity(
+        contact_id=contact.id,
+        event_type="resubscribed" if was_unsubscribed else "subscribed",
+        detail={"source": source, "recorded_by": current_user.id},
+    ))
+    db.commit()
+    db.refresh(contact)
+    return contact
+
+
 @router.put("/{contact_id}", response_model=schemas.ContactResponse)
 def update_contact(
     contact_id: str,
@@ -473,6 +631,20 @@ def update_contact(
     db: Session = Depends(get_db),
     current_user: CurrentUser = Depends(get_current_user),
 ):
+    # cf261126 contact-data: `attributes` is MERGED into the stored object by
+    # key, so a screen that edits a few fields never wipes the others. A key
+    # sent as null, "" or [] is removed (that is how a value is cleared).
+    if data.attributes is not None:
+        existing = crud.ContactCRUD.get_by_id(db, contact_id)
+        if not existing:
+            raise HTTPException(status_code=404, detail="Contact not found")
+        merged = dict(existing.attributes or {})
+        for key, value in data.attributes.items():
+            if value is None or value == [] or (isinstance(value, str) and not value.strip()):
+                merged.pop(key, None)
+            else:
+                merged[key] = value
+        data = data.model_copy(update={"attributes": merged})
     contact = crud.ContactCRUD.update(db, contact_id, data)
     if not contact:
         raise HTTPException(status_code=404, detail="Contact not found")

@@ -730,9 +730,14 @@ def run_seeding():
         wetravel_models = importlib.import_module("backend.we_travel_service.app.models")
         wetravel_sec = importlib.import_module("backend.we_travel_service.app.utils.security")
 
+        # cf261126 users (U6): only the Artchitectours Master User is seeded
+        # (the developer account admin@hirelexa.com is gone), it is created
+        # only if missing, and an existing account's password is never reset.
+        # The password comes from SEED_ADMIN_PASSWORD or is generated and
+        # printed once (see we_travel_service/seed.py).
+        wetravel_seed = importlib.import_module("backend.we_travel_service.seed")
         admin_users_to_seed = [
-            {"email": "admin@hirelexa.com", "full_name": "Admin Hirelexa"},
-            {"email": "admin@artchitectourstravel.com", "full_name": "Admin Artchitectours"}
+            {"email": wetravel_seed.ADMIN_EMAIL, "full_name": "Admin Artchitectours"},
         ]
 
         for admin_info in admin_users_to_seed:
@@ -740,19 +745,19 @@ def run_seeding():
             name = admin_info["full_name"]
             admin_user = db.query(wetravel_models.User).filter(wetravel_models.User.email == email).first()
             if admin_user:
-                admin_user.hashed_password = wetravel_sec.hash_password("Admin@123")
-                admin_user.role = wetravel_models.UserRole.ADMIN
-                admin_user.is_active = True
                 admin_user.full_name = admin_user.full_name or name
             else:
+                password, generated = wetravel_seed.seed_admin_password()
                 admin_user = wetravel_models.User(
                     email=email,
-                    hashed_password=wetravel_sec.hash_password("Admin@123"),
+                    hashed_password=wetravel_sec.hash_password(password),
                     full_name=name,
                     role=wetravel_models.UserRole.ADMIN,
                     is_active=True,
                 )
                 db.add(admin_user)
+                if generated:
+                    print(f"  SEED_ADMIN_PASSWORD is not set; generated password for {email}: {password}")
         db.commit()
 
         # Pipeline stages

@@ -41,12 +41,72 @@ class ContactFolderCRUD:
 class ContactAttributeCRUD:
     @staticmethod
     def get_all(db: Session) -> List[models.ContactAttribute]:
-        return db.query(models.ContactAttribute).order_by(models.ContactAttribute.created_at.desc()).all()
+        # Dictionary order: standard groups first (seeded sort_order), then
+        # custom fields in the order they were added.
+        return (
+            db.query(models.ContactAttribute)
+            .order_by(
+                models.ContactAttribute.sort_order.asc().nullslast(),
+                models.ContactAttribute.created_at.asc(),
+            )
+            .all()
+        )
+
+    @staticmethod
+    def get_by_id(db: Session, attribute_id: str) -> Optional[models.ContactAttribute]:
+        return db.query(models.ContactAttribute).filter(models.ContactAttribute.id == attribute_id).first()
+
+    @staticmethod
+    def get_by_name(db: Session, name: str) -> Optional[models.ContactAttribute]:
+        from sqlalchemy import func as _func
+        return (
+            db.query(models.ContactAttribute)
+            .filter(_func.lower(models.ContactAttribute.name) == (name or "").strip().lower())
+            .first()
+        )
 
     @staticmethod
     def create(db: Session, data: schemas.ContactAttributeCreate, created_by: Optional[str]) -> models.ContactAttribute:
-        attr = models.ContactAttribute(name=data.name, type=data.type, created_by=created_by)
+        sort_order = data.sort_order
+        if sort_order is None:
+            from sqlalchemy import func as _func
+            current_max = db.query(_func.max(models.ContactAttribute.sort_order)).scalar()
+            sort_order = (current_max or 0) + 10
+        attr = models.ContactAttribute(
+            name=data.name,
+            type=data.type,
+            label=(data.label or "").strip() or None,
+            field_group=(data.field_group or "custom").strip() or "custom",
+            options=[str(o).strip() for o in (data.options or []) if str(o).strip()],
+            is_system=False,
+            sort_order=sort_order,
+            maps_to_column=data.maps_to_column,
+            created_by=created_by,
+        )
         db.add(attr)
+        db.commit()
+        db.refresh(attr)
+        return attr
+
+    @staticmethod
+    def update(db: Session, attr: models.ContactAttribute, data: schemas.ContactAttributeUpdate) -> models.ContactAttribute:
+        changes = data.model_dump(exclude_unset=True)
+        if attr.is_system:
+            # Standard fields keep their storage contract.
+            changes.pop("type", None)
+            changes.pop("maps_to_column", None)
+        if "label" in changes:
+            attr.label = (changes["label"] or "").strip() or None
+        if "field_group" in changes and changes["field_group"] is not None:
+            attr.field_group = changes["field_group"].strip() or "custom"
+        if "options" in changes and changes["options"] is not None:
+            attr.options = [str(o).strip() for o in changes["options"] if str(o).strip()]
+        if "sort_order" in changes and changes["sort_order"] is not None:
+            attr.sort_order = changes["sort_order"]
+        if "type" in changes and changes["type"] is not None:
+            attr.type = changes["type"]
+        if "maps_to_column" in changes:
+            attr.maps_to_column = changes["maps_to_column"]
         db.commit()
         db.refresh(attr)
         return attr
@@ -73,48 +133,91 @@ class ContactListCRUD:
             q = q.filter(models.ContactList.archived_at.is_(None))
         return q.order_by(models.ContactList.created_at.desc()).all()
 
+    # Inquiry-type labels used in the list mapping → the tours site's
+    # inquiries.form_type values (matched with LIKE).
+    _TOURS_FORM_TYPES = {
+        "Tailor-made Tours": "tailor-made",
+        "Tour Package Inquiry": "tour-package",
+        "Architecture Workshops": "workshop",
+        "Architecture Talks": "talk",
+        "Newsletter Subscription": "newsletter",
+        "Tour Bookings": "booking",
+    }
+
+    @staticmethod
+    def classify_trip_inquiry_type(inquiry_type: Optional[str]) -> str:
+        """Same rule trip-service's _sync_inquiry_contact uses when a new
+        trips-site inquiry arrives (keep the two in sync)."""
+        value = (inquiry_type or "").lower()
+        if "workshops" in value:
+            return "Architecture Workshops"
+        if "talk" in value:
+            return "Architecture Talks"
+        if "tailor" in value or "collaboration" in value:
+            return "Tailor-made Tours"
+        if "newsletter" in value:
+            return "Newsletter Subscription"
+        if "booking" in value:
+            return "Tour Bookings"
+        return "Tour Package Inquiry"
+
     @staticmethod
     def _sync_memberships_retroactively(db: Session, obj: models.ContactList):
+        """Adds the contacts of EXISTING website inquiries of the mapped types
+        to the list (new inquiries are added by the tours/trips services as
+        they arrive). Reads both the tours site (tours.inquiries) and the
+        trips site (trip.inquiries) — it used to read tours only."""
         if not obj.inquiry_types:
             return
-        import uuid
         from sqlalchemy.sql import text
-        mapping = {
-            "Tailor-made Tours": "tailor-made",
-            "Tour Package Inquiry": "tour-package",
-            "Architecture Workshops": "workshop",
-            "Architecture Talks": "talk",
-            "Newsletter Subscription": "newsletter",
-            "Tour Bookings": "booking"
-        }
-        for inq_type in obj.inquiry_types:
-            db_ft = mapping.get(inq_type)
+        wanted = set(obj.inquiry_types)
+        emails: set = set()
+
+        for inq_type in wanted:
+            db_ft = ContactListCRUD._TOURS_FORM_TYPES.get(inq_type)
             if not db_ft:
                 continue
             try:
-                res = db.execute(
+                rows = db.execute(
                     text("SELECT DISTINCT email FROM tours.inquiries WHERE LOWER(form_type) LIKE :ft"),
                     {"ft": f"%{db_ft.lower()}%"}
                 ).fetchall()
-                for row in res:
-                    email = row[0]
-                    contact = db.query(models.Contact).filter(models.Contact.email == email).first()
-                    if contact:
-                        exists = db.query(models.ListMembership).filter(
-                            models.ListMembership.contact_id == contact.id,
-                            models.ListMembership.list_id == obj.id
-                        ).first()
-                        if not exists:
-                            mem = models.ListMembership(
-                                id=str(uuid.uuid4()),
-                                contact_id=contact.id,
-                                list_id=obj.id
-                            )
-                            db.add(mem)
-                db.commit()
+                emails.update(r[0] for r in rows if r[0])
             except Exception as e:
                 db.rollback()
-                print(f"[Retroactive Sync Error] Failed for type {inq_type}: {e}")
+                print(f"[Retroactive Sync] tours.inquiries not readable for type {inq_type}: {e}")
+
+        try:
+            rows = db.execute(text("SELECT DISTINCT email, inquiry_type FROM trip.inquiries")).fetchall()
+            for email, inquiry_type in rows:
+                if email and ContactListCRUD.classify_trip_inquiry_type(inquiry_type) in wanted:
+                    emails.add(email)
+        except Exception as e:
+            db.rollback()
+            print(f"[Retroactive Sync] trip.inquiries not readable: {e}")
+
+        if not emails:
+            return
+        try:
+            from sqlalchemy import func as _func
+            lowered = {e.strip().lower() for e in emails if e and e.strip()}
+            contacts = (
+                db.query(models.Contact)
+                .filter(_func.lower(models.Contact.email).in_(lowered))
+                .all()
+            ) if lowered else []
+            existing = {
+                m.contact_id for m in
+                db.query(models.ListMembership.contact_id).filter(models.ListMembership.list_id == obj.id).all()
+            }
+            for contact in contacts:
+                if contact.id not in existing:
+                    db.add(models.ListMembership(contact_id=contact.id, list_id=obj.id))
+                    existing.add(contact.id)
+            db.commit()
+        except Exception as e:
+            db.rollback()
+            print(f"[Retroactive Sync Error] list {obj.id}: {e}")
 
     @staticmethod
     def get_by_id(db: Session, list_id: str) -> Optional[models.ContactList]:
@@ -505,6 +608,10 @@ class TemplateCRUD:
         obj = models.Template(
             name=data.name, description=data.description, subject=data.subject, content=data.content,
             thumbnail=data.thumbnail, is_predefined=False, created_by=created_by,
+            sender_name=(data.sender_name or "").strip() or None,
+            sender_email=data.sender_email,
+            reply_to_email=data.reply_to_email,
+            preview_text=(data.preview_text or "").strip() or None,
         )
         db.add(obj)
         db.commit()
@@ -553,29 +660,42 @@ class CampaignCRUD:
         return db.query(models.Campaign).filter(models.Campaign.id == campaign_id).first()
 
     @staticmethod
+    def _apply_template(db: Session, obj: models.Campaign) -> None:
+        """A campaign that uses a template always carries the template's
+        CURRENT html (re-copied on every create/update and again at send)."""
+        if not obj.template_id:
+            return
+        template = TemplateCRUD.get_by_id(db, obj.template_id)
+        if template is None:
+            return
+        if (template.content or "").strip():
+            obj.content = template.content
+        if not (obj.subject or "").strip():
+            obj.subject = template.subject
+        if not obj.preview_text and template.preview_text:
+            obj.preview_text = template.preview_text
+
+    @staticmethod
     def create(db: Session, data: schemas.CampaignCreate) -> models.Campaign:
-        subject = data.subject
-        content = data.content
-        if data.template_id and (not subject or not content):
-            template = TemplateCRUD.get_by_id(db, data.template_id)
-            if template:
-                subject = subject or template.subject
-                content = content or template.content
         obj = models.Campaign(
             name=data.name,
-            subject=subject or data.name,
-            content=content or "",
+            subject=(data.subject or "").strip() or None,
+            content=data.content or "",
             list_id=data.list_id,
             segment_id=data.segment_id,
             template_id=data.template_id,
             scheduled_at=data.scheduled_at,
             status=models.CampaignStatus.SCHEDULED if data.scheduled_at else models.CampaignStatus.DRAFT,
             sender=data.sender,
-            sender_name=data.sender_name,
+            sender_name=(data.sender_name or "").strip() or None,
             sender_email=data.sender_email,
             reply_to_email=data.reply_to_email,
-            preview_text=data.preview_text,
+            preview_text=(data.preview_text or "").strip() or None,
+            failed_count=0,
         )
+        CampaignCRUD._apply_template(db, obj)
+        obj.subject = obj.subject or data.name
+        obj.content = obj.content or ""
         db.add(obj)
         db.commit()
         db.refresh(obj)
@@ -583,7 +703,11 @@ class CampaignCRUD:
 
     @staticmethod
     def recipient_count(db: Session, campaign_id: str) -> int:
-        return db.query(models.CampaignRecipient).filter(models.CampaignRecipient.campaign_id == campaign_id).count()
+        """Recipients the email was actually sent to — failures excluded
+        (they are reported separately as failed_count)."""
+        from .services import campaign_counts
+        sent, _failed = campaign_counts(db, campaign_id)
+        return sent
 
     @staticmethod
     def get_recipients(
@@ -602,7 +726,14 @@ class CampaignCRUD:
         if not obj:
             return None
         for field, value in data.model_dump(exclude_unset=True).items():
+            if field in ("subject", "sender_name", "preview_text") and isinstance(value, str):
+                value = value.strip() or None
+            if field == "subject" and not value:
+                continue  # subject is NOT NULL; keep the current one
             setattr(obj, field, value)
+        CampaignCRUD._apply_template(db, obj)
+        if obj.content is None:
+            obj.content = ""
         db.commit()
         db.refresh(obj)
         return obj

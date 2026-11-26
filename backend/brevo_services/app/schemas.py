@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 from typing import Optional, Dict, Any, List
 from datetime import datetime
 
@@ -50,16 +50,105 @@ class ContactFolderResponse(BaseModel):
 # ════════════════════════════════════════
 #  ATTRIBUTES
 # ════════════════════════════════════════
+# Contact field dictionary (client feedback 26/11). `name` is the field key;
+# `key` is accepted/returned as an alias of it.
+CONTACT_FIELD_KEY_PATTERN = r"^[a-z][a-z0-9_]{0,62}$"
+# Real brevo.contacts columns a field may be stored in (maps_to_column).
+CONTACT_FIELD_COLUMNS = (
+    "first_name", "last_name", "email", "phone", "country", "language", "marketing_opt_in",
+)
+
+
+def _check_maps_to_column(value: Optional[str]) -> Optional[str]:
+    if value in (None, ""):
+        return None
+    if value not in CONTACT_FIELD_COLUMNS:
+        raise ValueError(f"maps_to_column must be one of: {', '.join(CONTACT_FIELD_COLUMNS)}")
+    return value
+
+
 class ContactAttributeCreate(BaseModel):
     name: str
     type: ContactAttributeType = ContactAttributeType.TEXT
+    label: Optional[str] = None
+    field_group: Optional[str] = "custom"
+    options: Optional[List[str]] = None
+    sort_order: Optional[int] = None
+    maps_to_column: Optional[str] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _key_alias(cls, values: Any) -> Any:
+        if isinstance(values, dict) and not values.get("name") and values.get("key"):
+            values = {**values, "name": values["key"]}
+        return values
+
+    @field_validator("name")
+    @classmethod
+    def _snake_case_key(cls, v: str) -> str:
+        import re
+        v = (v or "").strip()
+        if not re.match(CONTACT_FIELD_KEY_PATTERN, v):
+            raise ValueError("Field key must be snake_case: lowercase letters, digits and _ (starting with a letter)")
+        return v
+
+    @field_validator("maps_to_column")
+    @classmethod
+    def _valid_column(cls, v: Optional[str]) -> Optional[str]:
+        return _check_maps_to_column(v)
+
+
+class ContactAttributeUpdate(BaseModel):
+    """Partial update. The key (`name`) never changes — existing contact values
+    are stored under it. System fields keep their type and maps_to_column."""
+    label: Optional[str] = None
+    type: Optional[ContactAttributeType] = None
+    field_group: Optional[str] = None
+    options: Optional[List[str]] = None
+    sort_order: Optional[int] = None
+    maps_to_column: Optional[str] = None
+
+    @field_validator("maps_to_column")
+    @classmethod
+    def _valid_column(cls, v: Optional[str]) -> Optional[str]:
+        return _check_maps_to_column(v)
 
 
 class ContactAttributeResponse(BaseModel):
     id: str
     name: str
+    key: Optional[str] = None
     type: ContactAttributeType
+    label: Optional[str] = None
+    field_group: Optional[str] = None
+    options: List[str] = []
+    is_system: bool = False
+    sort_order: int = 0
+    maps_to_column: Optional[str] = None
     created_at: datetime
+
+    @model_validator(mode="after")
+    def _fill_key(self):
+        if not self.key:
+            self.key = self.name
+        if not self.label:
+            self.label = self.name.replace("_", " ").capitalize()
+        return self
+
+    @field_validator("options", mode="before")
+    @classmethod
+    def _options_list(cls, v: Any) -> List[str]:
+        return [str(o) for o in v] if isinstance(v, list) else []
+
+    @field_validator("sort_order", mode="before")
+    @classmethod
+    def _sort_default(cls, v: Any) -> int:
+        return v if isinstance(v, int) else 0
+
+    @field_validator("is_system", mode="before")
+    @classmethod
+    def _system_default(cls, v: Any) -> bool:
+        return bool(v)
 
     class Config:
         from_attributes = True
@@ -119,10 +208,20 @@ class ContactCreate(BaseModel):
     country: Optional[str] = None
     language: Optional[str] = None
     tags: List[str] = Field(default_factory=list)
-    status: ContactStatus = ContactStatus.SUBSCRIBED
+    # A contact added by staff has given no marketing consent yet, so it starts
+    # unsubscribed (as in identity.resolve_or_create_contact): the status pill
+    # then matches who campaigns reach. Consent is recorded with
+    # POST /contacts/{id}/consent.
+    status: ContactStatus = ContactStatus.UNSUBSCRIBED
     attributes: Dict[str, Any] = Field(default_factory=dict)
     folder_id: Optional[str] = None
     list_ids: List[str] = Field(default_factory=list)
+
+
+class ContactConsentRecord(BaseModel):
+    """Staff record that the person agreed to receive marketing emails:
+    how and when they agreed (kept as the consent source, for audit)."""
+    note: str = Field(min_length=3, max_length=300)
 
 
 class ContactUpdate(BaseModel):
@@ -151,6 +250,11 @@ class ContactResponse(BaseModel):
     folder_id: Optional[str] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
+    # cf261126 contacts-ui: consent columns, read-only here, so the admin
+    # contacts page can show the newsletter/consent field and its source.
+    marketing_opt_in: Optional[bool] = None
+    consent_at: Optional[datetime] = None
+    consent_source: Optional[str] = None
 
     class Config:
         from_attributes = True
@@ -302,6 +406,17 @@ class TemplateCreate(BaseModel):
     subject: str
     content: str
     thumbnail: Optional[str] = None
+    # cf261126 marketing: persisted (they used to be dropped); used as the
+    # defaults of campaigns that use this template.
+    sender_name: Optional[str] = None
+    sender_email: Optional[EmailStr] = None
+    reply_to_email: Optional[EmailStr] = None
+    preview_text: Optional[str] = None
+
+    @field_validator("sender_email", "reply_to_email", mode="before")
+    @classmethod
+    def _blank_email_is_none(cls, v):
+        return None if isinstance(v, str) and not v.strip() else v
 
 
 class TemplateResponse(BaseModel):
@@ -311,6 +426,10 @@ class TemplateResponse(BaseModel):
     subject: str
     content: str
     thumbnail: Optional[str] = None
+    sender_name: Optional[str] = None
+    sender_email: Optional[str] = None
+    reply_to_email: Optional[str] = None
+    preview_text: Optional[str] = None
     is_predefined: bool
     archived_at: Optional[datetime] = None
     created_at: datetime
@@ -342,6 +461,10 @@ class CampaignAttachmentResponse(BaseModel):
         from_attributes = True
 
 
+def _blank_to_none(v):
+    return None if isinstance(v, str) and not v.strip() else v
+
+
 class CampaignCreate(BaseModel):
     name: str
     list_id: Optional[str] = None
@@ -355,6 +478,11 @@ class CampaignCreate(BaseModel):
     sender_email: Optional[EmailStr] = None
     reply_to_email: Optional[EmailStr] = None
     preview_text: Optional[str] = None
+
+    @field_validator("sender_email", "reply_to_email", "template_id", "list_id", "segment_id", mode="before")
+    @classmethod
+    def _blank_is_none(cls, v):
+        return _blank_to_none(v)
 
 
 class CampaignUpdate(BaseModel):
@@ -370,6 +498,11 @@ class CampaignUpdate(BaseModel):
     sender_email: Optional[EmailStr] = None
     reply_to_email: Optional[EmailStr] = None
     preview_text: Optional[str] = None
+
+    @field_validator("sender_email", "reply_to_email", "template_id", "list_id", "segment_id", mode="before")
+    @classmethod
+    def _blank_is_none(cls, v):
+        return _blank_to_none(v)
 
 
 class CampaignResponse(BaseModel):
@@ -393,7 +526,15 @@ class CampaignResponse(BaseModel):
     preview_text: Optional[str] = None
     created_at: datetime
     attachments: List[CampaignAttachmentResponse] = Field(default_factory=list)
+    # Recipients the email was actually sent to (failures are NOT included).
     recipient_count: int = 0
+    # cf261126 marketing: honest status.
+    failed_count: Optional[int] = 0
+    total_recipients: Optional[int] = None
+    last_error: Optional[str] = None
+    send_started_at: Optional[datetime] = None
+    last_progress_at: Optional[datetime] = None
+    is_stuck: bool = False
 
     class Config:
         from_attributes = True

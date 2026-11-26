@@ -79,19 +79,48 @@ def instrument_email_html(html: str, recipient_id: str) -> str:
     return html
 
 
+def unsubscribe_url(contact_id: str, campaign_id: "str | None" = None) -> str:
+    """The real, signed one-click unsubscribe URL for a contact — what the
+    builder's {{unsubscribe}} placeholder is replaced with."""
+    base = settings.APP_URL.rstrip("/") if settings.APP_URL else ""
+    token = make_unsubscribe_token(contact_id, campaign_id)
+    return f"{base}/brevo/api/v1/public/unsubscribe/{token}"
+
+
 def append_unsubscribe_footer(html: str, contact_id: str, campaign_id: "str | None" = None) -> str:
     """Appends a real, working unsubscribe link — used only by campaign and
     automation sends (plan Step 14). Never called for transactional email
     (OTP, booking, payment, invoice), which must stay unaffected by
     unsubscribe/marketing preferences entirely."""
-    base = settings.APP_URL.rstrip("/") if settings.APP_URL else ""
-    token = make_unsubscribe_token(contact_id, campaign_id)
     footer = (
         '<p style="margin-top:24px;font-size:11px;color:#888;text-align:center">'
-        f'<a href="{base}/brevo/api/v1/public/unsubscribe/{token}" style="color:#888">Unsubscribe</a>'
+        f'<a href="{unsubscribe_url(contact_id, campaign_id)}" style="color:#888">Unsubscribe</a>'
         "</p>"
     )
     if "</body>" in html.lower():
         idx = html.lower().rindex("</body>")
         return html[:idx] + footer + html[idx:]
     return html + footer
+
+
+def public_url_warning() -> "str | None":
+    """Tracking pixels, click redirects, unsubscribe links and locally stored
+    images are all absolute URLs built from APP_URL. If it still points at
+    localhost, every one of those links is broken for real recipients."""
+    url = (settings.APP_URL or "").strip().lower()
+    if not url or "localhost" in url or "127.0.0.1" in url or "0.0.0.0" in url:
+        return (
+            f"APP_URL is '{settings.APP_URL}'. Links, images, open/click tracking and "
+            "unsubscribe links in marketing emails will NOT work for recipients. "
+            "Set APP_URL to the public https URL of this API (e.g. https://api.example.com)."
+        )
+    return None
+
+
+def warn_if_local_app_url() -> None:
+    message = public_url_warning()
+    if message:
+        import logging
+        banner = "!" * 78
+        logging.getLogger("marketing").warning(message)
+        print(f"\n{banner}\n[Marketing] WARNING: {message}\n{banner}\n")

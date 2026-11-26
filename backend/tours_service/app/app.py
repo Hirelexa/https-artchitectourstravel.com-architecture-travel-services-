@@ -60,6 +60,14 @@ async def lifespan(app: FastAPI):
             conn.execute(text("UPDATE tours.destinations SET vat_rate = 21.0 WHERE country_id IN (SELECT id FROM tours.countries WHERE LOWER(name) = 'spain')"))
     except Exception as e:
         print(f"[Warning] DDL migration for translation tables failed: {e}")
+    # cf261126 contact-data: inquiries keep the visitor's language and the
+    # structured extra data (own transaction so it never blocks the above).
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("ALTER TABLE tours.inquiries ADD COLUMN IF NOT EXISTS language VARCHAR(30)"))
+            conn.execute(text("ALTER TABLE tours.inquiries ADD COLUMN IF NOT EXISTS extra_fields TEXT"))
+    except Exception as e:
+        print(f"[Warning] DDL migration for tours.inquiries (contact-data) failed: {e}")
     Base.metadata.create_all(bind=engine)
     
     # Migrate existing sections and items to translation child tables
@@ -771,103 +779,73 @@ def create_inquiry(
     }, targets={"we_travel"})
 
     # ── CRM Contact Integration ──
-    # Upsert the inquirer as a LEAD in the we_travel.contacts table
+    # cf261126 contact-data (B5): one call resolves/creates both the CRM lead
+    # (we_travel.contacts) and the marketing contact (brevo.contacts), exactly
+    # like trip-service. The old raw SQL replaced the whole attributes JSON,
+    # wrote phone "-" and marked every inquirer "subscribed" without consent.
     try:
         from sqlalchemy import text
-        # Split name into first and last
-        name_parts = inquiry_in.name.strip().split(None, 1)
-        first_name = name_parts[0] if name_parts else "Inquirer"
-        last_name = name_parts[1] if len(name_parts) > 1 else ""
-        
-        # Check if contact exists
-        res = db.execute(
-            text("SELECT id, status FROM we_travel.contacts WHERE email = :email"),
-            {"email": inquiry_in.email}
-        ).fetchone()
-        
-        if res:
-            if res[1] != 'CUSTOMER':
-                db.execute(
-                    text("UPDATE we_travel.contacts SET status = 'LEAD', first_name = :first_name, last_name = :last_name WHERE id = :id"),
-                    {"id": res[0], "first_name": first_name, "last_name": last_name}
-                )
-        else:
-            import uuid
-            contact_id = str(uuid.uuid4())
-            db.execute(
-                text("""
-                    INSERT INTO we_travel.contacts (id, first_name, last_name, email, phone, status, source)
-                    VALUES (:id, :first_name, :last_name, :email, '-', 'LEAD', :source)
-                """),
-                {
-                    "id": contact_id,
-                    "first_name": first_name,
-                    "last_name": last_name,
-                    "email": inquiry_in.email,
-                    "source": f"Tours Portal ({inquiry_in.formType.value if hasattr(inquiry_in.formType, 'value') else inquiry_in.formType})"
-                }
-            )
-
-        # ── Brevo Contacts Integration ──
-        # Synchronize also with brevo.contacts table
         import json
-        res_brevo = db.execute(
-            text("SELECT id FROM brevo.contacts WHERE email = :email"),
-            {"email": inquiry_in.email}
-        ).fetchone()
+        from backend.brevo_services.app.identity import (
+            append_to_text_field, inquiry_contact_data, resolve_or_create_contact,
+            save_form_data, set_attribute_if_missing,
+        )
 
-        lang_val = inquiry_in.language or "English"
-        if lang_val in ("ES", "Spanish"):
+        name_parts = inquiry_in.name.strip().split(None, 1)
+        first_name = name_parts[0] if name_parts else None
+        last_name = name_parts[1] if len(name_parts) > 1 else None
+        form_val = inquiry_in.formType.value if hasattr(inquiry_in.formType, "value") else inquiry_in.formType
+
+        lang_val = (inquiry_in.language or "").strip() or None
+        if lang_val in ("ES", "ESP", "Spanish"):
             lang_val = "Spanish"
-        elif lang_val in ("FR", "French"):
+        elif lang_val in ("FR", "FRA", "French"):
             lang_val = "French"
-        elif lang_val in ("PT", "Portuguese"):
+        elif lang_val in ("PT", "PORT", "Portuguese"):
             lang_val = "Portuguese"
-        else:
+        elif lang_val in ("EN", "ENG", "English"):
             lang_val = "English"
 
-        brevo_attrs = {
-            "description": inquiry_in.message,
-            "alta_en_lista": "Quiero recibir e...",
-            "tipo_de_cliente": "Tours",
-            "bd_newsletter": "General Updates",
-            "idioma": lang_val
-        }
-
-        if res_brevo:
-            db.execute(
-                text("""
-                    UPDATE brevo.contacts 
-                    SET first_name = :first_name, last_name = :last_name, status = 'subscribed', attributes = :attributes, updated_at = NOW()
-                    WHERE id = :id
-                """),
-                {
-                    "id": res_brevo[0],
-                    "first_name": first_name,
-                    "last_name": last_name,
-                    "attributes": json.dumps(brevo_attrs)
-                }
-            )
-        else:
-            import uuid
-            brevo_id = str(uuid.uuid4())
-            db.execute(
-                text("""
-                    INSERT INTO brevo.contacts (id, email, first_name, last_name, phone, status, attributes, created_at, updated_at)
-                    VALUES (:id, :email, :first_name, :last_name, '-', 'subscribed', :attributes, NOW(), NOW())
-                """),
-                {
-                    "id": brevo_id,
-                    "email": inquiry_in.email,
-                    "first_name": first_name,
-                    "last_name": last_name,
-                    "attributes": json.dumps(brevo_attrs)
-                }
-            )
+        subscribed = bool(inquiry_in.subscribeNewsletter)
+        resolved = resolve_or_create_contact(
+            db,
+            inquiry_in.email,
+            first_name=first_name,
+            last_name=last_name,
+            phone=(inquiry_in.phone or "").strip() or None,
+            language=lang_val,
+            country=(inquiry_in.country or "").strip() or None,
+            source=f"Tours Portal ({form_val})",
+            # GDPR: subscribed / marketing_opt_in only when the newsletter box
+            # was ticked; otherwise a new contact stays opted out and an
+            # existing contact's consent is left untouched.
+            marketing_opt_in=subscribed,
+            consent_source="Tours Contact Form" if subscribed else None,
+        )
+        contact = resolved.contact
+        save_form_data(db, contact, inquiry_contact_data(
+            inquiry_type=form_val,
+            message=inquiry_in.message,
+            city=inquiry_in.city,
+            group_size=inquiry_in.groupSize,
+            interests=inquiry_in.interests,
+            preferred_date=inquiry_in.date,
+            package_type=inquiry_in.packageType,
+            duration=inquiry_in.duration,
+        ), source="Tours Portal Inquiry", context="Tours Portal Inquiry")
+        if inquiry_in.fields:
+            save_form_data(db, contact, {
+                str(k)[:64]: v for k, v in list(inquiry_in.fields.items())[:40] if not isinstance(v, dict)
+            }, source="Tours Contact Form", context="Tours Portal Inquiry")
+        append_to_text_field(contact, "favorite_destinations", inquiry_in.city)
+        set_attribute_if_missing(contact, "tipo_de_cliente", "Tours")
+        if subscribed:
+            set_attribute_if_missing(contact, "bd_newsletter", "General Updates")
+        db.flush()
+        contact_id_to_member = contact.id
 
         # ── Auto-Subscribe to Lists mapping inquiry types ──
         inquiry_type_str = "Tour Package Inquiry"
-        form_val = inquiry_in.formType.value if hasattr(inquiry_in.formType, "value") else inquiry_in.formType
         if form_val == "workshop":
             inquiry_type_str = "Architecture Workshops"
         elif form_val == "talk":
@@ -876,8 +854,6 @@ def create_inquiry(
             inquiry_type_str = "Tailor-made Tours"
         elif form_val == "newsletter" or form_val == "Newsletter Subscription":
             inquiry_type_str = "Newsletter Subscription"
-
-        contact_id_to_member = res_brevo[0] if res_brevo else brevo_id
 
         lists_matching = db.execute(
             text("SELECT id, inquiry_types FROM brevo.contact_lists")
@@ -912,6 +888,7 @@ def create_inquiry(
         db.add(inquiry)
         db.commit()
     except Exception as crm_err:
+        db.rollback()
         print("CRM Lead Integration Error (Tours Portal):", crm_err)
 
     # Dispatch confirmation email in the background asynchronously
@@ -923,10 +900,41 @@ def create_inquiry(
     return crud.inquiry_to_out(inquiry)
 
 
-@app.get("/api/inquiries", response_model=schemas.InquiriesResponse)
+def _require_staff_login(request: Request) -> None:
+    """Inquiries hold visitors' personal data: reading them needs an Admin
+    Portal (staff) login, like every write (see _staff_only_writes)."""
+    from backend.we_travel_service.app.middleware.auth import staff_user_from_authorization
+
+    if staff_user_from_authorization(request.headers.get("authorization")) is None:
+        raise HTTPException(status_code=401, detail="Admin Portal login required")
+
+
+def _inquiry_extras(raw: str | None) -> dict:
+    """Phone, country, newsletter choice and admin-added form answers kept in
+    tours.inquiries.extra_fields (JSON)."""
+    import json
+
+    try:
+        extra = json.loads(raw) if raw else {}
+    except (TypeError, ValueError):
+        extra = {}
+    if not isinstance(extra, dict):
+        extra = {}
+    fields = extra.get("fields")
+    return {
+        "phone": extra.get("phone"),
+        "country": extra.get("country"),
+        "subscribeNewsletter": bool(extra.get("subscribeNewsletter", False)),
+        "formFields": fields if isinstance(fields, dict) and fields else None,
+    }
+
+
+@app.get("/api/inquiries", response_model=schemas.InquiriesResponse, dependencies=[Depends(_require_staff_login)])
 def list_inquiries(
     status: str | None = None, lang: str | None = None, contact_id: str | None = None, db: Session = Depends(get_db)
 ):
+    # `lang` is accepted but ignored: the list shows the visitor's own words
+    # (no machine translation), the same as trips inquiries.
     query = db.query(models.Inquiry)
     if status:
         query = query.filter(models.Inquiry.status == status)
@@ -950,12 +958,11 @@ def list_inquiries(
             "interests": i.interests,
             "message": i.message,
             "source": i.source,
+            "language": i.language,
             "createdAt": i.created_at,
             "brevoContactId": i.brevo_contact_id,
+            **_inquiry_extras(i.extra_fields),
         }
-        if lang:
-            from backend.we_travel_service.app.utils.translator import translate_inquiry
-            item = translate_inquiry(db, item, lang)
         data_list.append(item)
     return {"data": data_list}
 

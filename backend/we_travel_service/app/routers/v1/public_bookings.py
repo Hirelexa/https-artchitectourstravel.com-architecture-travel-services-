@@ -53,6 +53,8 @@ class PublicParticipant(BaseModel):
     phone: str | None = None
     dob: str | None = None
     notes: str | None = None
+    # cf261126 contact-data: saved on the lead traveller's contact when sent.
+    nationality: str | None = Field(default=None, max_length=120)
 
 class PublicAddon(BaseModel):
     name: str
@@ -99,6 +101,12 @@ class PublicBookingCreate(BaseModel):
 
 
 _LANG_CODE_RE = re.compile(r"^[a-z]{2,3}(-[a-z0-9]{2,8})?$")
+
+
+# cf261126 contact-data: site language code -> contact language name.
+_BOOKING_LANGUAGE_NAMES = {
+    "en": "English", "es": "Spanish", "fr": "French", "pt": "Portuguese", "ca": "Catalan", "it": "Italian",
+}
 
 
 def _normalize_language(value: str | None) -> str | None:
@@ -241,6 +249,11 @@ def create_public_booking(
     db: Session = Depends(get_db),
     current_user: dict | None = Depends(optional_customer_login),
 ):
+    # Admin → Payments → Payment methods (client feedback 26/11): a method that is
+    # switched off is refused before anything is saved.
+    from ...payment_method_guard import ensure_enabled
+    ensure_enabled(db, data.paymentMethod)
+
     trip = db.query(models.Trip).filter(models.Trip.slug == data.tripSlug).first()
     if not trip:
         trip = db.query(models.Trip).filter(models.Trip.id == data.tripSlug).first()
@@ -410,6 +423,9 @@ def create_public_booking(
         "notes": booking_notes,
         "discount_id": discount.id if discount else None,
         "source_language": _normalize_language(data.language),
+        # Requested number of travellers; balance_due_date is filled in by
+        # BookingCRUD.create from the departure (client feedback 26/11).
+        "pax_count": data.travelers,
     })
     if discount:
         crud_module.DiscountCRUD.increment_usage(db, discount)
@@ -559,17 +575,45 @@ def create_public_booking(
         from backend.brevo_services.app.identity import resolve_or_create_contact
 
         name_parts = data.name.strip().split(None, 1)
-        first_name = name_parts[0] if name_parts else "Guest"
-        last_name = name_parts[1] if len(name_parts) > 1 else ""
+        first_name = (data.firstName or "").strip() or (name_parts[0] if name_parts else "Guest")
+        last_name = (data.lastName or "").strip() or (name_parts[1] if len(name_parts) > 1 else "")
 
         resolved = resolve_or_create_contact(
             db,
             data.email,
             first_name=first_name,
             last_name=last_name,
-            phone=data.phone,
+            phone=(data.phone or "").strip() or None,
             source="Website Booking",
         )
+
+        # cf261126 contact-data (B5): the booking form's personal data goes on
+        # the contact too, merged (blanks never wipe existing values). The
+        # booking comments stay on the booking only. The booking forms have no
+        # marketing checkbox, so consent is never granted here.
+        try:
+            from backend.brevo_services.app.identity import save_form_data
+
+            participants = data.participants or []
+            buyer_email = (data.email or "").strip().lower()
+            lead = next(
+                (p for p in participants if (p.email or "").strip().lower() == buyer_email),
+                participants[0] if participants else None,
+            )
+            with db.begin_nested():  # a failure here never touches the booking
+                save_form_data(db, resolved.contact, {
+                    "country": data.country,
+                    "address": lead.address if lead else None,
+                    "date_of_birth": lead.dob if lead else None,
+                    "nationality": getattr(lead, "nationality", None) if lead else None,
+                }, source="Website Booking", keep_unknown=False, context="Website Booking")
+                # The site language only fills an empty language (contacts store
+                # language names, e.g. "Spanish", not site codes).
+                site_language = _BOOKING_LANGUAGE_NAMES.get((_normalize_language(data.language) or "")[:2])
+                if site_language and not resolved.contact.language:
+                    resolved.contact.language = site_language
+        except Exception as fields_err:  # noqa: BLE001 - never block the booking
+            print("Booking contact fields not saved:", fields_err)
 
         from backend.brevo_services.app import automation_bus, models as brevo_models
         automation_bus.emit(db, brevo_models.AutomationTriggerType.BOOKING_CREATED, resolved.contact.id)
@@ -583,10 +627,13 @@ def create_public_booking(
     safe_sync_booking(db, booking.id, source="Website booking")
 
     # ── Global Payments Open Banking (Pay by Bank) ──
+    # Only "openbank" starts a Global Payments session. "bank" is the manual wire
+    # transfer (bank details from Admin → Payment methods), even when a site sends
+    # a return URL along with it.
     bank_redirect_url = None
     bank_transaction_id = None
     bank_return_reachable = None
-    if data.paymentMethod in ("openbank", "bank") and data.bank_return_url and amount_to_pay > 0:
+    if data.paymentMethod == "openbank" and data.bank_return_url and amount_to_pay > 0:
         try:
             from ...integrations.globalpay_openbanking import GlobalPayOpenBankingClient
             from ...mot_service import _validate_return_url, _bridge_return_url, _with_query
@@ -675,6 +722,9 @@ def sync_public_bank_payment(db: Session, booking_id: str):
     outcome = normalize_status(txn)
     if outcome == "paid":
         payment.status = "completed"
+        if payment.paid_at is None:
+            from datetime import timezone as _tz
+            payment.paid_at = datetime.now(_tz.utc)
         booking.status = models.BookingStatus.CONFIRMED
         booking.deposit_paid = payment.amount
         booking.balance_due = max(0.0, (booking.total_price or 0.0) - payment.amount)
@@ -734,6 +784,9 @@ def retry_public_bank_payment(db: Session, booking_id: str, bank_return_url: str
         raise HTTPException(status_code=404, detail="Booking not found")
     payment = db.query(models.Payment).filter(models.Payment.booking_id == booking.id).first()
     amount = payment.amount if payment else booking.total_price
+
+    from ...payment_method_guard import ensure_enabled
+    ensure_enabled(db, "openbank")
 
     from ...integrations.globalpay_openbanking import GlobalPayOpenBankingClient
     from ...mot_service import _validate_return_url, _bridge_return_url, _with_query

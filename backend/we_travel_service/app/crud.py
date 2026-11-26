@@ -43,6 +43,49 @@ class UserCRUD:
     def get_all(db: Session, skip: int = 0, limit: int = 100) -> List[models.User]:
         return db.query(models.User).offset(skip).limit(limit).all()
 
+    # cf261126 users (U2): the Users page lists Admin Portal accounts only
+    # (Master User = admin, Staff User = staff / legacy manager), never the
+    # customers, guides or suppliers created by bookings and the portals.
+    STAFF_ROLE_MEMBERS = (models.UserRole.ADMIN, models.UserRole.MANAGER, models.UserRole.STAFF)
+
+    @staticmethod
+    def _staff_query(db: Session, search: Optional[str] = None):
+        q = db.query(models.User).filter(models.User.role.in_(UserCRUD.STAFF_ROLE_MEMBERS))
+        term = (search or "").strip()
+        if term:
+            like = f"%{term}%"
+            q = q.filter(
+                models.User.email.ilike(like)
+                | models.User.full_name.ilike(like)
+                | models.User.first_name.ilike(like)
+                | models.User.last_name.ilike(like)
+            )
+        return q
+
+    @staticmethod
+    def get_staff(db: Session, skip: int = 0, limit: int = 50, search: Optional[str] = None) -> List[models.User]:
+        return (
+            UserCRUD._staff_query(db, search)
+            .order_by(models.User.created_at.asc(), models.User.email.asc())
+            .offset(skip)
+            .limit(limit)
+            .all()
+        )
+
+    @staticmethod
+    def count_staff(db: Session, search: Optional[str] = None) -> int:
+        return UserCRUD._staff_query(db, search).count()
+
+    @staticmethod
+    def count_active_masters(db: Session, exclude_id: Optional[str] = None) -> int:
+        q = db.query(models.User).filter(
+            models.User.role == models.UserRole.ADMIN,
+            models.User.is_active.is_(True),
+        )
+        if exclude_id:
+            q = q.filter(models.User.id != exclude_id)
+        return q.count()
+
     @staticmethod
     def create(db: Session, email: str, hashed_password: str, role: str = "customer", full_name: Optional[str] = None) -> models.User:
         user = models.User(email=email, hashed_password=hashed_password, role=role, full_name=full_name)
@@ -1604,6 +1647,20 @@ class BookingCRUD:
 
     @staticmethod
     def create(db: Session, data: dict) -> models.Booking:
+        data = dict(data)
+        # Client feedback 26/11: every booking records its balance due date
+        # (departure − booking.balanceDueDays) and its traveller count, so the
+        # unified payments report never has to guess them.
+        if not data.get("balance_due_date") and data.get("tour_id"):
+            try:
+                from . import site_settings as ss
+                tour = db.query(models.Tour).filter(models.Tour.id == data["tour_id"]).first()
+                departure = tour.departure_date if tour else None
+                if departure is None and tour is not None and tour.trip is not None:
+                    departure = tour.trip.start_date
+                data["balance_due_date"] = ss.compute_balance_due_date(departure, db=db)
+            except Exception as exc:  # noqa: BLE001 — never block a booking on this
+                print(f"[Warning] balance_due_date not computed: {exc}")
         booking = models.Booking(**data)
         db.add(booking)
         db.commit()
@@ -1700,10 +1757,25 @@ class BookingCRUD:
 # ════════════════════════════════════════
 #  PAYMENT
 # ════════════════════════════════════════
+# Payment.status values meaning the money was received at some point (it may
+# have been refunded since: refunded / partially_refunded keep their paid_at).
+# "partial" is a legacy value some readers still accept.
+PAID_STATUSES = ("completed", "partially_refunded", "refunded", "partial")
+# Statuses that mark the moment a payment becomes paid (sets paid_at).
+_PAYMENT_SETTLED_STATUSES = ("completed", "partial")
+
+
+def _utcnow():
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc)
+
+
 class PaymentCRUD:
     @staticmethod
     def create(db: Session, data: dict) -> models.Payment:
         payment = models.Payment(**data)
+        if payment.paid_at is None and (payment.status or "") in _PAYMENT_SETTLED_STATUSES:
+            payment.paid_at = _utcnow()
         db.add(payment)
         db.commit()
         db.refresh(payment)
@@ -1742,6 +1814,8 @@ class PaymentCRUD:
         payment.status = status
         if provider_ref:
             payment.provider_ref = provider_ref
+        if status in _PAYMENT_SETTLED_STATUSES and payment.paid_at is None:
+            payment.paid_at = _utcnow()
         db.commit()
         db.refresh(payment)
         return payment
@@ -1759,6 +1833,26 @@ class PaymentCRUD:
         db.commit()
         db.refresh(payment)
         return payment
+
+
+# cf261126 payments
+def recalc_booking_paid_totals(db: Session, booking: models.Booking) -> float:
+    """Recompute a booking's paid total and outstanding balance from its ledger.
+
+    paid = sum of (amount − refunded_amount) over the booking's payments whose
+    status is in PAID_STATUSES (admin "record payment", gateway payments and
+    payment-link payments alike); balance_due = total_price − paid, never below 0.
+    Sets ``booking.deposit_paid`` / ``booking.balance_due`` without committing:
+    the caller owns the transaction. Returns the paid total."""
+    rows = (
+        db.query(models.Payment)
+        .filter(models.Payment.booking_id == booking.id, models.Payment.status.in_(PAID_STATUSES))
+        .all()
+    )
+    paid = round(sum(max((p.amount or 0.0) - (p.refunded_amount or 0.0), 0.0) for p in rows), 2)
+    booking.deposit_paid = paid
+    booking.balance_due = round(max((booking.total_price or 0.0) - paid, 0.0), 2)
+    return paid
 
 
 class PaymentLinkCRUD:
@@ -1789,12 +1883,38 @@ class PaymentLinkCRUD:
             currency=(data.get("currency") or "EUR").upper(),
             status="pending",
             expires_at=expires_at,
+            booking_id=(data.get("booking_id") or None),
             created_by=created_by,
         )
         db.add(link)
         db.commit()
         db.refresh(link)
         return link
+
+    @staticmethod
+    def resolve_booking_id(db: Session, link: models.PaymentLink) -> Optional[str]:
+        """The booking a payment link collects money for: its booking_id, else a
+        booking whose id / "BK-XXXXXXXX" / "#XXXXXXXX" reference matches
+        tour_reference exactly once. None when nothing matches unambiguously."""
+        import re
+        if link.booking_id:
+            return link.booking_id
+        ref = (link.tour_reference or "").strip()
+        if not ref:
+            return None
+        hit = db.query(models.Booking.id).filter(models.Booking.id == ref).first()
+        if hit:
+            return hit[0]
+        m = re.match(r"^(?:BK-|#)?([0-9a-fA-F]{8})$", ref)
+        if not m:
+            return None
+        rows = (
+            db.query(models.Booking.id)
+            .filter(models.Booking.id.like(f"{m.group(1).lower()}%"))
+            .limit(2)
+            .all()
+        )
+        return rows[0][0] if len(rows) == 1 else None
 
     @staticmethod
     def get_by_id(db: Session, link_id: str) -> Optional[models.PaymentLink]:
@@ -1889,6 +2009,32 @@ class PaymentLinkCRUD:
         return link
 
     @staticmethod
+    def _sync_payer_contact(db: Session, link: models.PaymentLink) -> None:
+        """Add the payer to Database -> Contacts (name, email, phone), like the
+        website bookings and inquiries do. No marketing consent is granted.
+        Runs after the payment is committed and never raises."""
+        email = (link.client_email or "").strip()
+        if not email:
+            return
+        try:
+            from backend.brevo_services.app.identity import resolve_or_create_contact
+
+            parts = (link.client_name or "").strip().split(None, 1)
+            with db.begin_nested():
+                resolve_or_create_contact(
+                    db,
+                    email,
+                    first_name=parts[0] if parts else None,
+                    last_name=parts[1] if len(parts) > 1 else None,
+                    phone=(link.client_phone or "").strip() or None,
+                    source="Payment link",
+                )
+            db.commit()
+        except Exception as contact_err:  # noqa: BLE001 — the payment is already saved
+            db.rollback()
+            print(f"[Warning] Could not add the payer of payment link {link.id} to contacts: {contact_err}")
+
+    @staticmethod
     def mark_paid(
         db: Session,
         link: models.PaymentLink,
@@ -1907,12 +2053,20 @@ class PaymentLinkCRUD:
         
         try:
             import uuid
+            booking_id = None
+            try:
+                booking_id = PaymentLinkCRUD.resolve_booking_id(db, link)
+            except Exception as ref_err:  # noqa: BLE001 — never block the ledger entry
+                print(f"[Warning] Could not resolve booking for payment link {link.id}: {ref_err}")
             payment = models.Payment(
                 id=str(uuid.uuid4()),
+                booking_id=booking_id,
+                payment_link_id=link.id,
                 amount=link.amount,
                 currency=link.currency,
                 method=payment_method,
                 status="completed",
+                paid_at=link.paid_at,
                 provider_ref=provider_ref,
                 customer_name=link.client_name,
                 customer_email=link.client_email,
@@ -1925,9 +2079,30 @@ class PaymentLinkCRUD:
             link.payment_id = payment.id
         except Exception as e:
             print(f"[Warning] Failed to log payment ledger entry for payment link {link.id}: {e}")
+            booking_id = None
+
+        # cf261126 payments: a paid link that belongs to a booking updates that
+        # booking's paid total and balance, like an admin-recorded payment does.
+        booking = None
+        if booking_id:
+            try:
+                booking = db.query(models.Booking).filter(models.Booking.id == booking_id).first()
+                if booking is not None:
+                    db.flush()
+                    recalc_booking_paid_totals(db, booking)
+            except Exception as recalc_err:  # noqa: BLE001 — never lose the paid link
+                print(f"[Warning] Could not update booking totals for payment link {link.id}: {recalc_err}")
+                booking = None
 
         db.commit()
         db.refresh(link)
+        PaymentLinkCRUD._sync_payer_contact(db, link)
+        if booking is not None:
+            # Unlocks payment-gated participant-task stages and syncs the CRM
+            # opportunity, as for an admin-recorded payment. Never raises.
+            from .participant_tasks import on_booking_event
+
+            on_booking_event(db, booking.id)
         return link
 
 

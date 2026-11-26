@@ -142,6 +142,14 @@ async def lifespan(app: FastAPI):
                 conn.execute(tours_text("ALTER TABLE tours.destinations ADD COLUMN IF NOT EXISTS base_price_8h DOUBLE PRECISION DEFAULT 700.0"))
         except Exception as migration_error:
             print(f"[Warning] Migration for tours.*.language failed: {migration_error}")
+        # cf261126 contact-data: tours inquiries keep the visitor's language and
+        # structured extra data (phone, country, newsletter, custom form fields).
+        try:
+            with tours_engine.begin() as conn:
+                conn.execute(tours_text("ALTER TABLE tours.inquiries ADD COLUMN IF NOT EXISTS language VARCHAR(30)"))
+                conn.execute(tours_text("ALTER TABLE tours.inquiries ADD COLUMN IF NOT EXISTS extra_fields TEXT"))
+        except Exception as migration_error:
+            print(f"[Warning] Migration for tours.inquiries (contact-data) failed: {migration_error}")
         ToursBase.metadata.create_all(bind=tours_engine)
         print("Tours database tables initialized.")
     except Exception as e:
@@ -531,6 +539,28 @@ async def lifespan(app: FastAPI):
         except Exception as _mot_mig_err:
             print(f"[Warning] MOT schema migration failed: {_mot_mig_err}")
 
+        # ── Client feedback 26/11 (Phase 0): preferences, payment ledger,
+        # booking due dates, payment-method switches (idempotent) ──────────
+        try:
+            from backend.we_travel_service.app.feedback_261126_migrations import run_feedback_261126_migrations
+            run_feedback_261126_migrations(wetravel_engine)
+        except Exception as _fb_mig_err:
+            print(f"[Warning] Feedback 26/11 schema migration failed: {_fb_mig_err}")
+
+        # cf261126 users: legacy "manager" role -> "staff", users.invite_pending
+        try:
+            from backend.we_travel_service.app.users_roles_migrations import run_users_roles_migrations
+            run_users_roles_migrations(wetravel_engine)
+        except Exception as _users_mig_err:
+            print(f"[Warning] cf261126 users migration failed: {_users_mig_err}")
+
+        # cf261126 reports: refunds.created_at + lookup indexes for the reports.
+        try:
+            from backend.we_travel_service.app.reports_migrations import run_reports_migrations
+            run_reports_migrations(wetravel_engine)
+        except Exception as _rep_mig_err:
+            print(f"[Warning] Reports schema migration failed: {_rep_mig_err}")
+
         # Migration to add new metadata columns to trips
         try:
             with wetravel_engine.begin() as conn:
@@ -711,11 +741,12 @@ async def lifespan(app: FastAPI):
         print(f"[Warning] Failed to seed Make Your Own Trip catalogue: {e}")
 
     try:
-        from backend.we_travel_service.seed import seed_cms_pages, seed_sample_payment_links
+        from backend.we_travel_service.seed import seed_cms_pages, remove_sample_payment_links
         seed_cms_pages()
-        seed_sample_payment_links()
+        # No invented payment links: remove the demo rows older starts created.
+        remove_sample_payment_links()
     except Exception as e:
-        print(f"[Warning] Failed to seed we_travel CMS pages/sample payment links: {e}")
+        print(f"[Warning] Failed to seed we_travel CMS pages/remove sample payment links: {e}")
 
     # 4. Brevo Services Initialization
     try:
@@ -739,6 +770,10 @@ async def lifespan(app: FastAPI):
         try:
             ensure_predefined_templates(brevo_db)
             print("Brevo predefined transactional templates ensured.")
+            # Client feedback 26/11: standard contact fields (field dictionary).
+            from backend.brevo_services.app.contact_fields import ensure_contact_fields
+            ensure_contact_fields(brevo_db)
+            print("Brevo standard contact fields ensured.")
         finally:
             brevo_db.close()
     except Exception as e:

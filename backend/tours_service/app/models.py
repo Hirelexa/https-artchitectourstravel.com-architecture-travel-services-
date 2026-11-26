@@ -184,6 +184,8 @@ class Inquiry(Base):
     message: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="New")
     source: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # cf261126 contact-data: the visitor's preferred language (was dropped).
+    language: Mapped[str | None] = mapped_column(String(30), nullable=True)
     # Admin-added custom form fields that don't map to a fixed column above,
     # so the CMS form builder can add fields without a migration each time.
     extra_fields: Mapped[str | None] = mapped_column(Text, nullable=True)

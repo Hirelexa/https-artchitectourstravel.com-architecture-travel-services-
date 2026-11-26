@@ -336,7 +336,20 @@ def serialize_inquiry(inquiry: models.TripInquiry) -> dict:
         "duration": inquiry.duration,
         "source": inquiry.source,
         "brevoContactId": inquiry.brevo_contact_id,
+        "formFields": _inquiry_form_fields(inquiry.extra_fields),
     }
+
+
+def _inquiry_form_fields(raw: Optional[str]) -> Optional[dict]:
+    """Admin-added form answers kept in extra_fields as {"fields": {...}}."""
+    import json
+
+    try:
+        extra = json.loads(raw) if raw else None
+    except (TypeError, ValueError):
+        return None
+    fields = extra.get("fields") if isinstance(extra, dict) else None
+    return fields if isinstance(fields, dict) and fields else None
 
 
 def get_newsletter_subscriptions(db: Session) -> List[models.NewsletterSubscription]:
