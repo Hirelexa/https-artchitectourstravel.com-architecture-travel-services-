@@ -226,13 +226,18 @@ def _label_strip(left: str, right: str) -> str:
 def _boarding_card(
     left_label: str, left_lines: list[str],
     right_label: str, right_lines: list[str],
-    icon: str = "&#9992;",
+    icon: str = "",
 ) -> str:
     """The reference template's boarding-pass motif: two text blocks flanking a
     centered icon, blue side-borders on the outer columns and a thick blue rule
     along the bottom — reused generically as a two-fact 'at a glance' strip."""
     left_body = "<br>".join(left_lines)
     right_body = "<br>".join(right_lines)
+    # No icon by default: a thin rule separates the two facts.
+    centre = (
+        f'<span style="font-size:30px; line-height:1;">{icon}</span>' if icon
+        else f'<div style="width:1px; height:48px; background:{BORDER}; margin:0 auto; font-size:0; line-height:0;">&nbsp;</div>'
+    )
     return f"""
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0"
       style="border-bottom:4px solid {PRIMARY}; border-top:1px solid {BORDER}; background:#FFFFFF;">
@@ -243,7 +248,7 @@ def _boarding_card(
           </div>
         </td>
         <td width="16%" align="center" valign="middle" style="padding:22px 4px;">
-          <span style="font-size:30px; line-height:1;">{icon}</span>
+          {centre}
         </td>
         <td width="42%" valign="top" align="right" style="border-right:4px solid {PRIMARY}; padding:22px 20px 22px 12px;">
           <div style="font-family:{BODY_FONT}; font-size:16px; color:{TEXT_DARK}; line-height:150%; text-align:right;">
@@ -518,7 +523,6 @@ def booking_confirmation_email(
       {_boarding_card(
           t["dest"], [destination or "—"],
           t["pax"], [str(travelers)],
-          icon="&#9992;",
       )}
     </td></tr>
     """
@@ -655,7 +659,6 @@ def invoice_email(
       {_boarding_card(
           "Billed to", [customer_name or "—", customer_email or ""],
           "Payment", [(payment_method or "—").replace("_", " ").title()] + ([transaction_id] if transaction_id else []),
-          icon="&#128179;",
       )}
     </td></tr>
     """
@@ -723,7 +726,6 @@ def welcome_email(
       {_boarding_card(
           "Curated by architects", ["Every trip is planned and", "guided by a working architect."],
           "Small groups", ["Limited spots, so every", "visit stays personal."],
-          icon="&#127961;",
       )}
     </td></tr>
     """
@@ -809,7 +811,6 @@ def new_trip_email(
       {_boarding_card(
           "Duration", [f"{duration_days} day{'s' if duration_days != 1 else ''}" if duration_days else "—"],
           "Destination", [destination or "—"],
-          icon="&#127757;",
       )}
     </td></tr>
     """
@@ -859,7 +860,7 @@ def flight_ticket_email(
           <td align="left">{_logo_img("white", 24)}</td>
           <td align="right">
             <span style="display:inline-block; padding:4px 10px; background:#111827; color:#FFFFFF; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:1px; border-radius:3px;">
-              &#9992; Official E-Ticket
+              Official E-Ticket
             </span>
           </td>
         </tr></table>
@@ -933,7 +934,7 @@ def flight_ticket_email(
                   <div style="font-size:13px; color:{TEXT_DARK}; margin-top:3px;"><strong>Depart:</strong> {l_dept}</div>
                 </td>
                 <td width="16%" align="center" valign="middle" style="font-size:22px; color:{PRIMARY};">
-                  &#10140;
+                  &rarr;
                 </td>
                 <td width="42%" valign="top" align="right">
                   <div style="font-size:20px; font-weight:700; color:{PRIMARY};">{l_dest}</div>
@@ -949,7 +950,7 @@ def flight_ticket_email(
         WHITE,
         f"""
         <div style="font-size:16px; font-weight:700; color:{PRIMARY}; margin-bottom:14px; text-transform:uppercase; letter-spacing:0.5px;">
-          &#9992; Flight Itinerary & Route
+          Flight Itinerary & Route
         </div>
         {flight_legs_html}
         <div style="font-size:12px; color:{MUTED}; line-height:160%; padding:10px; background:{PALE}; border-radius:4px;">
@@ -981,7 +982,7 @@ def flight_ticket_email(
         PALE,
         f"""
         <div style="font-size:16px; font-weight:700; color:{PRIMARY}; margin-bottom:14px; text-transform:uppercase; letter-spacing:0.5px;">
-          &#128100; Passenger List & Physical Seat Allocations
+          Passenger List & Physical Seat Allocations
         </div>
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FFFFFF; border-radius:6px; border-collapse:collapse; overflow:hidden;">
           <thead>
@@ -1005,7 +1006,7 @@ def flight_ticket_email(
         WHITE,
         f"""
         <div style="font-size:15px; font-weight:700; color:{PRIMARY}; margin-bottom:12px; text-transform:uppercase;">
-          &#128179; Flight Fare Breakdown
+          Flight Fare Breakdown
         </div>
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
           {_info_row("Airfare & Airline Taxes", _money(total_amount, currency))}
@@ -1028,7 +1029,7 @@ def flight_ticket_email(
         bands += _band(PALE, _button("Manage Flight Booking", portal_url), padding="28px 24px")
 
     bands += _footer_band()
-    subject = f"✈️ Official Flight E-Ticket & Boarding Details — {pnr_code} ({origin} ➔ {destination})"
+    subject = f"Official Flight E-Ticket & Boarding Details — {pnr_code} ({origin} → {destination})"
     preheader = f"Your flight e-ticket receipt and seat confirmation for {pnr_code}."
     return subject, _shell(preheader, bands)
 
@@ -1069,7 +1070,7 @@ def trip_ticket_email(
           <td align="left">{_logo_img("white", 24)}</td>
           <td align="right">
             <span style="display:inline-block; padding:4px 10px; background:#111827; color:#FFFFFF; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:1px; border-radius:3px;">
-              &#127963; Official Tour Voucher
+              Official Tour Voucher
             </span>
           </td>
         </tr></table>
@@ -1115,7 +1116,6 @@ def trip_ticket_email(
               destination or "Artchitectours Destination",
               f"{num_pax} Traveler{'s' if num_pax > 1 else ''}",
           ],
-          icon="&#127963;",
       )}
     </td></tr>
     """
@@ -1127,7 +1127,7 @@ def trip_ticket_email(
             h_city = h.get("city") or "Tour City"
             h_name = h.get("hotel_name") or h.get("name") or "Selected Hotel"
             h_room = h.get("room_type") or "Standard Room"
-            h_stars = "★" * int(h.get("stars") or 4)
+            h_stars = f"{int(h.get('stars') or 4)}-star"
 
             hotel_rows_html += f"""
             <div style="padding:10px 14px; background:#FFFFFF; border:1px solid #E5E7EB; border-left:4px solid #111827; border-radius:4px; margin-bottom:8px;">
@@ -1140,7 +1140,7 @@ def trip_ticket_email(
             PALE,
             f"""
             <div style="font-size:15px; font-weight:700; color:{PRIMARY}; margin-bottom:12px; text-transform:uppercase;">
-              &#127976; Hotel Accommodations & Vouchers
+              Hotel Accommodations & Vouchers
             </div>
             {hotel_rows_html}
             """,
@@ -1163,7 +1163,7 @@ def trip_ticket_email(
             WHITE,
             f"""
             <div style="font-size:15px; font-weight:700; color:{PRIMARY}; margin-bottom:10px; text-transform:uppercase;">
-              &#10024; Included Add-ons & Architectural Excursions
+              Included Add-ons & Architectural Excursions
             </div>
             {addons_html}
             """,
@@ -1175,7 +1175,7 @@ def trip_ticket_email(
         PALE,
         f"""
         <div style="font-size:15px; font-weight:700; color:{PRIMARY}; margin-bottom:12px; text-transform:uppercase;">
-          &#128176; Trip Payment & Financial Voucher
+          Trip Payment & Financial Voucher
         </div>
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
           {_info_row("Grand Total", _money(grand_total, currency))}
@@ -1194,7 +1194,7 @@ def trip_ticket_email(
         bands += _band(WHITE, _button("View Full Trip Itinerary", trip_url), padding="28px 24px")
 
     bands += _footer_band()
-    subject = f"🗺️ Tour Voucher & Official Trip Itinerary — {ref} ({trip_title})"
+    subject = f"Tour Voucher & Official Trip Itinerary — {ref} ({trip_title})"
     preheader = f"Your official trip voucher and architectural itinerary for {trip_title}."
     return subject, _shell(preheader, bands)
 
@@ -1514,22 +1514,22 @@ def pre_departure_reminder_email(
     dep_str = _fmt_date(departure_date, lang=l) if departure_date else "in one week"
 
     if l == "es":
-        subject = f"🌍✈️ ¡Nuestra aventura comienza en 7 días! — {trip_name}"
+        subject = f"¡Nuestra aventura comienza en 7 días! — {trip_name}"
         preheader = f"¡Solo queda una semana para nuestro viaje a {destination or trip_name}! Recordatorios importantes antes de la salida."
-        greeting = f"¡Hola a todos! 🌍✈️"
+        greeting = f"¡Hola a todos!"
         intro = (
             f"¡Nuestra aventura está a solo una semana! Estamos ultimando los últimos detalles "
             f"y esperamos que ya estéis emocionados y preparando las maletas. ¡Estamos deseando "
             f"emprender este viaje juntos!"
         )
-        sec1_title = "🧳 Cosas importantes a recordar antes de la salida:"
+        sec1_title = "Cosas importantes a recordar antes de la salida:"
         sec1_b1 = "<strong>¡No olvides tu pasaporte!</strong> Asegúrate de llevarlo contigo y de que cumpla con los requisitos de vigencia."
         sec1_b2 = (
             "<strong>¡Es hora de hacer la maleta!</strong> Te recomendamos consultar la previsión meteorológica "
             "en nuestro destino y llevar ropa adecuada y calzado cómodo para nuestras visitas y actividades."
         )
         sec1_b3 = "<strong>Comprueba los detalles de tu vuelo</strong> y la franquicia de equipaje permitida por tu aerolínea."
-        sec2_title = "📱 ¡Conectémonos!"
+        sec2_title = "¡Conectémonos!"
         sec2_intro = "En los próximos días, os enviaremos dos enlaces muy importantes:"
         sec2_b1 = (
             "<strong>Grupo de WhatsApp:</strong> Para conectar con los demás participantes y compartir "
@@ -1542,28 +1542,28 @@ def pre_departure_reminder_email(
         help_text = "Si tienes alguna pregunta o necesitas ayuda con algo antes de la salida, siempre estaremos encantados de ayudarte."
         closing = (
             "¡Prepara las maletas, trae tu curiosidad y tu entusiasmo por descubrir! "
-            "Nos espera un viaje emocionante lleno de arquitectura, nuevos lugares y maravillosas experiencias compartidas. 🌿🏛️"
+            "Nos espera un viaje emocionante lleno de arquitectura, nuevos lugares y maravillosas experiencias compartidas."
         )
         see_you = "¡Nos vemos muy pronto!"
         regards = "Un cordial saludo,<br><strong>El equipo de Artchitectours</strong>"
         cta_text = "Ver Itinerario y Documentación"
     elif l == "fr":
-        subject = f"🌍✈️ Notre aventure commence dans 7 jours ! — {trip_name}"
+        subject = f"Notre aventure commence dans 7 jours ! — {trip_name}"
         preheader = f"Plus qu'une semaine avant notre voyage à {destination or trip_name} ! Rappels importants avant le départ."
-        greeting = f"Bonjour à tous ! 🌍✈️"
+        greeting = f"Bonjour à tous !"
         intro = (
             f"Notre aventure n'est plus qu'à une semaine ! Nous mettons la touche finale aux préparatifs "
             f"et nous espérons que vous commencez à être enthousiastes et à préparer vos valises. "
             f"Nous avons hâte de partir ensemble pour ce voyage !"
         )
-        sec1_title = "🧳 Quelques points importants à retenir avant le départ :"
+        sec1_title = "Quelques points importants à retenir avant le départ :"
         sec1_b1 = "<strong>N'oubliez pas votre passeport !</strong> Assurez-vous qu'il est en cours de validité pour toute la durée du séjour."
         sec1_b2 = (
             "<strong>C'est le moment de faire vos valises !</strong> Nous vous recommandons de vérifier les prévisions météo "
             "à notre destination et d'emporter des vêtements adaptés ainsi que des chaussures confortables pour nos visites et activités."
         )
         sec1_b3 = "<strong>Vérifiez les détails de votre vol</strong> ainsi que la franchise bagages autorisée par votre compagnie aérienne."
-        sec2_title = "📱 Restons connectés !"
+        sec2_title = "Restons connectés !"
         sec2_intro = "Dans les prochains jours, nous vous enverrons deux liens importants :"
         sec2_b1 = (
             "<strong>Groupe WhatsApp :</strong> Pour échanger avec les autres participants et partager "
@@ -1576,28 +1576,28 @@ def pre_departure_reminder_email(
         help_text = "Si vous avez la moindre question ou besoin d'aide avant le départ, nous sommes toujours à votre disposition."
         closing = (
             "Préparez vos valises, apportez votre curiosité et votre enthousiasme pour la découverte ! "
-            "Un voyage passionnant fait d'architecture, de nouveaux horizons et de magnifiques expériences partagées nous attend. 🌿🏛️"
+            "Un voyage passionnant fait d'architecture, de nouveaux horizons et de magnifiques expériences partagées nous attend."
         )
         see_you = "À très bientôt !"
         regards = "Bien chaleureusement,<br><strong>L'équipe Artchitectours</strong>"
         cta_text = "Consulter l'Itinéraire et les Documents"
     else:
-        subject = f"🌍✈️ Your adventure starts in 7 days! — {trip_name}"
+        subject = f"Your adventure starts in 7 days! — {trip_name}"
         preheader = f"Our adventure is just one week away! Important pre-departure reminders for {trip_name}."
-        greeting = f"Hello everyone! 🌍✈️"
+        greeting = f"Hello everyone!"
         intro = (
             f"Our adventure is just one week away! We’re putting the final details together, "
             f"and we hope you’re starting to get excited and prepare your suitcases. "
             f"We can’t wait to set off on this journey together!"
         )
-        sec1_title = "🧳 A few things to remember before departure:"
+        sec1_title = "A few things to remember before departure:"
         sec1_b1 = "<strong>Don’t forget your passport!</strong> Make sure it's valid and easily accessible for travel."
         sec1_b2 = (
             "<strong>It’s time to start packing!</strong> We recommend checking the weather forecast at our destination "
             "and bringing suitable clothing and comfortable shoes for our visits and activities."
         )
         sec1_b3 = "<strong>Don’t forget to check your flight details</strong> and your airline’s luggage allowance."
-        sec2_title = "📱 Let’s get connected!"
+        sec2_title = "Let’s get connected!"
         sec2_intro = "In the coming days, we’ll send you two important links:"
         sec2_b1 = (
             "<strong>WhatsApp group:</strong> To connect with the other participants and share "
@@ -1610,7 +1610,7 @@ def pre_departure_reminder_email(
         help_text = "If you have any questions or need help with anything before departure, we’re always happy to assist."
         closing = (
             "Get your suitcases ready, bring your curiosity and your enthusiasm for discovery! "
-            "An exciting journey filled with architecture, new places, and wonderful shared experiences awaits us. 🌿🏛️"
+            "An exciting journey filled with architecture, new places, and wonderful shared experiences awaits us."
         )
         see_you = "See you very soon!"
         regards = "Warm regards,<br><strong>Artchitectours team</strong>"
@@ -1625,7 +1625,7 @@ def pre_departure_reminder_email(
           <td align="left">{_logo_img("white", 24)}</td>
           <td align="right">
             <span style="display:inline-block; padding:4px 10px; background:#1E293B; color:#FFFFFF; font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:1px; border-radius:3px;">
-              &#9992; 7 Days To Departure
+              7 Days To Departure
             </span>
           </td>
         </tr></table>

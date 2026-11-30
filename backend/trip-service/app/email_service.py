@@ -187,7 +187,7 @@ def send_welcome_email(email: str, first_name: str | None = None, lang: str | No
     <div style="background:#F3F4F1; padding: 24px 12px; font-family: Arial, Helvetica, sans-serif;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px; margin:0 auto; background:#fff; border-radius:16px; overflow:hidden;">
       <tr><td style="background:#1F2937; padding: 18px 24px;">
-        <span style="color:#fff; font-size:1rem; font-weight:800; letter-spacing:0.05em;">🅰 ARTCHITECTOURS</span>
+        <span style="color:#fff; font-size:1rem; font-weight:800; letter-spacing:0.05em;">ARTCHITECTOURS</span>
       </td></tr>
       <tr><td style="padding: 32px 24px;">
         <div style="font-size:1.4rem; font-weight:800; color:#1F2937; margin-bottom:12px;">You're subscribed!</div>
@@ -236,7 +236,7 @@ def send_inquiry_confirmation_email(
     <div style="background:#F3F4F1; padding: 24px 12px; font-family: Arial, Helvetica, sans-serif;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px; margin:0 auto; background:#fff; border-radius:16px; overflow:hidden;">
       <tr><td style="background:#1F2937; padding: 18px 24px;">
-        <span style="color:#fff; font-size:1rem; font-weight:800; letter-spacing:0.05em;">🅰 ARTCHITECTOURS</span>
+        <span style="color:#fff; font-size:1rem; font-weight:800; letter-spacing:0.05em;">ARTCHITECTOURS</span>
       </td></tr>
       <tr><td style="padding: 32px 24px;">
         <div style="font-size:1.4rem; font-weight:800; color:#1F2937; margin-bottom:12px;">Thanks for reaching out, {escape(name)}!</div>
