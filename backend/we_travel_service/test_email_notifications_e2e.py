@@ -135,27 +135,25 @@ def run_tests():
                 trip_url="https://artchitectours.com/trips/finland",
                 lang=lang,
             )
-            # Verify required emojis and key blocks
-            assert "🌍✈️" in html
-            assert "🧳" in html
-            assert "📱" in html
+            # Verify key blocks (no decorative emoji in the copy)
+            assert "🌍" not in html and "🧳" not in html and "📱" not in html
             assert "WhatsApp" in html
             assert "Artchitectours" in html
 
             if lang == "en":
-                assert "Hello everyone! 🌍✈️" in html
+                assert "Hello everyone!" in html
                 assert "Our adventure is just one week away!" in html
                 assert "Don’t forget your passport!" in html
                 assert "Online information meeting" in html
                 assert "Warm regards" in html
             elif lang == "es":
-                assert "¡Hola a todos! 🌍✈️" in html
+                assert "¡Hola a todos!" in html
                 assert "¡Nuestra aventura está a solo una semana!" in html
                 assert "pasaporte" in html
                 assert "Reunión informativa online" in html
                 assert "Un cordial saludo" in html
             elif lang == "fr":
-                assert "Bonjour à tous ! 🌍✈️" in html
+                assert "Bonjour à tous !" in html
                 assert "Notre aventure n'est plus qu'à une semaine !" in html
                 assert "N'oubliez pas votre passeport !" in html
                 assert "Réunion d'information en ligne" in html
