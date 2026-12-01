@@ -531,6 +531,12 @@ def create_inquiry(db: Session, inquiry_in: schemas.InquiryCreate) -> models.Inq
         # (phone, country, newsletter choice, admin-added form fields).
         language=(inquiry_in.language or "")[:30] or None,
         extra_fields=_inquiry_extra_fields(inquiry_in),
+        # Form fields 01/12: own columns (extra_fields keeps them for older readers).
+        phone=(inquiry_in.phone or "").strip()[:60] or None,
+        country=(inquiry_in.country or "").strip()[:120] or None,
+        subscribe_newsletter=bool(inquiry_in.subscribeNewsletter),
+        privacy_consent=inquiry_in.privacyConsent,
+        privacy_consent_at=datetime.datetime.now(datetime.timezone.utc) if inquiry_in.privacyConsent else None,
         status="received",
     )
     db.add(inquiry)

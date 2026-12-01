@@ -1,6 +1,7 @@
 import datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -196,6 +197,13 @@ class Inquiry(Base):
     # Soft link to brevo.contacts.id (cross-service — see the inline upsert in
     # app.py's create_inquiry) so a Contact's detail view can show inquiries from them.
     brevo_contact_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # Form fields 01/12: fields every Tours form sends get their own columns
+    # (they used to live only in extra_fields JSON).
+    phone: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    country: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    subscribe_newsletter: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    privacy_consent: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    privacy_consent_at: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class PageGallery(Base):

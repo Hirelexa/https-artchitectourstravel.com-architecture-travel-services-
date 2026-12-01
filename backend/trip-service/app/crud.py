@@ -223,28 +223,80 @@ def _inquiry_source(client_value: Optional[str], default: Optional[str]) -> Opti
     return default
 
 
+# Form fields 01/12: API name -> trip.inquiries column for the person /
+# address / business fields every form may send.
+_INQUIRY_PERSON_FIELDS = {
+    "addressStreet": "address_street",
+    "addressNumber": "address_number",
+    "addressFloor": "address_floor",
+    "postalCode": "postal_code",
+    "province": "province",
+    "nationality": "nationality",
+    "passportNumber": "passport_number",
+    "vatNumber": "vat_number",
+    "company": "company",
+    "profession": "profession",
+}
+
+
+def inquiry_form_columns(inquiry_in) -> dict:
+    """{column: value} for the form fields with their own column: the explicit
+    API fields first, then admin-added CMS answers whose key is a column."""
+    from backend.we_travel_service.app.person_fields import (
+        INQUIRY_COLUMN_LIMITS, clean, inquiry_columns_from_fields, parse_date,
+    )
+
+    columns = {}
+    for api_name, column in _INQUIRY_PERSON_FIELDS.items():
+        value = clean(getattr(inquiry_in, api_name, None), INQUIRY_COLUMN_LIMITS.get(column, 255))
+        if value:
+            columns[column] = value
+    dob = parse_date(getattr(inquiry_in, "dateOfBirth", None))
+    if dob:
+        columns["date_of_birth"] = dob
+    for column, value in inquiry_columns_from_fields(getattr(inquiry_in, "fields", None)).items():
+        columns.setdefault(column, value)
+    return columns
+
+
 def create_inquiry(
     db: Session, inquiry_in: schemas.InquiryCreateSchema, source: Optional[str] = None
 ) -> models.TripInquiry:
+    from datetime import datetime, timezone
+
+    message = inquiry_in.message
+    # The Club form sends its free text as "notes" and no message.
+    if inquiry_in.notes and "message" not in inquiry_in.model_fields_set:
+        message = inquiry_in.notes.strip() or message
+    form_columns = inquiry_form_columns(inquiry_in)
+    explicit = {
+        "destination": inquiry_in.destination,
+        "interests": inquiry_in.interests,
+        "favorite_destinations": inquiry_in.favorite_destinations,
+        "city": inquiry_in.city,
+        "country": inquiry_in.country,
+        "package_type": inquiry_in.packageType,
+        "duration": inquiry_in.duration,
+    }
+    for column, value in explicit.items():
+        if value:
+            form_columns[column] = value
+    consent = inquiry_in.privacyConsent
     db_inquiry = models.TripInquiry(
         first_name=inquiry_in.firstName,
         last_name=inquiry_in.lastName,
         email=inquiry_in.email,
         phone=inquiry_in.phone,
-        destination=inquiry_in.destination,
         group_size=inquiry_in.groupSize,
         inquiry_type=inquiry_in.inquiryType,
-        message=inquiry_in.message,
+        message=message,
         language=inquiry_in.language,
         subscribe_newsletter=inquiry_in.subscribeNewsletter,
-        interests=inquiry_in.interests,
-        country=inquiry_in.country,
-        favorite_destinations=inquiry_in.favorite_destinations,
-        city=inquiry_in.city,
         preferred_date=inquiry_in.preferredDate,
-        package_type=inquiry_in.packageType,
-        duration=inquiry_in.duration,
         source=_inquiry_source(inquiry_in.source, source),
+        privacy_consent=consent,
+        privacy_consent_at=datetime.now(timezone.utc) if consent else None,
+        **form_columns,
     )
     db.add(db_inquiry)
     db.commit()
@@ -287,10 +339,25 @@ def update_inquiry_status(db: Session, inquiry: models.TripInquiry, status: str)
     return inquiry
 
 
+_INQUIRY_UPDATE_COLUMNS = {
+    **_INQUIRY_PERSON_FIELDS,
+    "preferredDate": "preferred_date",
+    "packageType": "package_type",
+}
+
+
 def update_inquiry(db: Session, inquiry: models.TripInquiry, inquiry_in: schemas.InquiryUpdateSchema) -> models.TripInquiry:
     update_data = inquiry_in.model_dump(exclude_unset=True)
     for field, value in update_data.items():
-        if field == "firstName":
+        if isinstance(value, str):
+            value = value.strip() or None
+        if field in _INQUIRY_UPDATE_COLUMNS:
+            setattr(inquiry, _INQUIRY_UPDATE_COLUMNS[field], value)
+        elif field == "dateOfBirth":
+            from backend.we_travel_service.app.person_fields import parse_date
+
+            inquiry.date_of_birth = parse_date(value)
+        elif field == "firstName":
             inquiry.first_name = value
         elif field == "lastName":
             inquiry.last_name = value
@@ -337,6 +404,20 @@ def serialize_inquiry(inquiry: models.TripInquiry) -> dict:
         "source": inquiry.source,
         "brevoContactId": inquiry.brevo_contact_id,
         "formFields": _inquiry_form_fields(inquiry.extra_fields),
+        # Form fields 01/12
+        "addressStreet": inquiry.address_street,
+        "addressNumber": inquiry.address_number,
+        "addressFloor": inquiry.address_floor,
+        "postalCode": inquiry.postal_code,
+        "province": inquiry.province,
+        "dateOfBirth": inquiry.date_of_birth.isoformat() if inquiry.date_of_birth else None,
+        "nationality": inquiry.nationality,
+        "passportNumber": inquiry.passport_number,
+        "vatNumber": inquiry.vat_number,
+        "company": inquiry.company,
+        "profession": inquiry.profession,
+        "privacyConsent": inquiry.privacy_consent,
+        "privacyConsentAt": inquiry.privacy_consent_at,
     }
 
 
@@ -357,20 +438,52 @@ def get_newsletter_subscriptions(db: Session) -> List[models.NewsletterSubscript
 
 
 def serialize_newsletter_subscription(sub: models.NewsletterSubscription) -> dict:
-    return {"id": sub.id, "email": sub.email, "createdAt": sub.created_at}
+    return {
+        "id": sub.id, "email": sub.email, "createdAt": sub.created_at,
+        "firstName": sub.first_name, "lastName": sub.last_name,
+        "language": sub.language, "source": sub.source, "consentAt": sub.consent_at,
+    }
 
 
 def get_newsletter_subscription(db: Session, email: str) -> Optional[models.NewsletterSubscription]:
     return db.query(models.NewsletterSubscription).filter(models.NewsletterSubscription.email == email).first()
 
 
-def create_newsletter_subscription(db: Session, email: str) -> tuple[models.NewsletterSubscription, bool]:
+def create_newsletter_subscription(
+    db: Session,
+    email: str,
+    *,
+    first_name: Optional[str] = None,
+    last_name: Optional[str] = None,
+    language: Optional[str] = None,
+    source: Optional[str] = None,
+) -> tuple[models.NewsletterSubscription, bool]:
     """Returns (subscription, created) — created is False for an already-subscribed
-    email so callers can avoid re-sending a welcome email on every re-submit."""
+    email so callers can avoid re-sending a welcome email on every re-submit.
+    Form fields 01/12: name / language / source fill only empty columns."""
+    from datetime import datetime, timezone
+
+    def _c(value, n):
+        value = (value or "").strip()
+        return value[:n] or None
+
+    details = {
+        "first_name": _c(first_name, 120),
+        "last_name": _c(last_name, 120),
+        "language": _c(language, 60),
+        "source": _c(source, 80),
+    }
     existing = get_newsletter_subscription(db, email)
     if existing:
+        changed = False
+        for column, value in details.items():
+            if value and not getattr(existing, column, None):
+                setattr(existing, column, value)
+                changed = True
+        if changed:
+            db.commit()
         return existing, False
-    db_sub = models.NewsletterSubscription(email=email)
+    db_sub = models.NewsletterSubscription(email=email, consent_at=datetime.now(timezone.utc), **details)
     db.add(db_sub)
     db.commit()
     db.refresh(db_sub)

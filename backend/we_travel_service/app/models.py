@@ -424,12 +424,46 @@ class Booking(Base):
     # travellers were booked (requested quantity).
     balance_due_date = Column(Date, nullable=True)
     pax_count    = Column(Integer, nullable=True)
+    # ── Form fields 01/12 ("every form field has its own DB column") ──────
+    # What the customer chose on the booking form. departure_date is the date
+    # they picked even when no departure row matched it (tour_id then points
+    # at the fallback departure, see public_bookings._get_or_create_tour).
+    departure_date      = Column(Date, nullable=True)
+    tour_schedule       = Column(String(20), nullable=True)   # tours: morning / afternoon
+    start_time          = Column(String(20), nullable=True)   # tours: "10:00"
+    tour_duration       = Column(String(10), nullable=True)   # tours: 4h / 8h
+    payment_amount_type = Column(String(20), nullable=True)   # full / deposit
+    payment_method      = Column(String(30), nullable=True)   # paypal / card / openbank / bank
+    # Contact person who made the booking, as typed on the form (users keeps
+    # the customer's first values; these are the values of THIS booking).
+    contact_first_name  = Column(String(120), nullable=True)
+    contact_last_name   = Column(String(120), nullable=True)
+    contact_email       = Column(String(255), nullable=True)
+    contact_phone       = Column(String(60), nullable=True)
+    contact_country     = Column(String(120), nullable=True)
+    customer_comments   = Column(Text, nullable=True)
+    # Invoice / billing details (person or company). Filled from the lead
+    # traveller's address when the form has no separate billing section.
+    billing_name        = Column(String(200), nullable=True)
+    billing_vat_number  = Column(String(60), nullable=True)
+    billing_street      = Column(String(200), nullable=True)
+    billing_number      = Column(String(30), nullable=True)
+    billing_floor       = Column(String(60), nullable=True)
+    billing_postal_code = Column(String(20), nullable=True)
+    billing_city        = Column(String(120), nullable=True)
+    billing_province    = Column(String(120), nullable=True)
+    billing_country     = Column(String(120), nullable=True)
+    # Consents given on the form (NULL = not captured / older client).
+    terms_accepted_at   = Column(DateTime(timezone=True), nullable=True)
+    privacy_consent_at  = Column(DateTime(timezone=True), nullable=True)
+    newsletter_opt_in   = Column(Boolean, nullable=True)
     created_at   = Column(DateTime(timezone=True), server_default=func.now())
 
     tour         = relationship("Tour", back_populates="bookings")
     customer     = relationship("User")
     package      = relationship("TripPackage")
     participants = relationship("BookingParticipant", back_populates="booking", cascade="all, delete")
+    addon_lines  = relationship("BookingAddon", back_populates="booking", cascade="all, delete-orphan")
     payments     = relationship("Payment", back_populates="booking")
     invoice      = relationship("Invoice", back_populates="booking", uselist=False)
     discount     = relationship("Discount", back_populates="bookings")
@@ -448,8 +482,36 @@ class BookingParticipant(Base):
     phone           = Column(String, nullable=True)
     # JSON-encoded string: {"addons": [...], "insurance": {...}, "esim": {...}, "dietary": "..."}
     extra_data      = Column(Text, nullable=True)
+    # ── Form fields 01/12: the booking form's traveller fields, one column each ──
+    vat_number         = Column(String(60), nullable=True)
+    address_street     = Column(String(200), nullable=True)
+    address_number     = Column(String(30), nullable=True)
+    address_floor      = Column(String(60), nullable=True)
+    postal_code        = Column(String(20), nullable=True)
+    city               = Column(String(120), nullable=True)
+    province           = Column(String(120), nullable=True)
+    country            = Column(String(120), nullable=True)
+    preferred_language = Column(String(60), nullable=True)
+    notes              = Column(Text, nullable=True)
+    is_lead            = Column(Boolean, nullable=True)
 
     booking = relationship("Booking", back_populates="participants")
+
+
+class BookingAddon(Base):
+    """One add-on line of a public booking (name, quantity, unit price) —
+    form fields 01/12. Before this only the add-on names were kept, copied into
+    every participant's extra_data."""
+    __tablename__ = "booking_addons"
+    id          = Column(String, primary_key=True, default=generate_uuid)
+    booking_id  = Column(String, ForeignKey("bookings.id", ondelete="CASCADE"), nullable=False, index=True)
+    name        = Column(String(200), nullable=False)
+    quantity    = Column(Integer, default=1)
+    unit_price  = Column(Float, nullable=True)
+    line_total  = Column(Float, nullable=True)
+    created_at  = Column(DateTime(timezone=True), server_default=func.now())
+
+    booking = relationship("Booking", back_populates="addon_lines")
 
 
 class Payment(Base):
@@ -1870,6 +1932,20 @@ class MOTBooking(Base):
     # which gateway stripe_payment_intent_id refers to: None (legacy Stripe/PayPal)
     # or "globalpay_openbanking" (Bank Transfer → pay by bank).
     payment_provider       = Column(String, nullable=True)
+    # ── Form fields 01/12: checkout fields with their own columns ──
+    payment_method         = Column(String(30), nullable=True)    # paypal / bank / openbank
+    billing_name           = Column(String(200), nullable=True)
+    billing_vat_number     = Column(String(60), nullable=True)
+    billing_street         = Column(String(200), nullable=True)
+    billing_number         = Column(String(30), nullable=True)
+    billing_floor          = Column(String(60), nullable=True)
+    billing_postal_code    = Column(String(20), nullable=True)
+    billing_city           = Column(String(120), nullable=True)
+    billing_province       = Column(String(120), nullable=True)
+    billing_country        = Column(String(120), nullable=True)
+    terms_accepted_at      = Column(DateTime(timezone=True), nullable=True)
+    privacy_consent_at     = Column(DateTime(timezone=True), nullable=True)
+    newsletter_opt_in      = Column(Boolean, nullable=True)
 
     created_at             = Column(DateTime(timezone=True), server_default=func.now())
     updated_at             = Column(DateTime(timezone=True), onupdate=func.now())
@@ -1879,6 +1955,37 @@ class MOTBooking(Base):
     schedule    = relationship("MOTPaymentSchedule", back_populates="mot_booking",
                                cascade="all, delete-orphan", order_by="MOTPaymentSchedule.sort_order")
     addon_lines = relationship("MOTBookingAddon", back_populates="mot_booking", cascade="all, delete-orphan")
+    passengers  = relationship("MOTBookingPassenger", back_populates="mot_booking",
+                               cascade="all, delete-orphan", order_by="MOTBookingPassenger.sort_order")
+
+
+class MOTBookingPassenger(Base):
+    """One traveller of a Make-Your-Own-Trip booking, one column per checkout
+    field (form fields 01/12). passenger_details_json keeps the same data for
+    older readers."""
+    __tablename__ = "mot_booking_passengers"
+
+    id              = Column(String, primary_key=True, default=generate_uuid)
+    mot_booking_id  = Column(String, ForeignKey("mot_bookings.id", ondelete="CASCADE"), nullable=False, index=True)
+    sort_order      = Column(Integer, default=0)
+    is_lead         = Column(Boolean, default=False)
+    first_name      = Column(String(100), nullable=False)
+    last_name       = Column(String(100), nullable=False)
+    email           = Column(String(255), nullable=True)
+    phone           = Column(String(60), nullable=True)
+    passport_number = Column(String(40), nullable=True)
+    date_of_birth   = Column(Date, nullable=True)
+    nationality     = Column(String(120), nullable=True)
+    address_street  = Column(String(200), nullable=True)
+    address_number  = Column(String(30), nullable=True)
+    address_floor   = Column(String(60), nullable=True)
+    postal_code     = Column(String(20), nullable=True)
+    city            = Column(String(120), nullable=True)
+    province        = Column(String(120), nullable=True)
+    country         = Column(String(120), nullable=True)
+    created_at      = Column(DateTime(timezone=True), server_default=func.now())
+
+    mot_booking = relationship("MOTBooking", back_populates="passengers")
 
 
 class MOTBookingAddon(Base):

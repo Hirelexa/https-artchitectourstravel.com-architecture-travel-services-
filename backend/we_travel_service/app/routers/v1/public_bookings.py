@@ -2,7 +2,7 @@ import logging
 import os
 import re
 import secrets
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import io
 
@@ -18,6 +18,9 @@ from ... import crud as crud_module
 from ...crud import TourCRUD, BookingCRUD, PaymentCRUD, InvoiceCRUD
 from ...services import PaymentService, PDFService, EmailService
 from ...utils.security import hash_password
+from ...person_fields import (
+    ADDRESS_LIMITS, address_columns, billing_columns, billing_with_fallback, clean, parse_date,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -49,12 +52,25 @@ class PublicParticipant(BaseModel):
     lastName: str
     email: str | None = None
     passportNumber: str | None = None
+    # One-line address (older clients). New clients send the structured
+    # address below; each part has its own booking_participants column.
     address: str | None = None
     phone: str | None = None
     dob: str | None = None
-    notes: str | None = None
+    notes: str | None = Field(default=None, max_length=4000)
     # cf261126 contact-data: saved on the lead traveller's contact when sent.
     nationality: str | None = Field(default=None, max_length=120)
+    # Form fields 01/12 — one column each in we_travel.booking_participants.
+    vatNumber: str | None = Field(default=None, max_length=60)
+    addressStreet: str | None = Field(default=None, max_length=200)
+    addressNumber: str | None = Field(default=None, max_length=30)
+    addressFloor: str | None = Field(default=None, max_length=60)
+    postalCode: str | None = Field(default=None, max_length=20)
+    city: str | None = Field(default=None, max_length=120)
+    province: str | None = Field(default=None, max_length=120)
+    country: str | None = Field(default=None, max_length=120)
+    preferredLanguage: str | None = Field(default=None, max_length=60)
+    dietary: str | None = Field(default=None, max_length=500)
 
 class PublicAddon(BaseModel):
     name: str
@@ -98,6 +114,27 @@ class PublicBookingCreate(BaseModel):
     fundingSource: str | None = None
     # "openbank" / "bank" only — where Global Payments sends customer back after their bank.
     bank_return_url: str | None = None
+    # ── Form fields 01/12: every booking / payment form field has a column ──
+    # Tours site: the time slot picked on step 1 (we_travel.bookings.tour_schedule / start_time).
+    schedule: str | None = Field(default=None, max_length=20)
+    startingTime: str | None = Field(default=None, max_length=20)
+    # Invoice details (we_travel.bookings.billing_*). When no billing address
+    # is sent, the lead traveller's address is used.
+    billingName: str | None = Field(default=None, max_length=200)
+    billingVatNumber: str | None = Field(default=None, max_length=60)
+    billingStreet: str | None = Field(default=None, max_length=200)
+    billingNumber: str | None = Field(default=None, max_length=30)
+    billingFloor: str | None = Field(default=None, max_length=60)
+    billingPostalCode: str | None = Field(default=None, max_length=20)
+    billingCity: str | None = Field(default=None, max_length=120)
+    billingProvince: str | None = Field(default=None, max_length=120)
+    billingCountry: str | None = Field(default=None, max_length=120)
+    # Tours site: passport / ID of the person booking (lead participant row).
+    passportNumber: str | None = Field(default=None, max_length=40)
+    # Consents ticked on the form (None = older client without the checkbox).
+    termsAccepted: bool | None = None
+    privacyConsent: bool | None = None
+    subscribeNewsletter: bool | None = None
 
 
 _LANG_CODE_RE = re.compile(r"^[a-z]{2,3}(-[a-z0-9]{2,8})?$")
@@ -241,6 +278,28 @@ def _tour_matrix_total(trip: models.Trip, travelers: int, duration: str, card: b
 # Used only when a booking has no package selected/matched — keeps older trips
 # (or a malformed packageId) bookable instead of hard-failing.
 _FALLBACK_DEPOSIT_PER_TRAVELER = 500.0
+
+
+def _participant_row(p: PublicParticipant) -> dict:
+    """booking_participants columns for one traveller of the booking form."""
+    address = address_columns(p)
+    if not address["address_street"] and p.address:
+        # Older clients send the whole address as one line.
+        address["address_street"] = clean(p.address, 200)
+    return {
+        "first_name": p.firstName.strip(),
+        "last_name": p.lastName.strip(),
+        "email": clean(p.email, 255),
+        "phone": clean(p.phone, 60),
+        "passport_number": clean(p.passportNumber, 40),
+        "dob": parse_date(p.dob),
+        "nationality": clean(p.nationality, 120),
+        "vat_number": clean(p.vatNumber, 60),
+        **address,
+        "preferred_language": clean(p.preferredLanguage, 60),
+        "notes": clean(p.notes, 4000),
+        "dietary": clean(p.dietary, 500),
+    }
 
 
 @router.post("", response_model=PublicBookingResponse, status_code=201)
@@ -413,6 +472,38 @@ def create_public_booking(
         if answers_str:
             booking_notes += f"\n\nCustom Answers:\n{answers_str}"
 
+    # ── Form fields 01/12: every field of the booking form has its own column ──
+    participant_rows = [_participant_row(p) for p in (data.participants or [])]
+    buyer_email = (data.email or "").strip().lower()
+    lead_index = next(
+        (i for i, row in enumerate(participant_rows) if (row.get("email") or "").strip().lower() == buyer_email),
+        0,
+    )
+    if not participant_rows:
+        # Tours bookings (and older clients) send no participants: the person
+        # who booked is recorded as the lead participant.
+        participant_rows = [{
+            "first_name": first_name or data.name,
+            "last_name": last_name or "",
+            "email": data.email,
+            "phone": clean(data.phone, 60),
+            "passport_number": clean(data.passportNumber, 40),
+            "vat_number": clean(data.billingVatNumber, 60),
+            "country": clean(data.country, 120),
+            "notes": None,
+        }]
+        lead_index = 0
+    for i, row in enumerate(participant_rows):
+        row["is_lead"] = i == lead_index
+    lead_row = participant_rows[lead_index]
+    billing = billing_with_fallback(
+        billing_columns(data),
+        {k: lead_row.get(k) for k in ADDRESS_LIMITS},
+        lead_name=" ".join(v for v in (lead_row.get("first_name"), lead_row.get("last_name")) if v) or data.name,
+        lead_vat=lead_row.get("vat_number"),
+    )
+    now = datetime.now(timezone.utc)
+
     booking = BookingCRUD.create(db, {
         "tour_id": tour.id,
         "customer_id": guest.id,
@@ -426,6 +517,23 @@ def create_public_booking(
         # Requested number of travellers; balance_due_date is filled in by
         # BookingCRUD.create from the departure (client feedback 26/11).
         "pax_count": data.travelers,
+        # Form fields 01/12
+        "departure_date": parse_date(data.departureDate) or parse_date(tour.departure_date),
+        "tour_schedule": clean(data.schedule, 20),
+        "start_time": clean(data.startingTime, 20),
+        "tour_duration": data.tourDuration if data.tourDuration in ("4h", "8h") else None,
+        "payment_amount_type": "deposit" if data.paymentAmountType == "deposit" else "full",
+        "payment_method": clean(data.paymentMethod, 30),
+        "contact_first_name": clean(first_name, 120),
+        "contact_last_name": clean(last_name, 120),
+        "contact_email": clean(data.email, 255),
+        "contact_phone": clean(data.phone, 60),
+        "contact_country": clean(data.country, 120),
+        "customer_comments": clean(data.comments, 4000),
+        **billing,
+        "terms_accepted_at": now if data.termsAccepted else None,
+        "privacy_consent_at": now if data.privacyConsent else None,
+        "newsletter_opt_in": data.subscribeNewsletter,
     })
     if discount:
         crud_module.DiscountCRUD.increment_usage(db, discount)
@@ -434,23 +542,21 @@ def create_public_booking(
     # admin's Manage Trip participants table (which reads BookingParticipant.extra_data)
     # shows what was purchased instead of always rendering "—".
     addon_names = [a.name for a in data.addons] if data.addons else []
-    if data.participants:
-        for p in data.participants:
-            # We assume dob is string or None, nationality is not in PublicParticipant but could be
-            extra = {}
-            if p.address: extra["address"] = p.address
-            if p.notes: extra["notes"] = p.notes
+    for row in participant_rows:
+        BookingCRUD.add_participant(db, booking.id, {**row, "addons": addon_names})
 
-            BookingCRUD.add_participant(db, booking.id, {
-                "first_name": p.firstName,
-                "last_name": p.lastName,
-                "email": p.email,
-                "phone": p.phone,
-                "passport_number": p.passportNumber,
-                "dob": p.dob, # string ISO
-                "addons": addon_names,
-                # extra_data will be populated by _participant_fields_to_extra inside add_participant but we can just let add_participant do it
-            })
+    # One row per add-on with its quantity and unit price (form fields 01/12).
+    for addon in data.addons or []:
+        if not addon.name or addon.quantity <= 0:
+            continue
+        db.add(models.BookingAddon(
+            booking_id=booking.id,
+            name=addon.name[:200],
+            quantity=addon.quantity,
+            unit_price=addon.price,
+            line_total=round(addon.price * addon.quantity, 2) if addon.price is not None else None,
+        ))
+    db.commit()
 
     # Record the payment intent amount
     payment = PaymentCRUD.create(db, {
@@ -578,6 +684,7 @@ def create_public_booking(
         first_name = (data.firstName or "").strip() or (name_parts[0] if name_parts else "Guest")
         last_name = (data.lastName or "").strip() or (name_parts[1] if len(name_parts) > 1 else "")
 
+        subscribed = bool(data.subscribeNewsletter)
         resolved = resolve_or_create_contact(
             db,
             data.email,
@@ -585,27 +692,30 @@ def create_public_booking(
             last_name=last_name,
             phone=(data.phone or "").strip() or None,
             source="Website Booking",
+            # GDPR: marketing consent only when the form's newsletter box was ticked.
+            marketing_opt_in=subscribed,
+            consent_source="Website Booking" if subscribed else None,
         )
 
         # cf261126 contact-data (B5): the booking form's personal data goes on
         # the contact too, merged (blanks never wipe existing values). The
-        # booking comments stay on the booking only. The booking forms have no
-        # marketing checkbox, so consent is never granted here.
+        # booking comments stay on the booking only.
         try:
             from backend.brevo_services.app.identity import save_form_data
 
-            participants = data.participants or []
-            buyer_email = (data.email or "").strip().lower()
-            lead = next(
-                (p for p in participants if (p.email or "").strip().lower() == buyer_email),
-                participants[0] if participants else None,
-            )
             with db.begin_nested():  # a failure here never touches the booking
                 save_form_data(db, resolved.contact, {
-                    "country": data.country,
-                    "address": lead.address if lead else None,
-                    "date_of_birth": lead.dob if lead else None,
-                    "nationality": getattr(lead, "nationality", None) if lead else None,
+                    "country": lead_row.get("country") or data.country,
+                    "address": lead_row.get("address_street"),
+                    "address_number": lead_row.get("address_number"),
+                    "address_floor": lead_row.get("address_floor"),
+                    "postal_code": lead_row.get("postal_code"),
+                    "city": lead_row.get("city"),
+                    "province": lead_row.get("province"),
+                    "date_of_birth": lead_row.get("dob").isoformat() if lead_row.get("dob") else None,
+                    "nationality": lead_row.get("nationality"),
+                    "passport_number": lead_row.get("passport_number"),
+                    "vat_number": billing.get("billing_vat_number") or lead_row.get("vat_number"),
                 }, source="Website Booking", keep_unknown=False, context="Website Booking")
                 # The site language only fills an empty language (contacts store
                 # language names, e.g. "Spanish", not site codes).

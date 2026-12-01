@@ -577,6 +577,14 @@ async def lifespan(app: FastAPI):
         except Exception as _rep_mig_err:
             print(f"[Warning] Reports schema migration failed: {_rep_mig_err}")
 
+        # Form fields 01/12: every public form / payment form field gets its
+        # own column (trip, tours and we_travel schemas; idempotent).
+        try:
+            from backend.we_travel_service.app.form_fields_migrations import run_form_fields_migrations
+            run_form_fields_migrations(wetravel_engine)
+        except Exception as _ff_mig_err:
+            print(f"[Warning] Form fields schema migration failed: {_ff_mig_err}")
+
         # Migration to add new metadata columns to trips
         try:
             with per_statement(wetravel_engine, "we_travel startup migration (trips/CRM columns)") as conn:

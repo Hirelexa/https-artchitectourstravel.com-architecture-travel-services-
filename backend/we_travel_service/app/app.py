@@ -235,6 +235,13 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[Warning] Reports schema migration failed: {e}")
 
+    # Form fields 01/12: one column per public form / payment form field.
+    try:
+        from .form_fields_migrations import run_form_fields_migrations
+        run_form_fields_migrations(engine)
+    except Exception as e:
+        print(f"[Warning] Form fields schema migration failed: {e}")
+
     # Backfill latitude/longitude on destinations that predate those columns,
     # using the curated seed table. Destinations created after this point are
     # geocoded live in DestinationService.create_destination instead.

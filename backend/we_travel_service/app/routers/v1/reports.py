@@ -836,6 +836,22 @@ def _contains(q: str, *values) -> bool:
     return any(q in str(v).lower() for v in values if v)
 
 
+def _traveller_extras(r, departure) -> dict:
+    """Form fields 01/12: age (at departure), VAT number and address columns."""
+    from ...person_fields import age_on, format_address, parse_date
+
+    get = (r.get if hasattr(r, "get") else (lambda k, d=None: None))
+    dep = parse_date(departure)
+    address = {k: get(k) for k in ("address_street", "address_number", "address_floor",
+                                    "postal_code", "city", "province", "country")}
+    return {
+        "age": age_on(parse_date(get("dob")), dep) if get("dob") else None,
+        "vat_number": get("vat_number"),
+        **address,
+        "address": format_address(address),
+    }
+
+
 @router.get("/travelers")
 def travelers_report(
     trip_id: Optional[str] = None,
@@ -868,6 +884,10 @@ def travelers_report(
                 u.c.first_name.label("customer_first"), u.c.last_name.label("customer_last"),
                 bp.c.id.label("participant_id"), bp.c.first_name, bp.c.last_name, bp.c.email, bp.c.phone,
                 bp.c.dob, bp.c.nationality, bp.c.passport_number,
+                # Form fields 01/12
+                b.c.departure_date.label("booking_departure"),
+                bp.c.vat_number, bp.c.address_street, bp.c.address_number, bp.c.address_floor,
+                bp.c.postal_code, bp.c.city, bp.c.province, bp.c.country,
             )
             .select_from(
                 b.outerjoin(t, t.c.id == b.c.tour_id)
@@ -896,11 +916,12 @@ def travelers_report(
                 "dob": _str_date(r["dob"]) if has_participant else None,
                 "nationality": r["nationality"] if has_participant else None,
                 "passport_number": r["passport_number"] if has_participant else None,
+                **_traveller_extras(r if has_participant else {}, r["booking_departure"] or r["departure_date"]),
                 "details_missing": not has_participant,
                 "booking_pax": r["pax_count"],
                 "trip_id": r["trip_id"],
                 "trip": r["trip"],
-                "departure_date": _iso(r["departure_date"]),
+                "departure_date": _iso(r["booking_departure"] or r["departure_date"]),
                 "booking_id": r["booking_id"],
                 "booking_ref": f"BK-{(r['booking_id'] or '')[:8].upper()}",
                 "booking_status": status_txt,
@@ -919,13 +940,26 @@ def travelers_report(
         ).select_from(mb.outerjoin(mc, mc.c.id == mb.c.config_id))
         if trip_id:
             mq = mq.where(mb.c.config_id == trip_id)
+        # Form fields 01/12: travellers from mot_booking_passengers (one column
+        # per field); older bookings fall back to passenger_details_json.
+        passenger_rows = {}
+        for prow in db.query(models.MOTBookingPassenger).order_by(models.MOTBookingPassenger.sort_order).all():
+            passenger_rows.setdefault(prow.mot_booking_id, []).append({
+                c: getattr(prow, c) for c in (
+                    "first_name", "last_name", "email", "phone", "passport_number", "date_of_birth",
+                    "nationality", "address_street", "address_number", "address_floor", "postal_code",
+                    "city", "province", "country",
+                )
+            })
         for r in db.execute(mq).mappings().all():
             status_val = r["status"]
             status_txt = (getattr(status_val, "value", status_val) or "").lower() or None
-            try:
-                passengers = json.loads(r["passenger_details_json"] or "[]")
-            except (TypeError, ValueError):
-                passengers = []
+            passengers = passenger_rows.get(r["id"])
+            if not passengers:
+                try:
+                    passengers = json.loads(r["passenger_details_json"] or "[]")
+                except (TypeError, ValueError):
+                    passengers = []
             passengers = [p for p in passengers if isinstance(p, dict)] if isinstance(passengers, list) else []
             common = {
                 "source": "mot",
@@ -944,7 +978,8 @@ def travelers_report(
                 rows.append({
                     "id": f"lead-{r['id']}", "first_name": r["customer_name"], "last_name": None,
                     "email": r["customer_email"], "phone": r["customer_phone"], "dob": None,
-                    "nationality": None, "passport_number": None, "details_missing": True, **common,
+                    "nationality": None, "passport_number": None, **_traveller_extras({}, None),
+                    "details_missing": True, **common,
                 })
             for i, p in enumerate(passengers):
                 rows.append({
@@ -956,6 +991,7 @@ def travelers_report(
                     "dob": _str_date(p.get("date_of_birth")),
                     "nationality": p.get("nationality"),
                     "passport_number": p.get("passport_number"),
+                    **_traveller_extras({**p, "dob": p.get("date_of_birth")}, r["start_date"]),
                     "details_missing": False,
                     **common,
                 })

@@ -542,6 +542,14 @@ class PassengerDetail(BaseModel):
     nationality: Optional[str] = Field(None, max_length=100)
     date_of_birth: Optional[date] = None
     address: Optional[str] = Field(None, max_length=500)
+    # Form fields 01/12: structured address (we_travel.mot_booking_passengers).
+    address_street: Optional[str] = Field(None, max_length=200)
+    address_number: Optional[str] = Field(None, max_length=30)
+    address_floor: Optional[str] = Field(None, max_length=60)
+    postal_code: Optional[str] = Field(None, max_length=20)
+    city: Optional[str] = Field(None, max_length=120)
+    province: Optional[str] = Field(None, max_length=120)
+    country: Optional[str] = Field(None, max_length=120)
 
 
 class MOTCheckoutRequest(BaseModel):
@@ -563,6 +571,19 @@ class MOTCheckoutRequest(BaseModel):
     # cf261126 contact-data: the checkout's newsletter checkbox (sent by the
     # trips site, previously ignored). Only True grants marketing consent.
     newsletter_subscribed: Optional[bool] = None
+    # Form fields 01/12: consents and invoice details, one mot_bookings column
+    # each. Without a billing address the lead traveller's address is used.
+    privacy_consent: Optional[bool] = None
+    terms_accepted: Optional[bool] = None
+    billing_name: Optional[str] = Field(None, max_length=200)
+    billing_vat_number: Optional[str] = Field(None, max_length=60)
+    billing_street: Optional[str] = Field(None, max_length=200)
+    billing_number: Optional[str] = Field(None, max_length=30)
+    billing_floor: Optional[str] = Field(None, max_length=60)
+    billing_postal_code: Optional[str] = Field(None, max_length=20)
+    billing_city: Optional[str] = Field(None, max_length=120)
+    billing_province: Optional[str] = Field(None, max_length=120)
+    billing_country: Optional[str] = Field(None, max_length=120)
 
     @field_validator("passengers")
     def _non_empty(cls, v):
@@ -687,6 +708,15 @@ class MOTBookingAdminOut(BaseModel):
     room_selection: Optional[Dict[str, Any]] = None
     schedule: List[MOTScheduleOut] = []
     created_at: Optional[datetime] = None
+    # Form fields 01/12: checkout fields with their own columns.
+    payment_method: Optional[str] = None
+    discount_code: Optional[str] = None
+    source_language: Optional[str] = None
+    billing: Dict[str, Any] = {}
+    terms_accepted_at: Optional[datetime] = None
+    privacy_consent_at: Optional[datetime] = None
+    newsletter_opt_in: Optional[bool] = None
+    addon_lines: List[Dict[str, Any]] = []
 
 
 class MOTBookingListItem(BaseModel):

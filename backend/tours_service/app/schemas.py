@@ -376,6 +376,8 @@ class InquiryCreate(BaseModel):
     subscribeNewsletter: bool = False
     # Admin-added CMS form fields as {key: value}.
     fields: dict[str, Any] | None = None
+    # Form fields 01/12: the form's required privacy-policy checkbox.
+    privacyConsent: bool | None = None
 
 
 class InquiryResponse(BaseModel):
@@ -406,6 +408,8 @@ class InquiryDetailOut(BaseModel):
     country: str | None = None
     subscribeNewsletter: bool = False
     formFields: dict[str, Any] | None = None
+    privacyConsent: bool | None = None
+    privacyConsentAt: datetime.datetime | None = None
 
 
 class InquiriesResponse(BaseModel):
