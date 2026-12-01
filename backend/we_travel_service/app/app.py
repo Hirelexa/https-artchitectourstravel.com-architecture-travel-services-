@@ -24,8 +24,14 @@ from contextlib import asynccontextmanager
 async def lifespan(app: FastAPI):
     from sqlalchemy import text
     import re
+    from .startup_migrations import per_statement
+    from .config import warn_if_localhost_urls
+    warn_if_localhost_urls()  # audit 30/11 B8: localhost TRIPS_SITE_URL / APP_URL outside dev
+    # Each statement commits on its own (per_statement): one failure used to
+    # roll back every column add in this block (audit 30/11: blog_posts.cities
+    # missing -> /cms/posts 500). Failures are logged with their statement.
     try:
-        with engine.begin() as conn:
+        with per_statement(engine, "we_travel startup migration") as conn:
             conn.execute(text("ALTER TABLE we_travel.destinations ADD COLUMN IF NOT EXISTS destination_type VARCHAR DEFAULT 'tours'"))
             conn.execute(text("ALTER TABLE we_travel.destinations ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION"))
             conn.execute(text("ALTER TABLE we_travel.destinations ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION"))

@@ -6,7 +6,10 @@ from typing import Optional
 
 from ...db_config import get_db
 from ... import schemas
-from ...crud import PublicTourCRUD, trip_to_public_list_item, trip_to_public_detail, strip_catalogue_dates
+from ...crud import (
+    PublicTourCRUD, trip_to_public_list_item, trip_to_public_detail, strip_catalogue_dates,
+    is_tour_trip, stored_language_text,
+)
 
 router = APIRouter()
 
@@ -40,13 +43,20 @@ def list_public_tours(
         from ...utils.trip_translation import get_ready_overlay
         translated = []
         for t, item in zip(trips, data):
-            # Prefer the version translated once at publish time; fall back to the
-            # on-the-fly translator for trips with no stored translation yet.
-            overlay = get_ready_overlay(db, t.id, lang, list_only=True)
-            if overlay:
-                item = {**item, **overlay}
-            else:
-                item = translate_trip_list_item(db, item, lang)
+            if not is_tour_trip(t):
+                # Prefer the version translated once at publish time; fall back to the
+                # on-the-fly translator for trips with no stored translation yet.
+                overlay = get_ready_overlay(db, t.id, lang, list_only=True)
+                if overlay:
+                    item = {**item, **overlay}
+                else:
+                    item = translate_trip_list_item(db, item, lang)
+            # Original / staff-written text of this language (never a machine
+            # translation) goes on top. Tours are never machine translated:
+            # without such a text they keep the English one (§3.1, audit 30/11 B5).
+            own = stored_language_text(t, lang, list_only=True)
+            if own:
+                item = {**item, **own}
             translated.append(strip_catalogue_dates(item))
         data = translated
     return {"data": data, "meta": {"total": total, "page": page, "limit": limit}}
@@ -100,26 +110,30 @@ def public_detail_for(db: Session, trip, lang: Optional[str] = None) -> dict:
     detail = trip_to_public_detail(trip, PublicTourCRUD.related_slugs(db, trip), db)
     overlay = None
     if lang:
-        from ...utils.trip_translation import get_ready_overlay
-        overlay = get_ready_overlay(db, trip.id, lang)
-        if overlay:
-            # Stored translation (generated once at publish); non-translatable
-            # fields stay live from the trip row.
-            detail = {**detail, **overlay}
-            if not overlay.get("postBookingTasks") and detail.get("postBookingTasks"):
-                from ...utils.translator import translate_post_booking_tasks
-                detail["postBookingTasks"] = translate_post_booking_tasks(db, detail["postBookingTasks"], lang)
-        else:
-            from ...utils.translator import translate_trip_detail
-            detail = translate_trip_detail(db, detail, lang)
-        # Rich text and custom paragraphs are not part of older stored
-        # overlays: translate them here (text between tags, markup kept).
-        if detail.get("descriptionHtml") and not (overlay or {}).get("descriptionHtml"):
-            from ...utils.rich_text import translate_html
-            detail["descriptionHtml"] = translate_html(db, detail["descriptionHtml"], lang)
-        if detail.get("customParagraphs") and not (overlay or {}).get("customParagraphs"):
-            from ...utils.translator import translate_custom_paragraphs
-            detail["customParagraphs"] = translate_custom_paragraphs(db, detail["customParagraphs"], lang)
+        if not is_tour_trip(trip):
+            from ...utils.trip_translation import get_ready_overlay
+            overlay = get_ready_overlay(db, trip.id, lang)
+            if overlay:
+                # Stored translation (generated once at publish); non-translatable
+                # fields stay live from the trip row. (postBookingTasks is no
+                # longer served publicly, so it isn't translated here — B6.)
+                detail = {**detail, **overlay}
+            else:
+                from ...utils.translator import translate_trip_detail
+                detail = translate_trip_detail(db, detail, lang)
+            # Rich text and custom paragraphs are not part of older stored
+            # overlays: translate them here (text between tags, markup kept).
+            if detail.get("descriptionHtml") and not (overlay or {}).get("descriptionHtml"):
+                from ...utils.rich_text import translate_html
+                detail["descriptionHtml"] = translate_html(db, detail["descriptionHtml"], lang)
+            if detail.get("customParagraphs") and not (overlay or {}).get("customParagraphs"):
+                from ...utils.translator import translate_custom_paragraphs
+                detail["customParagraphs"] = translate_custom_paragraphs(db, detail["customParagraphs"], lang)
+        # Original / staff-written text of this language on top; tours without
+        # one keep the English text, never a machine translation (§3.1, B5).
+        own = stored_language_text(trip, lang)
+        if own:
+            detail = {**detail, **own}
         detail = strip_catalogue_dates(detail)
     return detail
 

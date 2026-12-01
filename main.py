@@ -127,8 +127,11 @@ async def lifespan(app: FastAPI):
     try:
         from backend.tours_service.app.db_config import Base as ToursBase, engine as tours_engine
         from sqlalchemy import text as tours_text
+        from backend.we_travel_service.app.startup_migrations import per_statement
+        # per_statement: every statement commits on its own, so one failure
+        # can't roll back the others (audit 30/11); failures are logged.
         try:
-            with tours_engine.begin() as conn:
+            with per_statement(tours_engine, "tours startup migration") as conn:
                 for tours_tbl in ("testimonials", "event_offers", "event_categories", "event_process_steps"):
                     conn.execute(tours_text(f"ALTER TABLE tours.{tours_tbl} ADD COLUMN IF NOT EXISTS language VARCHAR(10) NOT NULL DEFAULT 'ENG'"))
                 conn.execute(tours_text("ALTER TABLE tours.inquiries ADD COLUMN IF NOT EXISTS brevo_contact_id VARCHAR(64)"))
@@ -145,7 +148,7 @@ async def lifespan(app: FastAPI):
         # cf261126 contact-data: tours inquiries keep the visitor's language and
         # structured extra data (phone, country, newsletter, custom form fields).
         try:
-            with tours_engine.begin() as conn:
+            with per_statement(tours_engine, "tours startup migration (contact-data)") as conn:
                 conn.execute(tours_text("ALTER TABLE tours.inquiries ADD COLUMN IF NOT EXISTS language VARCHAR(30)"))
                 conn.execute(tours_text("ALTER TABLE tours.inquiries ADD COLUMN IF NOT EXISTS extra_fields TEXT"))
         except Exception as migration_error:
@@ -481,11 +484,24 @@ async def lifespan(app: FastAPI):
 
     # 3. We Travel Service Initialization & Seeding
     try:
+        # Audit 30/11 B8: warn when TRIPS_SITE_URL / APP_URL are still localhost.
+        from backend.we_travel_service.app.config import warn_if_localhost_urls
+        warn_if_localhost_urls()
+    except Exception as e:
+        print(f"[Warning] URL settings check failed: {e}")
+    try:
         from backend.we_travel_service.app.db_config import Base as WeTravelBase, engine as wetravel_engine
         from sqlalchemy import text
+        from backend.we_travel_service.app.startup_migrations import per_statement
         try:
-            with wetravel_engine.begin() as conn:
+            with per_statement(wetravel_engine, "we_travel startup migration (destinations/payments)") as conn:
                 conn.execute(text("ALTER TABLE we_travel.destinations ADD COLUMN IF NOT EXISTS destination_type VARCHAR DEFAULT 'tours'"))
+                conn.execute(text("ALTER TABLE we_travel.destinations ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION"))
+                conn.execute(text("ALTER TABLE we_travel.destinations ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION"))
+                # Client feedback 23/11 §5.3: blog posts tagged with Tours cities.
+                # Only the we_travel sub-app lifespan added it, and that lifespan
+                # never runs under this app, so every /cms/posts query 500'd.
+                conn.execute(text("ALTER TABLE we_travel.blog_posts ADD COLUMN IF NOT EXISTS cities TEXT"))
                 conn.execute(text("ALTER TABLE we_travel.itinerary_docs ADD COLUMN IF NOT EXISTS description TEXT"))
                 conn.execute(text("ALTER TABLE we_travel.itinerary_docs ADD COLUMN IF NOT EXISTS customer_email VARCHAR"))
                 conn.execute(text("ALTER TABLE we_travel.itinerary_docs ADD COLUMN IF NOT EXISTS trip_id VARCHAR"))
@@ -563,7 +579,7 @@ async def lifespan(app: FastAPI):
 
         # Migration to add new metadata columns to trips
         try:
-            with wetravel_engine.begin() as conn:
+            with per_statement(wetravel_engine, "we_travel startup migration (trips/CRM columns)") as conn:
                 conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS customizable BOOLEAN DEFAULT FALSE"))
                 conn.execute(text("ALTER TABLE we_travel.trips ADD COLUMN IF NOT EXISTS duration VARCHAR"))
                 # Set true once the trip's ES/FR versions (we_travel.trip_translations)

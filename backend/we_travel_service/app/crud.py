@@ -2972,6 +2972,22 @@ def _trip_destination_record(db: Optional[Session], trip: models.Trip) -> Option
     )
 
 
+def _tours_destination_slug(db: Optional[Session], trip: models.Trip, dest_record=None) -> Optional[str]:
+    """Slug of the destination the trip is linked to (trips.destination_id ->
+    destinations.slug) when it is a Tours city (destination_type 'tours' or
+    'both'; NULL counts as the column default 'tours'), else None. Lets the
+    Tours site attach a tour to its city without matching names (audit 30/11 B4)."""
+    if db is None or not trip.destination_id:
+        return None
+    dest = dest_record if dest_record is not None and dest_record.id == trip.destination_id else (
+        db.query(models.Destination).filter(models.Destination.id == trip.destination_id).first()
+    )
+    if dest is None or not dest.slug:
+        return None
+    dest_type = (dest.destination_type or "tours").strip().lower()
+    return dest.slug if dest_type in ("tours", "both") else None
+
+
 def _trip_country(db: Optional[Session], trip: models.Trip) -> Optional[str]:
     dest = _trip_destination_record(db, trip)
     return dest.country if dest else None
@@ -3105,6 +3121,74 @@ def program_pdf_for(metadata: dict, lang: Optional[str] = None) -> Optional[str]
     return None
 
 
+# Client feedback 23/11 §3.1 (audit 30/11 B5): per-language texts of a tour live
+# in trip_metadata.translations[<lang>] ({title, city, destination, description,
+# highlights, source, ...}). `source` says where the text comes from:
+#   "wp:<domain>"  original text imported from that legacy website
+#                  (scripts/import_language_content.py)
+#   "manual"       typed / reviewed by staff in the Admin translation modal
+#   "mt"           machine translation: an Admin draft, never displayed
+# An entry without `source` is legacy (possibly staff-written) and is displayed.
+_STORED_TEXT_LANG = {
+    "es": "es", "esp": "es", "spanish": "es",
+    "fr": "fr", "fra": "fr", "french": "fr",
+    "ca": "ca", "cat": "ca", "catalan": "ca",
+    "pt": "pt", "port": "pt", "portuguese": "pt",
+}
+
+
+def is_tour_trip(trip: models.Trip) -> bool:
+    """A Tours-site tour (trip_metadata.tripType == "tour"), not a Trips-site trip."""
+    return str(_parse_trip_metadata(trip).get("tripType") or "").strip().lower() == "tour"
+
+
+def is_displayable_translation(entry) -> bool:
+    if not isinstance(entry, dict) or not entry:
+        return False
+    source = entry.get("source")
+    if source is None or (isinstance(source, str) and not source.strip()):
+        return True
+    source = str(source).strip()
+    return source.startswith("wp:") or source == "manual"
+
+
+def stored_language_text(trip: models.Trip, lang: Optional[str], list_only: bool = False) -> Optional[dict]:
+    """The displayable trip_metadata.translations entry for ``lang`` as public
+    payload keys (title, city; plus description / highlights for the detail),
+    or None when there is none (no entry, or only a machine-translation draft)."""
+    key = _STORED_TEXT_LANG.get(str(lang or "").strip().lower())
+    translations = _parse_trip_metadata(trip).get("translations")
+    if not key or not isinstance(translations, dict):
+        return None
+    entry = translations.get(key)
+    if not is_displayable_translation(entry):
+        return None
+    out = {}
+    title = str(entry.get("title") or "").strip()
+    if title:
+        out["title"] = title
+    city = str(entry.get("city") or entry.get("destination") or "").strip()
+    if city:
+        out["city"] = city
+    if list_only:
+        return out or None
+    desc = entry.get("description")
+    if isinstance(desc, list):
+        paragraphs = [str(d).strip() for d in desc if str(d or "").strip()]
+    else:
+        paragraphs = [p.strip() for p in re.split(r"\n\s*\n", str(desc or "")) if p.strip()]
+    if paragraphs:
+        out["description"] = paragraphs
+        # The English "About" rich text must not show next to this language's text.
+        out["descriptionHtml"] = None
+    highlights = entry.get("highlights")
+    if isinstance(highlights, list):
+        highlights = [str(h).strip() for h in highlights if str(h or "").strip()]
+        if highlights:
+            out["highlights"] = highlights
+    return out or None
+
+
 def strip_catalogue_dates(item: dict) -> dict:
     """Catalogue trips never expose dates (client 02/11 #6) — also applied after
     the stored translation overlay, which may hold older dates."""
@@ -3116,6 +3200,10 @@ def strip_catalogue_dates(item: dict) -> dict:
         item["departures"] = []
         item["estimatedNextDate"] = None
         strip_catalogue_prices(item)
+        # Free text announcing an edition ("NEXT EDITION MARCH 17-28 2027",
+        # dated itinerary days…) — audit 30/11 B7, see utils/catalogue_dates.
+        from .utils.catalogue_dates import strip_catalogue_text_dates
+        strip_catalogue_text_dates(item)
     return item
 
 
@@ -3222,6 +3310,7 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
         "continent": _trip_continent(db, trip),
         "lat": dest_record.latitude if dest_record else None,
         "lng": dest_record.longitude if dest_record else None,
+        "destinationSlug": _tours_destination_slug(db, trip, dest_record),
         "heroImage": trip.cover_image or (gallery[0] if gallery else _PLACEHOLDER_IMAGE),
         "gallery": gallery,
         "meta": _trip_meta_rows(trip),
@@ -3966,8 +4055,11 @@ def trip_to_public_detail(trip: models.Trip, related_slugs: list, db: Optional[S
     item["addons"] = _metadata_string_list(metadata.get("addons"))
     item["packages"] = _wizard_packages_detailed_or_fallback(trip, metadata)
     item["addonsDetailed"] = _wizard_addons_detailed(metadata)
-    item["checkoutQuestions"] = metadata.get("checkoutQuestions") or []
     item["tasks"] = _trip_tasks_detailed_or_fallback(trip, metadata)
+    # Not served publicly (schemas.PublicTourDetail drops it, audit 30/11 B6);
+    # kept in this dict because it is part of the stored-translation source
+    # hash (utils/trip_translation._DETAIL_KEYS). checkoutQuestions is no
+    # longer added at all.
     item["postBookingTasks"] = metadata.get("postBookingTasks") or _DEFAULT_POST_BOOKING_TASKS
     item["departures"] = _trip_departures(trip)
     from .utils.rich_text import html_to_text, sanitize_rich_html

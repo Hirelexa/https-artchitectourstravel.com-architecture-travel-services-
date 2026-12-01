@@ -701,9 +701,27 @@ _LANGUAGE_NAMES = [
 _LANGUAGE_FIELD_LABEL = {"ESP": "Idioma preferido", "FRA": "Langue préférée", "PORT": "Idioma preferido", "CAT": "Idioma preferit"}
 
 
+def _has_own_text(row, eng_values: dict) -> bool:
+    """True when a language row carries text of its own: a title/subtitle/body
+    that is not empty and is not just the English text (older code saved a copy
+    of the English text into the language row when the page was read)."""
+    if row is None:
+        return False
+    for field, eng_value in eng_values.items():
+        value = getattr(row, field, None)
+        if value and str(value).strip() and value != eng_value:
+            return True
+    return False
+
+
 def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> dict:
     from . import translator
-    if _protects_translations(page.slug):
+    # City pages (§3.1): never machine translated, and nothing is written while
+    # reading (audit 30/11 B3). A language with no text of its own gets the
+    # English text as a fallback, marked is_fallback / fallback_lang, so the
+    # website isn't blank and the Admin shows the language fields as empty.
+    protect = _protects_translations(page.slug)
+    if protect:
         translator = _NoMachineTranslation  # noqa: F811 — §3.1, see _protects_translations
     lang_code = lang.strip().upper()
     sections_out = []
@@ -713,6 +731,7 @@ def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> di
         subtitle = None
         body = None
         image_url = None
+        is_fallback = False
         
         trans = db.query(models.CmsSectionTranslation).filter_by(section_id=sec.id, language=lang_code).first()
         eng_trans = db.query(models.CmsSectionTranslation).filter_by(section_id=sec.id, language="ENG").first()
@@ -721,7 +740,16 @@ def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> di
         eng_body = eng_trans.body if eng_trans else sec.body
         eng_image = eng_trans.image_url if (eng_trans and eng_trans.image_url is not None) else sec.image_url
 
-        if trans:
+        if protect:
+            image_url = trans.image_url if (trans and trans.image_url is not None) else eng_image
+            if lang_code == "ENG" or _has_own_text(trans, {"title": eng_title, "subtitle": eng_subtitle, "body": eng_body}):
+                title = trans.title if trans else eng_title
+                subtitle = trans.subtitle if trans else eng_subtitle
+                body = trans.body if trans else eng_body
+            else:
+                title, subtitle, body = eng_title, eng_subtitle, eng_body
+                is_fallback = True
+        elif trans:
             title = trans.title
             subtitle = trans.subtitle
             body = trans.body
@@ -798,6 +826,7 @@ def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> di
         
         items_out = []
         for item in sec.items:
+            item_is_fallback = False
             it_trans = db.query(models.CmsSectionItemTranslation).filter_by(item_id=item.id, language=lang_code).first()
             eng_it = db.query(models.CmsSectionItemTranslation).filter_by(item_id=item.id, language="ENG").first()
             eng_it_title = eng_it.title if eng_it else item.title
@@ -806,7 +835,18 @@ def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> di
             eng_it_image = eng_it.image_url if (eng_it and eng_it.image_url is not None) else item.image_url
             eng_it_link = eng_it.link_url if (eng_it and eng_it.link_url is not None) else item.link_url
 
-            if it_trans:
+            if protect:
+                # Same rule as the section above: no write, English as fallback.
+                item_image = it_trans.image_url if (it_trans and it_trans.image_url is not None) else eng_it_image
+                item_link = it_trans.link_url if (it_trans and it_trans.link_url is not None) else eng_it_link
+                if lang_code == "ENG" or _has_own_text(it_trans, {"title": eng_it_title, "subtitle": eng_it_subtitle, "body": eng_it_body}):
+                    item_title = it_trans.title if it_trans else eng_it_title
+                    item_subtitle = it_trans.subtitle if it_trans else eng_it_subtitle
+                    item_body = it_trans.body if it_trans else eng_it_body
+                else:
+                    item_title, item_subtitle, item_body = eng_it_title, eng_it_subtitle, eng_it_body
+                    item_is_fallback = True
+            elif it_trans:
                 item_title = it_trans.title
                 item_subtitle = it_trans.subtitle
                 item_body = it_trans.body
@@ -893,7 +933,9 @@ def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> di
                 "body": item_body,
                 "image_url": item_image,
                 "link_url": item_link,
-                "sort_order": item.sort_order
+                "sort_order": item.sort_order,
+                "is_fallback": item_is_fallback,
+                "fallback_lang": "ENG" if item_is_fallback else None,
             })
             
         sections_out.append({
@@ -905,6 +947,8 @@ def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> di
             "image_url": image_url,
             "media_json": getattr(sec, "media_json", None),
             "sort_order": sec.sort_order if sec.sort_order is not None else 0,
+            "is_fallback": is_fallback,
+            "fallback_lang": "ENG" if is_fallback else None,
             "items": items_out
         })
         

@@ -27,7 +27,9 @@ them), so this script matches the pages itself:
 Output
   * tours   → we_travel.trips.trip_metadata.translations[<lang>] =
               {title, city, description, source: "wp:<domain>", source_url}
-              (the website shows a stored translation before anything else)
+              (the website shows a stored translation before anything else).
+              An entry with source "manual" (written by staff in the Admin
+              translation modal) is never replaced.
   * cities  → Tours CMS page `destination-<slug>`, section `intro`
               (body = original text, per language), written through the
               Tours CMS API with translate=false so no machine translation is
@@ -523,6 +525,12 @@ def main(argv=None) -> int:
             "source": cand["link"] if cand else "",
             "source_title": wp_title(cand) if cand else "",
         })
+        # Text typed / reviewed by staff in the Admin translation modal
+        # (source "manual") is never replaced (audit 30/11 B5).
+        current = (meta_of(tour).get("translations") or {}).get(lang)
+        if cand and isinstance(current, dict) and current.get("source") == "manual":
+            report[-1]["status"] = "kept: staff-written text (source manual)"
+            continue
         if cand:
             title = wp_title(cand)
             paragraphs = html_to_paragraphs(cand["content"]["rendered"])

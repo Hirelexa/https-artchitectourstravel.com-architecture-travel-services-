@@ -37,6 +37,7 @@ DISABLED = "__disabled__"
 HTML_VARS = {
     "download_button", "trip_button", "payment_button", "tasks_button",
     "booking_details", "payment_details", "details_table", "stage_tasks",
+    "flight_details", "team_note",
 }
 
 
@@ -73,6 +74,21 @@ def details_table(rows: list) -> str:
 def bullet_list(items: list) -> str:
     lis = "".join(f'<li style="margin:0 0 6px;">{html_lib.escape(str(i))}</li>' for i in items if i)
     return f'<ul style="margin:0 0 16px; padding-left:20px; font-size:15px; line-height:24px;">{lis}</ul>' if lis else ""
+
+
+_TEAM_NOTE_LABEL = {"en": "Note from our team:", "es": "Nota de nuestro equipo:", "fr": "Note de notre équipe :"}
+
+
+def team_note_html(note: Optional[str], lang: Optional[str] = "en") -> str:
+    """The staff note added when a Make Your Own Trip request is confirmed or
+    declined ("" when there is none)."""
+    note = (note or "").strip()
+    if not note:
+        return ""
+    et = _et()
+    text = html_lib.escape(note).replace("\n", "<br>")
+    return (f'<p style="margin:0 0 14px; font-size:15px; line-height:24px; color:{et.TEXT_DARK};">'
+            f'<strong>{_TEAM_NOTE_LABEL[normalize_lang(lang)]}</strong><br>{text}</p>')
 
 
 def _style_body(body: str) -> str:
@@ -321,6 +337,191 @@ _add(Template(
 ))
 
 
+def _builtin_manual_receipt(lang):
+    return _et().manual_payment_receipt_email(
+        payment_id="3f2a9c1e-5b7d-4e21-9a0c-8d6f1b2e4a77", amount=1200.0, currency="EUR",
+        method="bank_transfer", status="completed", provider_ref="TRF-2027-0042")
+
+
+_add(Template(
+    "manual_payment_receipt", "Payment recorded by staff — receipt", "Bookings & payments", "customer",
+    "Staff record a payment by hand in Admin → Payments → Record payment (bank transfer, cash…) and the payment has a customer email.",
+    "Confirms to the customer that the payment was received.",
+    ["first_name", "payment_id", "amount_paid", "payment_method", "payment_status", "reference", "payment_details"],
+    {**_SAMPLE_COMMON, "payment_id": "3f2a9c1e-5b7d-4e21-9a0c-8d6f1b2e4a77", "amount_paid": "EUR 1200.00",
+     "payment_method": "BANK_TRANSFER", "payment_status": "COMPLETED", "reference": "TRF-2027-0042",
+     "payment_details": None},
+    {
+        "en": ("Payment Receipt: {amount_paid} received",
+               "<p>Hello,</p><p>This email confirms we have received your payment. Thank you for booking with us!</p>{payment_details}<p>Warm regards,<br>Artchitectours Travel Team</p>"),
+        "es": ("Recibo de pago: {amount_paid} recibido",
+               "<p>Hola:</p><p>Este email confirma que hemos recibido tu pago. ¡Gracias por reservar con nosotros!</p>{payment_details}<p>Un saludo,<br>El equipo de Artchitectours Travel</p>"),
+        "fr": ("Reçu de paiement : {amount_paid} reçu",
+               "<p>Bonjour,</p><p>Cet email confirme que nous avons bien reçu votre paiement. Merci d'avoir réservé avec nous !</p>{payment_details}<p>Bien cordialement,<br>L'équipe Artchitectours Travel</p>"),
+    },
+    builtin=_builtin_manual_receipt,
+))
+
+
+def manual_payment_details(payment_id, amount_paid, method, status, reference, lang) -> str:
+    labels = {
+        "en": ("Payment ID", "Amount paid", "Payment method", "Status", "Reference No"),
+        "es": ("ID del pago", "Importe pagado", "Forma de pago", "Estado", "Referencia"),
+        "fr": ("ID du paiement", "Montant payé", "Moyen de paiement", "Statut", "Référence"),
+    }[normalize_lang(lang)]
+    return details_table(list(zip(labels, (payment_id, amount_paid, method, status, reference))))
+
+
+def mot_voucher_details(v: dict, lang) -> str:
+    """{booking_details} of the Make Your Own Trip voucher (from its variables)."""
+    labels = {
+        "en": ("Trip", "Destination", "Start", "End", "Travellers", "Booking", "Total", "Paid", "Remaining balance"),
+        "es": ("Viaje", "Destino", "Inicio", "Fin", "Viajeros", "Reserva", "Total", "Pagado", "Saldo pendiente"),
+        "fr": ("Voyage", "Destination", "Début", "Fin", "Voyageurs", "Réservation", "Total", "Payé", "Solde restant"),
+    }[normalize_lang(lang)]
+    keys = ("trip_name", "destination", "start_date", "end_date", "travelers", "booking_ref", "grand_total", "amount_paid", "balance_due")
+    return details_table([(label, v.get(k)) for label, k in zip(labels, keys)])
+
+
+def mot_flight_details(v: dict, lang) -> str:
+    """{flight_details} of the Make Your Own Trip flight e-ticket (from its variables)."""
+    labels = {
+        "en": ("Booking ref (PNR)", "Airline", "Flight", "From", "To", "Departure", "Arrival", "Cabin"),
+        "es": ("Localizador (PNR)", "Aerolínea", "Vuelo", "Origen", "Destino", "Salida", "Llegada", "Cabina"),
+        "fr": ("Référence (PNR)", "Compagnie", "Vol", "Départ de", "Arrivée à", "Départ", "Arrivée", "Cabine"),
+    }[normalize_lang(lang)]
+    keys = ("pnr", "airline", "flight_number", "origin", "destination", "departure_time", "arrival_time", "cabin_class")
+    return details_table([(label, v.get(k)) for label, k in zip(labels, keys)])
+
+
+# --- Make Your Own Trip ------------------------------------------------------------
+# Sent by mot_service.py. The voucher and the flight ticket keep their built-in
+# design (email_templates.trip_ticket_email / flight_ticket_email) until the
+# admin customises them; the four notices were plain text and are rendered
+# from the defaults below (same wording) in the brand layout.
+_MOT_SAMPLE = {**_SAMPLE_COMMON, "customer_name": "Laura García", "trip_name": "Make Your Own Trip: Japan",
+               "destination": "Japan", "booking_ref": "MOT-7K2P9Q", "trip_url": f"{SITE}/make-your-own-trip/japan",
+               "trip_button": None}
+
+
+def _builtin_mot_voucher(lang):
+    return _et().trip_ticket_email(
+        customer_name="Laura García", booking_reference="MOT-7K2P9Q", trip_title="Make Your Own Trip: Japan",
+        destination="Japan", start_date=_sample_dt(120), end_date=_sample_dt(131), duration_days=12, num_pax=2,
+        selected_hotels=[{"city": "Tokyo", "name": "Hotel Gracery Shinjuku", "stars": 4, "nights": 4}],
+        selected_addons=[{"name": "Naoshima day trip", "quantity": 2}], itinerary_highlights=[],
+        grand_total=6400.0, paid_amount=1600.0, pending_balance=4800.0, currency="EUR",
+        payment_schedule=[], trip_url=_MOT_SAMPLE["trip_url"])
+
+
+def _builtin_mot_flight(lang):
+    return _et().flight_ticket_email(
+        customer_name="Laura García", booking_reference="MOT-7K2P9Q", pnr="AR9Q2K", airline="Iberia",
+        flight_number="IB6801", origin="MAD", destination="NRT", departure_time="2027-03-17T12:05",
+        arrival_time="2027-03-18T09:30", cabin_class="Economy",
+        passengers=[{"first_name": "Laura", "last_name": "García"}], total_amount=1450.0, flight_fee=80.0,
+        currency="EUR", portal_url=_MOT_SAMPLE["trip_url"])
+
+
+_add(Template(
+    "mot_trip_voucher", "Make Your Own Trip — trip voucher", "Make Your Own Trip", "customer",
+    "A Make Your Own Trip booking is completed: paid online, or bank transfer chosen at checkout.",
+    "Official trip ticket & voucher: hotels, add-ons, payment summary and schedule.",
+    ["first_name", "trip_name", "destination", "booking_ref", "start_date", "end_date", "travelers",
+     "grand_total", "amount_paid", "balance_due", "booking_details", "trip_url", "trip_button"],
+    {**_MOT_SAMPLE, "start_date": "17/03/2027", "end_date": "28/03/2027", "travelers": "2",
+     "grand_total": "€6,400.00", "amount_paid": "€1,600.00", "balance_due": "€4,800.00", "booking_details": None},
+    {
+        "en": ("Tour Voucher & Official Trip Itinerary — #{booking_ref} ({trip_name})",
+               "<p>Hi {first_name}, here is your official Artchitectours Trip Ticket and Tour Confirmation.</p>{booking_details}{trip_button}"),
+        "es": ("Bono del viaje e itinerario oficial — #{booking_ref} ({trip_name})",
+               "<p>Hola {first_name}: aquí tienes tu billete oficial de viaje y la confirmación de Artchitectours.</p>{booking_details}{trip_button}"),
+        "fr": ("Bon de voyage et itinéraire officiel — #{booking_ref} ({trip_name})",
+               "<p>Bonjour {first_name}, voici votre billet de voyage officiel et la confirmation Artchitectours.</p>{booking_details}{trip_button}"),
+    },
+    builtin=_builtin_mot_voucher,
+))
+_add(Template(
+    "mot_flight_ticket", "Make Your Own Trip — flight e-ticket", "Make Your Own Trip", "customer",
+    "Sent with the trip voucher when the Make Your Own Trip booking includes flights.",
+    "Electronic flight ticket: PNR, airline, flight, times, passengers.",
+    ["first_name", "booking_ref", "pnr", "airline", "flight_number", "origin", "destination",
+     "departure_time", "arrival_time", "cabin_class", "flight_details", "trip_url", "trip_button"],
+    {**_MOT_SAMPLE, "pnr": "AR9Q2K", "airline": "Iberia", "flight_number": "IB6801", "origin": "MAD",
+     "destination": "NRT", "departure_time": "17/03/2027 12:05", "arrival_time": "18/03/2027 09:30",
+     "cabin_class": "Economy", "flight_details": None},
+    {
+        "en": ("Official Flight E-Ticket & Boarding Details — {pnr} ({origin} → {destination})",
+               "<p>Dear {first_name}, your electronic flight ticket is confirmed and issued.</p>{flight_details}{trip_button}"),
+        "es": ("Billete electrónico de vuelo y datos de embarque — {pnr} ({origin} → {destination})",
+               "<p>Hola {first_name}: tu billete electrónico de vuelo está confirmado y emitido.</p>{flight_details}{trip_button}"),
+        "fr": ("Billet électronique et informations d'embarquement — {pnr} ({origin} → {destination})",
+               "<p>Bonjour {first_name}, votre billet d'avion électronique est confirmé et émis.</p>{flight_details}{trip_button}"),
+    },
+    builtin=_builtin_mot_flight,
+))
+_MOT_DECISION_VARS = ["customer_name", "first_name", "booking_ref", "team_note"]
+_add(Template(
+    "mot_booking_approved", "Make Your Own Trip — request confirmed", "Make Your Own Trip", "customer",
+    "Staff confirm a Make Your Own Trip request (Admin → Make Your Own Trip → bookings → Approve).",
+    "Tells the customer the reservation is confirmed, with the team's note if one was written.",
+    _MOT_DECISION_VARS, {**_MOT_SAMPLE, "team_note": None},
+    {
+        "en": ("Your trip {booking_ref} is confirmed",
+               "<p>Hello {customer_name},</p><p>Good news — Artchitectours has confirmed your Make Your Own Trip reservation {booking_ref}.</p>{team_note}"),
+        "es": ("Tu viaje {booking_ref} está confirmado",
+               "<p>Hola {customer_name}:</p><p>Buenas noticias: Artchitectours ha confirmado tu reserva de Make Your Own Trip {booking_ref}.</p>{team_note}"),
+        "fr": ("Votre voyage {booking_ref} est confirmé",
+               "<p>Bonjour {customer_name},</p><p>Bonne nouvelle : Artchitectours a confirmé votre réservation Make Your Own Trip {booking_ref}.</p>{team_note}"),
+    },
+))
+_add(Template(
+    "mot_booking_declined", "Make Your Own Trip — request declined", "Make Your Own Trip", "customer",
+    "Staff decline a Make Your Own Trip request (Admin → Make Your Own Trip → bookings → Decline); the reservation is cancelled.",
+    "Tells the customer the request can't be confirmed as submitted, with the team's note if one was written.",
+    _MOT_DECISION_VARS, {**_MOT_SAMPLE, "team_note": None},
+    {
+        "en": ("Update on your trip request {booking_ref}",
+               "<p>Hello {customer_name},</p><p>Unfortunately we can't confirm your Make Your Own Trip request {booking_ref} as submitted.</p>{team_note}"),
+        "es": ("Novedades sobre tu solicitud de viaje {booking_ref}",
+               "<p>Hola {customer_name}:</p><p>Lamentablemente no podemos confirmar tu solicitud de Make Your Own Trip {booking_ref} tal como se envió.</p>{team_note}"),
+        "fr": ("Point sur votre demande de voyage {booking_ref}",
+               "<p>Bonjour {customer_name},</p><p>Malheureusement, nous ne pouvons pas confirmer votre demande Make Your Own Trip {booking_ref} telle qu'elle a été envoyée.</p>{team_note}"),
+    },
+))
+_MOT_CHARGE_VARS = ["customer_name", "first_name", "booking_ref", "installment_name", "amount", "balance_due"]
+_add(Template(
+    "mot_installment_charged", "Make Your Own Trip — instalment charged to the card", "Make Your Own Trip", "customer",
+    "An instalment of a Make Your Own Trip booking is charged automatically to the saved card (auto-charge on).",
+    "Receipt for the automatic charge, with the remaining balance.",
+    _MOT_CHARGE_VARS,
+    {**_MOT_SAMPLE, "installment_name": "Second payment", "amount": "EUR 1600.00", "balance_due": "EUR 3200.00"},
+    {
+        "en": ("Payment received for your trip {booking_ref}",
+               "<p>Hello {customer_name},</p><p>We've charged {amount} to your card for '{installment_name}'.<br>Remaining balance: {balance_due}.</p><p>Reference: {booking_ref}</p>"),
+        "es": ("Pago recibido para tu viaje {booking_ref}",
+               "<p>Hola {customer_name}:</p><p>Hemos cargado {amount} en tu tarjeta por '{installment_name}'.<br>Saldo pendiente: {balance_due}.</p><p>Referencia: {booking_ref}</p>"),
+        "fr": ("Paiement reçu pour votre voyage {booking_ref}",
+               "<p>Bonjour {customer_name},</p><p>Nous avons débité {amount} sur votre carte pour « {installment_name} ».<br>Solde restant : {balance_due}.</p><p>Référence : {booking_ref}</p>"),
+    },
+))
+_add(Template(
+    "mot_installment_charge_failed", "Make Your Own Trip — automatic charge failed", "Make Your Own Trip", "customer",
+    "The automatic card charge of a Make Your Own Trip instalment fails (card declined, authentication needed…).",
+    "Asks the customer to contact us or update the card.",
+    _MOT_CHARGE_VARS[:-1] + ["reason"],
+    {**_MOT_SAMPLE, "installment_name": "Second payment", "amount": "EUR 1600.00", "reason": "card declined"},
+    {
+        "en": ("Action needed: payment for your trip {booking_ref}",
+               "<p>Hello {customer_name},</p><p>We couldn't automatically charge {amount} for '{installment_name}' ({reason}).<br>Please contact us to complete the payment or update your card.</p><p>Reference: {booking_ref}</p>"),
+        "es": ("Acción necesaria: pago de tu viaje {booking_ref}",
+               "<p>Hola {customer_name}:</p><p>No hemos podido cargar automáticamente {amount} por '{installment_name}' ({reason}).<br>Contacta con nosotros para completar el pago o actualizar tu tarjeta.</p><p>Referencia: {booking_ref}</p>"),
+        "fr": ("Action requise : paiement de votre voyage {booking_ref}",
+               "<p>Bonjour {customer_name},</p><p>Nous n'avons pas pu débiter automatiquement {amount} pour « {installment_name} » ({reason}).<br>Contactez-nous pour finaliser le paiement ou mettre à jour votre carte.</p><p>Référence : {booking_ref}</p>"),
+    },
+))
+
+
 def _builtin_reminder(lang):
     return _et().payment_reminder_email(
         customer_name="Laura García", trip_name=_SAMPLE_TRIP["trip_name"], booking_id="a1b2c3d4e5f6",
@@ -518,9 +719,18 @@ def sample_variables(key: str, lang: str = "en") -> dict:
         data["booking_details"] = details_table([("Trip", data.get("trip_name")), ("Departure", data.get("departure_date")),
                                                  ("Return", data.get("return_date")), ("Travellers", data.get("travelers")),
                                                  ("Booking", data.get("booking_ref")), ("Paid", data.get("amount_paid"))])
-    if "payment_details" in t.variables:
+    if key == "manual_payment_receipt":
+        data["payment_details"] = manual_payment_details(data.get("payment_id"), data.get("amount_paid"), data.get("payment_method"),
+                                                         data.get("payment_status"), data.get("reference"), lang)
+    elif "payment_details" in t.variables:
         data["payment_details"] = details_table([("Booking", data.get("booking_ref")), ("Amount", data.get("amount_paid")),
                                                  ("Balance", data.get("balance_due"))])
+    if key == "mot_trip_voucher":
+        data["booking_details"] = mot_voucher_details(data, lang)
+    if "flight_details" in t.variables:
+        data["flight_details"] = mot_flight_details(data, lang)
+    if "team_note" in t.variables:
+        data["team_note"] = team_note_html("Your hotel in Kyoto has been upgraded to a ryokan.", lang)
     if "details_table" in t.variables:
         data["details_table"] = details_table([("Name", f"{data.get('first_name')} {data.get('last_name')}"),
                                                ("Email", data.get("email")), ("Phone", data.get("phone")),
