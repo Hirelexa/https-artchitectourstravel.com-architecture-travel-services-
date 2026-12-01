@@ -320,6 +320,25 @@ def _sync_inquiry_contact(db: Session, inquiry, inquiry_in, source: str) -> None
             package_type=inquiry_in.packageType,
             duration=inquiry_in.duration,
         ), source=first_touch, context=source)
+        # Form fields 01/12: the person / address / business fields stored in
+        # the inquiry's own columns go on the contact too (merged).
+        dob = getattr(inquiry, "date_of_birth", None)
+        person = {
+            "address": getattr(inquiry, "address_street", None),
+            "address_number": getattr(inquiry, "address_number", None),
+            "address_floor": getattr(inquiry, "address_floor", None),
+            "postal_code": getattr(inquiry, "postal_code", None),
+            "province": getattr(inquiry, "province", None),
+            "date_of_birth": dob.isoformat() if dob else None,
+            "nationality": getattr(inquiry, "nationality", None),
+            "passport_number": getattr(inquiry, "passport_number", None),
+            "vat_number": getattr(inquiry, "vat_number", None),
+            "company": getattr(inquiry, "company", None),
+            "job_title": getattr(inquiry, "profession", None),
+        }
+        person = {k: v for k, v in person.items() if v}
+        if person:
+            save_form_data(db, contact, person, source=first_touch, keep_unknown=False, context=source)
         # Admin-added CMS form fields, sent by the sites as a structured object.
         custom_fields = _clean_form_fields(getattr(inquiry_in, "fields", None))
         if custom_fields:
@@ -459,7 +478,10 @@ def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, request: Request, ba
     # 1. Opt-in to newsletter if checked
     if inquiry_in.subscribeNewsletter:
         try:
-            _, created = crud.create_newsletter_subscription(db, inquiry_in.email)
+            _, created = crud.create_newsletter_subscription(
+                db, inquiry_in.email, first_name=inquiry_in.firstName, last_name=inquiry_in.lastName,
+                language=inquiry_in.language, source=crud._inquiry_source(inquiry_in.source, "Trips Portal Inquiry"),
+            )
             if created:
                 background_tasks.add_task(send_welcome_email, inquiry_in.email, inquiry_in.firstName, inquiry_in.language)
         except Exception as newsletter_err:
@@ -638,6 +660,8 @@ def create_download_lead(
         ),
         language={"en": "English", "es": "Spanish", "fr": "French"}[lang],
         subscribeNewsletter=lead_in.subscribeNewsletter,
+        # Form fields 01/12: the privacy checkbox has its own inquiry column.
+        privacyConsent=lead_in.privacyConsent,
     )
     source = "Trips Portal PDF Download"
     inquiry = crud.create_inquiry(db, inquiry_in, source=source)
@@ -677,7 +701,10 @@ def create_download_lead(
 
     if lead_in.subscribeNewsletter:
         try:
-            _, created = crud.create_newsletter_subscription(db, lead_in.email)
+            _, created = crud.create_newsletter_subscription(
+                db, lead_in.email, first_name=lead_in.firstName, last_name=lead_in.lastName,
+                language=lead_in.language, source="Trips Portal PDF Download",
+            )
             if created:
                 send_welcome_email(lead_in.email, lead_in.firstName, lang)
         except Exception as newsletter_err:
@@ -766,7 +793,10 @@ def subscribe_newsletter(
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
 ):
-    _, created = crud.create_newsletter_subscription(db, newsletter_in.email)
+    _, created = crud.create_newsletter_subscription(
+        db, newsletter_in.email, first_name=newsletter_in.firstName, last_name=newsletter_in.lastName,
+        language=newsletter_in.language, source=crud._inquiry_source(newsletter_in.source, "Newsletter form"),
+    )
 
     # Contact identity — submitting this form IS the explicit consent signal,
     # so marketing_opt_in=True is correct here (unlike the general inquiry

@@ -842,10 +842,19 @@ def _sync_mot_contact(db: Session, req: S.MOTCheckoutRequest) -> None:
             marketing_opt_in=subscribed,
             consent_source="Make Your Own Trip Booking" if subscribed else None,
         )
+        lead_cols = _mot_passenger_columns(lead) if lead else {}
         save_form_data(db, resolved.contact, {
-            "address": lead.address if lead else None,
-            "date_of_birth": lead.date_of_birth if lead else None,
-            "nationality": lead.nationality if lead else None,
+            "address": lead_cols.get("address_street"),
+            "address_number": lead_cols.get("address_number"),
+            "address_floor": lead_cols.get("address_floor"),
+            "postal_code": lead_cols.get("postal_code"),
+            "city": lead_cols.get("city"),
+            "province": lead_cols.get("province"),
+            "country": lead_cols.get("country"),
+            "date_of_birth": lead.date_of_birth.isoformat() if lead and lead.date_of_birth else None,
+            "nationality": lead_cols.get("nationality"),
+            "passport_number": lead_cols.get("passport_number"),
+            "vat_number": getattr(req, "billing_vat_number", None),
         }, source="Make Your Own Trip Booking", keep_unknown=False, context="Make Your Own Trip Booking")
         site_language = _MOT_LANGUAGE_NAMES.get((getattr(req, "language", None) or "").strip().lower()[:2])
         if site_language and not resolved.contact.language:
@@ -856,6 +865,46 @@ def _sync_mot_contact(db: Session, req: S.MOTCheckoutRequest) -> None:
     except Exception as exc:  # noqa: BLE001
         db.rollback()
         logger.warning("MOT booking contact sync failed: %s", exc)
+
+
+def _mot_lead_index(req: S.MOTCheckoutRequest) -> int:
+    buyer_email = str(req.buyer_email or "").strip().lower()
+    return next(
+        (i for i, p in enumerate(req.passengers) if str(p.email or "").strip().lower() == buyer_email),
+        0,
+    )
+
+
+def _mot_passenger_columns(p: S.PassengerDetail) -> dict:
+    """mot_booking_passengers columns for one checkout traveller."""
+    from .person_fields import address_columns, clean
+
+    address = address_columns(p)
+    if not address["address_street"] and p.address:
+        address["address_street"] = clean(p.address, 200)  # older one-line address
+    return {
+        "first_name": p.first_name.strip()[:100],
+        "last_name": p.last_name.strip()[:100],
+        "email": clean(p.email, 255),
+        "phone": clean(p.phone, 60),
+        "passport_number": clean(p.passport_number, 40),
+        "date_of_birth": p.date_of_birth,
+        "nationality": clean(p.nationality, 120),
+        **address,
+    }
+
+
+def _mot_billing(req: S.MOTCheckoutRequest) -> dict:
+    """Invoice details; the lead traveller's address when none was sent."""
+    from .person_fields import ADDRESS_LIMITS, billing_columns, billing_with_fallback
+
+    lead = req.passengers[_mot_lead_index(req)] if req.passengers else None
+    lead_cols = _mot_passenger_columns(lead) if lead else {}
+    return billing_with_fallback(
+        billing_columns(req),
+        {k: lead_cols.get(k) for k in ADDRESS_LIMITS},
+        lead_name=req.buyer_name,
+    )
 
 
 def checkout(db: Session, req: S.MOTCheckoutRequest,
@@ -962,9 +1011,23 @@ def checkout(db: Session, req: S.MOTCheckoutRequest,
         status=models.MOTBookingStatus.RESERVED,
         payment_status="pending",
         approval_status="pending",
+        # Form fields 01/12
+        payment_method=req.payment_method,
+        terms_accepted_at=datetime.now(timezone.utc) if req.terms_accepted else None,
+        privacy_consent_at=datetime.now(timezone.utc) if req.privacy_consent else None,
+        newsletter_opt_in=req.newsletter_subscribed,
+        **_mot_billing(req),
     )
     db.add(booking)
     db.flush()
+
+    # One row per traveller, one column per checkout field (form fields 01/12).
+    lead_index = _mot_lead_index(req)
+    for i, p in enumerate(req.passengers):
+        db.add(models.MOTBookingPassenger(
+            mot_booking_id=booking.id, sort_order=i, is_lead=(i == lead_index),
+            **_mot_passenger_columns(p),
+        ))
 
     # add-on line items
     by_id = {a.id: a for a in cfg.addons}
@@ -1679,11 +1742,51 @@ def booking_admin_out(db: Session, b: models.MOTBooking) -> S.MOTBookingAdminOut
         selected_package=_loads(getattr(b, "selected_package_json", None), None),
         selected_hotels=_loads(b.selected_hotels_json, []),
         selected_flights=_loads(b.selected_flights_json, None),
-        passengers=_loads(b.passenger_details_json, []),
+        passengers=_admin_passengers(b),
         room_selection=_loads(b.room_selection_json, None),
         schedule=[_schedule_out(s) for s in b.schedule],
         created_at=b.created_at,
+        # Form fields 01/12
+        payment_method=getattr(b, "payment_method", None),
+        discount_code=getattr(b, "discount_code", None),
+        source_language=getattr(b, "source_language", None),
+        billing={
+            col: getattr(b, col, None)
+            for col in ("billing_name", "billing_vat_number", "billing_street", "billing_number", "billing_floor",
+                        "billing_postal_code", "billing_city", "billing_province", "billing_country")
+        },
+        terms_accepted_at=getattr(b, "terms_accepted_at", None),
+        privacy_consent_at=getattr(b, "privacy_consent_at", None),
+        newsletter_opt_in=getattr(b, "newsletter_opt_in", None),
+        addon_lines=[
+            {"title": a.title, "quantity": a.quantity, "unit_price": a.unit_price, "line_total": a.line_total}
+            for a in (getattr(b, "addon_lines", None) or [])
+        ],
     )
+
+
+def _admin_passengers(b: models.MOTBooking) -> list:
+    """Travellers from mot_booking_passengers (one column per field); bookings
+    made before that table existed fall back to passenger_details_json."""
+    from .person_fields import age_on
+
+    rows = list(getattr(b, "passengers", None) or [])
+    if not rows:
+        return _loads(b.passenger_details_json, [])
+    start = b.start_date.date() if b.start_date else None
+    out = []
+    for p in rows:
+        out.append({
+            "first_name": p.first_name, "last_name": p.last_name, "email": p.email, "phone": p.phone,
+            "passport_number": p.passport_number,
+            "date_of_birth": p.date_of_birth.isoformat() if p.date_of_birth else None,
+            "age": age_on(p.date_of_birth, start),
+            "nationality": p.nationality,
+            "address_street": p.address_street, "address_number": p.address_number,
+            "address_floor": p.address_floor, "postal_code": p.postal_code, "city": p.city,
+            "province": p.province, "country": p.country, "is_lead": bool(p.is_lead),
+        })
+    return out
 
 
 def set_booking_approval(db: Session, booking_id: str, approved: bool,

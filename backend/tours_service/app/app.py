@@ -970,6 +970,15 @@ def list_inquiries(
             "brevoContactId": i.brevo_contact_id,
             **_inquiry_extras(i.extra_fields),
         }
+        # Form fields 01/12: the columns win; extra_fields only for older rows.
+        if i.phone:
+            item["phone"] = i.phone
+        if i.country:
+            item["country"] = i.country
+        if i.subscribe_newsletter is not None:
+            item["subscribeNewsletter"] = bool(i.subscribe_newsletter)
+        item["privacyConsent"] = i.privacy_consent
+        item["privacyConsentAt"] = i.privacy_consent_at
         data_list.append(item)
     return {"data": data_list}
 

@@ -150,6 +150,23 @@ class TripInquiry(Base):
     # resolve_or_create_contact()) so a Contact's detail view can show
     # inquiries from them.
     brevo_contact_id = Column(String, nullable=True)
+    # ── Form fields 01/12 ("every form field has its own DB column") ──
+    # Structured address (city / country above), personal and business data
+    # the forms (or admin-added CMS fields with these keys) can collect.
+    address_street = Column(String(200), nullable=True)
+    address_number = Column(String(30), nullable=True)
+    address_floor = Column(String(60), nullable=True)
+    postal_code = Column(String(20), nullable=True)
+    province = Column(String(120), nullable=True)
+    date_of_birth = Column(Date, nullable=True)
+    nationality = Column(String(120), nullable=True)
+    passport_number = Column(String(40), nullable=True)
+    vat_number = Column(String(60), nullable=True)
+    company = Column(String(200), nullable=True)
+    profession = Column(String(120), nullable=True)
+    # GDPR: the form's privacy-policy checkbox (NULL = older client, not captured).
+    privacy_consent = Column(Boolean, nullable=True)
+    privacy_consent_at = Column(DateTime(timezone=True), nullable=True)
 
 
 class NewsletterSubscription(Base):
@@ -159,6 +176,12 @@ class NewsletterSubscription(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     email = Column(String, unique=True, index=True, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    # Form fields 01/12: who subscribed, in which language, from which form.
+    first_name = Column(String(120), nullable=True)
+    last_name = Column(String(120), nullable=True)
+    language = Column(String(60), nullable=True)
+    source = Column(String(80), nullable=True)
+    consent_at = Column(DateTime(timezone=True), nullable=True)
 
 
 class TripSiteStats(Base):

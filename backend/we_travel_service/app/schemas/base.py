@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator
 from typing import List, Optional
 from datetime import datetime
 from datetime import date as _date
@@ -730,6 +730,32 @@ class BookingResponse(BaseModel):
     # never before the booking date) and the number of travellers booked.
     balance_due_date: Optional[_date] = None
     pax_count: Optional[int] = None
+    # Form fields 01/12: what the customer entered on the booking / payment form.
+    departure_date: Optional[_date] = None
+    tour_schedule: Optional[str] = None
+    start_time: Optional[str] = None
+    tour_duration: Optional[str] = None
+    payment_amount_type: Optional[str] = None
+    payment_method: Optional[str] = None
+    contact_first_name: Optional[str] = None
+    contact_last_name: Optional[str] = None
+    contact_email: Optional[str] = None
+    contact_phone: Optional[str] = None
+    contact_country: Optional[str] = None
+    customer_comments: Optional[str] = None
+    billing_name: Optional[str] = None
+    billing_vat_number: Optional[str] = None
+    billing_street: Optional[str] = None
+    billing_number: Optional[str] = None
+    billing_floor: Optional[str] = None
+    billing_postal_code: Optional[str] = None
+    billing_city: Optional[str] = None
+    billing_province: Optional[str] = None
+    billing_country: Optional[str] = None
+    terms_accepted_at: Optional[datetime] = None
+    privacy_consent_at: Optional[datetime] = None
+    newsletter_opt_in: Optional[bool] = None
+    addon_lines: List["BookingAddonResponse"] = []
     created_at: datetime
     # Denormalized — populated by trip-scoped/detail endpoints only.
     package_name: Optional[str] = None
@@ -737,6 +763,20 @@ class BookingResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class BookingAddonResponse(BaseModel):
+    id: str
+    name: str
+    quantity: Optional[int] = None
+    unit_price: Optional[float] = None
+    line_total: Optional[float] = None
+
+    class Config:
+        from_attributes = True
+
+
+BookingResponse.model_rebuild()
 
 
 class BookingParticipantCreate(BaseModel):
@@ -751,6 +791,18 @@ class BookingParticipantCreate(BaseModel):
     insurance: Optional[dict] = None
     esim: Optional[dict] = None
     dietary: Optional[str] = None
+    # Form fields 01/12: the public booking form's traveller fields.
+    vat_number: Optional[str] = Field(default=None, max_length=60)
+    address_street: Optional[str] = Field(default=None, max_length=200)
+    address_number: Optional[str] = Field(default=None, max_length=30)
+    address_floor: Optional[str] = Field(default=None, max_length=60)
+    postal_code: Optional[str] = Field(default=None, max_length=20)
+    city: Optional[str] = Field(default=None, max_length=120)
+    province: Optional[str] = Field(default=None, max_length=120)
+    country: Optional[str] = Field(default=None, max_length=120)
+    preferred_language: Optional[str] = Field(default=None, max_length=60)
+    notes: Optional[str] = Field(default=None, max_length=4000)
+    is_lead: Optional[bool] = None
 
 class BookingParticipantResponse(BookingParticipantCreate):
     id: str

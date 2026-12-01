@@ -207,7 +207,25 @@ class InquiryCreateSchema(BaseModel):
     recaptchaToken: Optional[str] = None
     # cf261126 contact-data: admin-added CMS form fields as {key: value}; saved
     # on the inquiry (extra_fields) and on the contact via the field dictionary.
+    # Form fields 01/12: answers whose key is an inquiry column (postalCode,
+    # nationality, company, ...) are ALSO saved in that column.
     fields: Optional[Dict[str, Any]] = None
+    # ── Form fields 01/12: one trip.inquiries column each ──
+    addressStreet: Optional[str] = Field(default=None, max_length=200)
+    addressNumber: Optional[str] = Field(default=None, max_length=30)
+    addressFloor: Optional[str] = Field(default=None, max_length=60)
+    postalCode: Optional[str] = Field(default=None, max_length=20)
+    province: Optional[str] = Field(default=None, max_length=120)
+    dateOfBirth: Optional[str] = Field(default=None, max_length=30)
+    nationality: Optional[str] = Field(default=None, max_length=120)
+    passportNumber: Optional[str] = Field(default=None, max_length=40)
+    vatNumber: Optional[str] = Field(default=None, max_length=60)
+    company: Optional[str] = Field(default=None, max_length=200)
+    profession: Optional[str] = Field(default=None, max_length=120)
+    # GDPR: the form's required privacy-policy checkbox (None = older client).
+    privacyConsent: Optional[bool] = None
+    # The Club application form calls its free-text field "notes".
+    notes: Optional[str] = Field(default=None, max_length=4000)
 
 
 class InquiryResponseSchema(BaseModel):
@@ -261,6 +279,25 @@ class InquiryUpdateSchema(BaseModel):
     email: Optional[EmailStr] = None
     phone: Optional[str] = None
     destination: Optional[str] = None
+    # Form fields 01/12: the admin can correct every stored form field.
+    city: Optional[str] = Field(default=None, max_length=150)
+    country: Optional[str] = Field(default=None, max_length=120)
+    addressStreet: Optional[str] = Field(default=None, max_length=200)
+    addressNumber: Optional[str] = Field(default=None, max_length=30)
+    addressFloor: Optional[str] = Field(default=None, max_length=60)
+    postalCode: Optional[str] = Field(default=None, max_length=20)
+    province: Optional[str] = Field(default=None, max_length=120)
+    dateOfBirth: Optional[str] = Field(default=None, max_length=30)
+    nationality: Optional[str] = Field(default=None, max_length=120)
+    passportNumber: Optional[str] = Field(default=None, max_length=40)
+    vatNumber: Optional[str] = Field(default=None, max_length=60)
+    company: Optional[str] = Field(default=None, max_length=200)
+    profession: Optional[str] = Field(default=None, max_length=120)
+    preferredDate: Optional[date] = None
+    packageType: Optional[str] = Field(default=None, max_length=100)
+    duration: Optional[str] = Field(default=None, max_length=50)
+    interests: Optional[str] = Field(default=None, max_length=500)
+    favorite_destinations: Optional[str] = Field(default=None, max_length=500)
     groupSize: Optional[int] = None
     inquiryType: Optional[str] = None
     message: Optional[str] = None
@@ -304,6 +341,20 @@ class InquiryListItemSchema(BaseModel):
     brevoContactId: Optional[str] = None
     # Answers to admin-added form fields (extra_fields["fields"]).
     formFields: Optional[dict] = None
+    # Form fields 01/12
+    addressStreet: Optional[str] = None
+    addressNumber: Optional[str] = None
+    addressFloor: Optional[str] = None
+    postalCode: Optional[str] = None
+    province: Optional[str] = None
+    dateOfBirth: Optional[str] = None
+    nationality: Optional[str] = None
+    passportNumber: Optional[str] = None
+    vatNumber: Optional[str] = None
+    company: Optional[str] = None
+    profession: Optional[str] = None
+    privacyConsent: Optional[bool] = None
+    privacyConsentAt: Optional[datetime] = None
 
 
 # ---------------------------------------------------------------------------
@@ -312,6 +363,11 @@ class InquiryListItemSchema(BaseModel):
 
 class NewsletterCreateSchema(BaseModel):
     email: EmailStr
+    # Form fields 01/12: optional subscriber details (own columns).
+    firstName: Optional[str] = Field(default=None, max_length=120)
+    lastName: Optional[str] = Field(default=None, max_length=120)
+    language: Optional[str] = Field(default=None, max_length=60)
+    source: Optional[str] = Field(default=None, max_length=80)
 
 
 class NewsletterResponseSchema(BaseModel):
@@ -322,6 +378,11 @@ class NewsletterListItemSchema(BaseModel):
     id: UUID
     email: EmailStr
     createdAt: datetime
+    firstName: Optional[str] = None
+    lastName: Optional[str] = None
+    language: Optional[str] = None
+    source: Optional[str] = None
+    consentAt: Optional[datetime] = None
 
 
 # ---------------------------------------------------------------------------
