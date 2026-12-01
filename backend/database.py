@@ -49,9 +49,12 @@ def init_db():
 
     Base.metadata.create_all(bind=engine)
 
-    # Migration: add dynamic newsletter columns to trip.inquiries
+    # Migration: add dynamic newsletter columns to trip.inquiries.
+    # per_statement: each statement commits on its own, so one failure can't
+    # roll back the others (audit 30/11); failures are logged.
     try:
-        with engine.begin() as conn:
+        from backend.we_travel_service.app.startup_migrations import per_statement
+        with per_statement(engine, "trip/we_travel inquiries migration") as conn:
             conn.execute(text("ALTER TABLE trip.inquiries ADD COLUMN IF NOT EXISTS interests VARCHAR"))
             conn.execute(text("ALTER TABLE trip.inquiries ADD COLUMN IF NOT EXISTS country VARCHAR"))
             conn.execute(text("ALTER TABLE trip.inquiries ADD COLUMN IF NOT EXISTS favorite_destinations VARCHAR"))

@@ -91,25 +91,32 @@ def create_manual_payment(
     if payment.customer_email:
         try:
             from ...services import EmailService
-            subject = f"Payment Receipt: {payment.currency} {payment.amount} received"
-            body = f"""
-            <html>
-            <body style="font-family: Arial, sans-serif; color: #333; line-height: 1.6;">
-              <h2 style="color: #22C55E;">Payment Received!</h2>
-              <p>Hello,</p>
-              <p>This email confirms we have received your payment. Thank you for booking with us!</p>
-              <div style="background-color: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 8px; padding: 20px; margin: 20px 0; max-width: 400px;">
-                <p style="margin: 4px 0;"><strong>Payment ID:</strong> {payment.id}</p>
-                <p style="margin: 4px 0;"><strong>Amount Paid:</strong> {payment.currency} {payment.amount:.2f}</p>
-                <p style="margin: 4px 0;"><strong>Payment Method:</strong> {payment.method.upper()}</p>
-                <p style="margin: 4px 0;"><strong>Status:</strong> {payment.status.upper()}</p>
-                {f'<p style="margin: 4px 0;"><strong>Reference No:</strong> {payment.provider_ref}</p>' if payment.provider_ref else ''}
-              </div>
-              <p>Warm regards,<br/><strong>Artchitectours Travel Team</strong></p>
-            </body>
-            </html>
-            """
-            EmailService._send(to=payment.customer_email, subject=subject, body=body)
+            from ...email_templates import manual_payment_receipt_email
+            from ... import email_registry as reg
+
+            # Built-in design until the admin customises "manual_payment_receipt"
+            # in Admin → Email templates (audit 30/11 B2).
+            subject, body = manual_payment_receipt_email(
+                payment_id=payment.id, amount=payment.amount, currency=payment.currency,
+                method=payment.method, status=payment.status, provider_ref=payment.provider_ref,
+            )
+            lang = (getattr(booking, "source_language", None) if booking is not None else None) or "en"
+            amount_paid = f"{payment.currency} {payment.amount:.2f}"
+            variables = {
+                "first_name": (payment.customer_name or "").split(" ")[0],
+                "payment_id": payment.id,
+                "amount_paid": amount_paid,
+                "payment_method": str(payment.method or "").upper(),
+                "payment_status": str(payment.status or "").upper(),
+                "reference": payment.provider_ref or "",
+            }
+            variables["payment_details"] = reg.manual_payment_details(
+                payment.id, amount_paid, variables["payment_method"], variables["payment_status"],
+                payment.provider_ref, lang,
+            )
+            out = EmailService._custom(db, "manual_payment_receipt", lang, variables, subject, body)
+            if out:
+                EmailService._send(to=payment.customer_email, subject=out[0], body=out[1])
         except Exception as e:
             print(f"Failed to send payment receipt: {e}")
     return payment

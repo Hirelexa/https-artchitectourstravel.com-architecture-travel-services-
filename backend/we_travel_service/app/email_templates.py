@@ -1734,3 +1734,42 @@ def pre_departure_reminder_email(
     bands += _footer_band()
     return subject, _shell(preheader, bands)
 
+
+
+def manual_payment_receipt_email(
+    *,
+    payment_id: str,
+    amount: float,
+    currency: str,
+    method: str,
+    status: str,
+    provider_ref: Optional[str] = None,
+) -> tuple[str, str]:
+    """Receipt for a payment staff record by hand (Admin → Payments → Record
+    payment). Moved unchanged from routers/v1/payments.py so Admin → Email
+    templates can preview it and replace it (audit 30/11 B2)."""
+    import html as _html
+
+    ref_line = (
+        f'<p style="margin: 4px 0;"><strong>Reference No:</strong> {_html.escape(str(provider_ref))}</p>'
+        if provider_ref else ''
+    )
+    subject = f"Payment Receipt: {currency} {amount} received"
+    body = f"""
+            <html>
+            <body style="font-family: Arial, sans-serif; color: #333; line-height: 1.6;">
+              <h2 style="color: #22C55E;">Payment Received!</h2>
+              <p>Hello,</p>
+              <p>This email confirms we have received your payment. Thank you for booking with us!</p>
+              <div style="background-color: #F9FAFB; border: 1px solid #E5E7EB; border-radius: 8px; padding: 20px; margin: 20px 0; max-width: 400px;">
+                <p style="margin: 4px 0;"><strong>Payment ID:</strong> {payment_id}</p>
+                <p style="margin: 4px 0;"><strong>Amount Paid:</strong> {currency} {amount:.2f}</p>
+                <p style="margin: 4px 0;"><strong>Payment Method:</strong> {str(method or '').upper()}</p>
+                <p style="margin: 4px 0;"><strong>Status:</strong> {str(status or '').upper()}</p>
+                {ref_line}
+              </div>
+              <p>Warm regards,<br/><strong>Artchitectours Travel Team</strong></p>
+            </body>
+            </html>
+            """
+    return subject, body

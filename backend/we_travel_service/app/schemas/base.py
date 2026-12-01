@@ -1214,12 +1214,28 @@ class BlogPostUpdate(BaseModel):
     author_name: Optional[str] = None
 
 class BlogPostResponse(BlogPostCreate):
+    # Required on create, but an imported row with a NULL title/slug/body must
+    # not 500 the whole /cms/posts list: served as "" instead (audit 30/11).
+    title: Optional[str] = ""
+    slug: Optional[str] = ""
+    body: Optional[str] = ""
+    is_published: Optional[bool] = False
     id: str
     wp_post_id: Optional[int] = None
     author_id: Optional[str] = None
     published_at: Optional[datetime] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+
+    @field_validator("title", "slug", "body", mode="before")
+    @classmethod
+    def _null_text_to_empty(cls, v):
+        return "" if v is None else v
+
+    @field_validator("is_published", mode="before")
+    @classmethod
+    def _null_flag_to_false(cls, v):
+        return False if v is None else v
 
     class Config:
         from_attributes = True
@@ -1920,6 +1936,9 @@ class PublicTourListItem(BaseModel):
     continent: Optional[str] = None
     lat: Optional[float] = None
     lng: Optional[float] = None
+    # Slug of the linked we_travel destination when it is a Tours city
+    # (destination_type 'tours' / 'both'), else null — see crud._tours_destination_slug.
+    destinationSlug: Optional[str] = None
     heroImage: str
     gallery: List[str] = []
     meta: List[PublicTourMetaOut] = []
@@ -1995,9 +2014,9 @@ class PublicTourDetail(PublicTourListItem):
     # of parsing prices back out of the display strings above.
     packages: List[PublicPackageOut] = []
     addonsDetailed: List[PublicAddonOut] = []
-    checkoutQuestions: List[dict] = []
+    # checkoutQuestions / postBookingTasks (admin-only trip_metadata) are not
+    # served publicly: no website renders or collects them (audit 30/11 B6).
     tasks: List[dict] = []
-    postBookingTasks: List[dict] = []
     customParagraphs: List[dict] = []
     hasProgramPdf: bool = False
     # Languages (en/es/fr) with an uploaded programme PDF; others are generated.

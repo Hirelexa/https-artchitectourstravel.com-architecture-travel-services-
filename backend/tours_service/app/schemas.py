@@ -489,6 +489,11 @@ class CmsSectionItemOut(BaseModel):
     image_url: str | None = None
     link_url: str | None = None
     sort_order: int
+    # City pages (audit 30/11 B3): true when this language has no text of its
+    # own and title/subtitle/body are the fallback_lang (English) text. The
+    # Admin shows such fields empty with the English text as placeholder.
+    is_fallback: bool = False
+    fallback_lang: str | None = None
 
     class Config:
         from_attributes = True
@@ -503,6 +508,8 @@ class CmsSectionOut(BaseModel):
     image_url: str | None = None
     media_json: str | None = None
     sort_order: int | None = 0
+    is_fallback: bool = False  # see CmsSectionItemOut.is_fallback
+    fallback_lang: str | None = None
     items: list[CmsSectionItemOut] = []
 
     class Config:

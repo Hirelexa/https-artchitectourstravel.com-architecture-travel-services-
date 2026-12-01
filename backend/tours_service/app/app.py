@@ -46,8 +46,15 @@ async def lifespan(app: FastAPI):
     # already existed before a model field was added — same schema-drift pattern
     # already handled this way in we_travel_service/app/app.py and root main.py.
     from sqlalchemy import text
+    # per_statement: each statement commits on its own, so one failure can't
+    # roll back the others (audit 30/11); failures are logged.
     try:
-        with engine.begin() as conn:
+        from backend.we_travel_service.app.startup_migrations import per_statement
+    except ImportError:  # run on its own (tests: pythonpath = tours_service)
+        def per_statement(eng, _label):
+            return eng.begin()
+    try:
+        with per_statement(engine, "tours startup migration") as conn:
             conn.execute(text("ALTER TABLE tours.testimonials ADD COLUMN IF NOT EXISTS language VARCHAR(10) NOT NULL DEFAULT 'ENG'"))
             conn.execute(text("ALTER TABLE tours.cms_section_translations ADD COLUMN IF NOT EXISTS image_url VARCHAR(1000) NULL"))
             conn.execute(text("ALTER TABLE tours.cms_section_item_translations ADD COLUMN IF NOT EXISTS image_url VARCHAR(1000) NULL"))
@@ -63,7 +70,7 @@ async def lifespan(app: FastAPI):
     # cf261126 contact-data: inquiries keep the visitor's language and the
     # structured extra data (own transaction so it never blocks the above).
     try:
-        with engine.begin() as conn:
+        with per_statement(engine, "tours startup migration (contact-data)") as conn:
             conn.execute(text("ALTER TABLE tours.inquiries ADD COLUMN IF NOT EXISTS language VARCHAR(30)"))
             conn.execute(text("ALTER TABLE tours.inquiries ADD COLUMN IF NOT EXISTS extra_fields TEXT"))
     except Exception as e:

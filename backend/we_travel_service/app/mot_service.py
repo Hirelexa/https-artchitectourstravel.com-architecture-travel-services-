@@ -1138,7 +1138,27 @@ def send_mot_booking_emails(db: Session, booking: models.MOTBooking) -> None:
             payment_schedule=schedule_data,
             trip_url=trip_url,
         )
-        EmailService._send(booking.customer_email, trip_subj, trip_html)
+        from . import email_registry as reg
+        from .email_templates import _fmt_date, _money
+
+        lang = reg.normalize_lang(booking.source_language)
+        cur = booking.currency or "EUR"
+        voucher_vars = {
+            "first_name": (booking.customer_name or "Traveler").split(" ")[0],
+            "trip_name": trip_title,
+            "destination": destination,
+            "booking_ref": booking.reference or booking.id[:8].upper(),
+            "start_date": _fmt_date(booking.start_date, lang=lang) if booking.start_date else "",
+            "end_date": _fmt_date(booking.end_date, lang=lang) if booking.end_date else "",
+            "travelers": str(booking.num_pax or len(passengers_data) or 1),
+            "grand_total": _money(booking.grand_total or 0.0, cur),
+            "amount_paid": _money(booking.paid_amount or 0.0, cur),
+            "balance_due": _money(booking.pending_balance or 0.0, cur),
+            "trip_url": trip_url or "",
+            "trip_button": reg.button_html({"en": "View your trip", "es": "Ver tu viaje", "fr": "Voir votre voyage"}[lang], trip_url),
+        }
+        voucher_vars["booking_details"] = reg.mot_voucher_details(voucher_vars, lang)
+        _send_registry_email(db, "mot_trip_voucher", booking, voucher_vars, trip_subj, trip_html)
 
         # 2. If Flight is booked, Send Separate Flight Ticket Email
         if flights_data:
@@ -1172,10 +1192,39 @@ def send_mot_booking_emails(db: Session, booking: models.MOTBooking) -> None:
                 currency=booking.currency or "EUR",
                 portal_url=trip_url,
             )
-            EmailService._send(booking.customer_email, flt_subj, flt_html)
+            from .email_templates import _fmt_datetime
+
+            flight_vars = {
+                "first_name": voucher_vars["first_name"],
+                "booking_ref": voucher_vars["booking_ref"],
+                "pnr": str(pnr).upper(),
+                "airline": airline_name,
+                "flight_number": flt_num,
+                "origin": orig,
+                "destination": dest,
+                "departure_time": _fmt_datetime(dept_time) or str(dept_time or ""),
+                "arrival_time": _fmt_datetime(arr_time) or str(arr_time or ""),
+                "cabin_class": cabin,
+                "trip_url": voucher_vars["trip_url"],
+                "trip_button": voucher_vars["trip_button"],
+            }
+            flight_vars["flight_details"] = reg.mot_flight_details(flight_vars, lang)
+            _send_registry_email(db, "mot_flight_ticket", booking, flight_vars, flt_subj, flt_html)
 
     except Exception as exc:
         logger.warning("Failed to send MOT booking confirmation emails (%s): %s", getattr(booking, "id", None), exc)
+
+
+def _send_registry_email(db: Session, key: str, booking: models.MOTBooking, variables: dict,
+                         subject: str, body: str) -> None:
+    """Admin → Email templates (audit 30/11 B2): sends the admin's version of
+    ``key`` in the booking's language if they customised it, otherwise the
+    default / built-in ``subject`` + ``body``; nothing when switched off."""
+    from .services import EmailService
+
+    out = EmailService._custom(db, key, booking.source_language or "en", variables, subject, body)
+    if out:
+        EmailService._send(to=booking.customer_email, subject=out[0], body=out[1])
 
 
 def _schedule_out(s: models.MOTPaymentSchedule) -> S.MOTScheduleOut:
@@ -1653,7 +1702,7 @@ def set_booking_approval(db: Session, booking_id: str, approved: bool,
     db.commit()
     db.refresh(booking)
     try:
-        from .services import EmailService
+        from . import email_registry as reg
         if booking.customer_email:
             if approved:
                 subject = f"Your trip {booking.reference or ''} is confirmed".strip()
@@ -1667,7 +1716,18 @@ def set_booking_approval(db: Session, booking_id: str, approved: bool,
                         f"{booking.reference} as submitted.\n")
             if note:
                 body += f"\nNote from our team:\n{note}\n"
-            EmailService._send(to=booking.customer_email, subject=subject, body=body)
+            # Admin → Email templates (audit 30/11 B2); the text above is only the
+            # fallback if the template registry can't be read.
+            _send_registry_email(
+                db, "mot_booking_approved" if approved else "mot_booking_declined", booking,
+                {
+                    "customer_name": booking.customer_name or "",
+                    "first_name": (booking.customer_name or "").split(" ")[0],
+                    "booking_ref": booking.reference or "",
+                    "team_note": reg.team_note_html(note, booking.source_language),
+                },
+                subject, body,
+            )
     except Exception as exc:  # noqa: BLE001 — email must never block the decision
         logger.warning("MOT approval email failed (%s): %s", booking_id, exc)
     return booking_admin_out(db, booking)
@@ -1789,7 +1849,7 @@ def charge_schedule_row(db: Session, booking: models.MOTBooking,
         s.status = models.MOTScheduleStatus.OVERDUE
         s.reminder_sent_at = datetime.now(timezone.utc)
         db.commit()
-        _notify_auto_charge_failed(booking, s, str(exc))
+        _notify_auto_charge_failed(db, booking, s, str(exc))
         return False, str(exc)
 
     if intent.get("status") == "succeeded":
@@ -1798,47 +1858,57 @@ def charge_schedule_row(db: Session, booking: models.MOTBooking,
         s.stripe_payment_intent_id = intent.get("payment_intent_id")
         _recalc_booking_totals(booking)
         db.commit()
-        _notify_auto_charge_ok(booking, s)
+        _notify_auto_charge_ok(db, booking, s)
         return True, "charged"
 
     # requires_action / processing / requires_payment_method → leave for retry
     s.status = models.MOTScheduleStatus.OVERDUE
     s.reminder_sent_at = datetime.now(timezone.utc)
     db.commit()
-    _notify_auto_charge_failed(booking, s, f"payment {intent.get('status')}")
+    _notify_auto_charge_failed(db, booking, s, f"payment {intent.get('status')}")
     return False, f"intent status {intent.get('status')}"
 
 
-def _notify_auto_charge_ok(booking: models.MOTBooking, s: models.MOTPaymentSchedule) -> None:
+def _charge_vars(booking: models.MOTBooking, s: models.MOTPaymentSchedule) -> dict:
+    return {
+        "customer_name": booking.customer_name or "",
+        "first_name": (booking.customer_name or "").split(" ")[0],
+        "booking_ref": booking.reference or "",
+        "installment_name": s.name or "installment",
+        "amount": f"{s.currency} {s.amount:.2f}",
+    }
+
+
+def _notify_auto_charge_ok(db: Session, booking: models.MOTBooking, s: models.MOTPaymentSchedule) -> None:
     try:
-        from .services import EmailService
         if booking.customer_email:
-            EmailService._send(
-                to=booking.customer_email,
-                subject=f"Payment received for your trip {booking.reference or ''}".strip(),
-                body=(f"Hello {booking.customer_name or ''},\n\n"
-                      f"We've charged {s.currency} {s.amount:.2f} to your card for "
-                      f"'{s.name or 'installment'}'.\n"
-                      f"Remaining balance: {booking.currency} {booking.pending_balance:.2f}.\n\n"
-                      f"Reference: {booking.reference}\n"),
+            _send_registry_email(
+                db, "mot_installment_charged", booking,
+                {**_charge_vars(booking, s), "balance_due": f"{booking.currency} {booking.pending_balance:.2f}"},
+                f"Payment received for your trip {booking.reference or ''}".strip(),
+                (f"Hello {booking.customer_name or ''},\n\n"
+                 f"We've charged {s.currency} {s.amount:.2f} to your card for "
+                 f"'{s.name or 'installment'}'.\n"
+                 f"Remaining balance: {booking.currency} {booking.pending_balance:.2f}.\n\n"
+                 f"Reference: {booking.reference}\n"),
             )
     except Exception as exc:  # noqa: BLE001
         logger.warning("MOT auto-charge receipt email failed (%s): %s", booking.id, exc)
 
 
-def _notify_auto_charge_failed(booking: models.MOTBooking, s: models.MOTPaymentSchedule,
+def _notify_auto_charge_failed(db: Session, booking: models.MOTBooking, s: models.MOTPaymentSchedule,
                                reason: str) -> None:
     try:
-        from .services import EmailService
         if booking.customer_email:
-            EmailService._send(
-                to=booking.customer_email,
-                subject=f"Action needed: payment for your trip {booking.reference or ''}".strip(),
-                body=(f"Hello {booking.customer_name or ''},\n\n"
-                      f"We couldn't automatically charge {s.currency} {s.amount:.2f} for "
-                      f"'{s.name or 'installment'}' ({reason}).\n"
-                      f"Please contact us to complete the payment or update your card.\n\n"
-                      f"Reference: {booking.reference}\n"),
+            _send_registry_email(
+                db, "mot_installment_charge_failed", booking,
+                {**_charge_vars(booking, s), "reason": reason},
+                f"Action needed: payment for your trip {booking.reference or ''}".strip(),
+                (f"Hello {booking.customer_name or ''},\n\n"
+                 f"We couldn't automatically charge {s.currency} {s.amount:.2f} for "
+                 f"'{s.name or 'installment'}' ({reason}).\n"
+                 f"Please contact us to complete the payment or update your card.\n\n"
+                 f"Reference: {booking.reference}\n"),
             )
     except Exception as exc:  # noqa: BLE001
         logger.warning("MOT auto-charge failure email failed (%s): %s", booking.id, exc)
