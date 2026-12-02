@@ -242,6 +242,14 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[Warning] Form fields schema migration failed: {e}")
 
+    # Unique constraints 02/12 (client feedback 1.6): checked against the data
+    # first, skipped with a warning when rows violate them; never changes rows.
+    try:
+        from .unique_constraints_021226 import run_unique_constraints_migrations
+        run_unique_constraints_migrations(engine)
+    except Exception as e:
+        print(f"[Warning] Unique constraints 02/12 migration failed: {e}")
+
     # Backfill latitude/longitude on destinations that predate those columns,
     # using the curated seed table. Destinations created after this point are
     # geocoded live in DestinationService.create_destination instead.

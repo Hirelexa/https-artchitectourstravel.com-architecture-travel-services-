@@ -214,13 +214,19 @@ def send_inquiry_confirmation_email(
     inquiry_type: str | None = None,
     destination: str | None = None,
 ) -> bool:
-    handled = _send_registry(email, "contact_confirmation", lang, {
+    # Client feedback 02/12 §1.3: a Club application gets its own confirmation,
+    # which says the Artchitectours Passport is included with the membership.
+    # Same rule as the one-application-per-email check (type OR destination).
+    from backend.we_travel_service.app.unique_constraints_021226 import is_club_application
+
+    is_club = is_club_application(inquiry_type, destination)
+    handled = _send_registry(email, "club_application_confirmation" if is_club else "contact_confirmation", lang, {
         "first_name": first_name or "", "message": message or "",
         "inquiry_type": inquiry_type or "", "destination": destination or "",
     })
     if handled is not None:
         return handled
-    template = _predefined_template("Inquiry Confirmation")
+    template = None if is_club else _predefined_template("Inquiry Confirmation")
     name = first_name or "there"
     if template:
         subject, body = template
@@ -232,6 +238,14 @@ def send_inquiry_confirmation_email(
         return send_email(email, subject, body)
 
     subject = "We've received your inquiry | Artchitectours"
+    intro = "We've received your inquiry and a member of our team will get back to you shortly."
+    if is_club:
+        subject = "We've received your Architecture Trips Club application | Artchitectours"
+        intro = (
+            "We've received your application to the Architecture Trips Club and will review it within 48 hours. "
+            "Your Artchitectours Passport is included with your membership: we will send it to you by email "
+            "with your welcome to the Club."
+        )
     body = f"""
     <div style="background:#F3F4F1; padding: 24px 12px; font-family: Arial, Helvetica, sans-serif;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px; margin:0 auto; background:#fff; border-radius:16px; overflow:hidden;">
@@ -241,7 +255,7 @@ def send_inquiry_confirmation_email(
       <tr><td style="padding: 32px 24px;">
         <div style="font-size:1.4rem; font-weight:800; color:#1F2937; margin-bottom:12px;">Thanks for reaching out, {escape(name)}!</div>
         <p style="margin: 0 0 16px; line-height: 1.6; color: #4B5563; font-size:0.9rem;">
-          We've received your inquiry and a member of our team will get back to you shortly.
+          {intro}
         </p>
       </td></tr>
     </table>

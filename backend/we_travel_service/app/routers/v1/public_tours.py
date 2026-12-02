@@ -29,11 +29,47 @@ def list_public_tours(
     site: Optional[str] = None,
     source: Optional[str] = None,
     lang: Optional[str] = None,
+    upcoming: Optional[bool] = None,
     db: Session = Depends(get_db),
 ):
+    """Public trips. ``upcoming=true`` (client feedback 02/12 §1.4, "Next
+    departures") returns only the trips with a scheduled departure after today
+    (Europe/Madrid) — see app/next_departures.py — soonest first, each with
+    ``nextDepartureDate`` / ``nextReturnDate`` and only its future departures.
+    Without it the response is unchanged."""
+    if upcoming:
+        return _upcoming_tours(db, _split_csv(slugs), city, limit, page, site, source, lang)
     trips, total, page, limit = PublicTourCRUD.list_public_trips(
         db, slugs=_split_csv(slugs), city=city, limit=limit, page=page, site=site, source=source
     )
+    return {"data": _list_items(db, trips, lang), "meta": {"total": total, "page": page, "limit": limit}}
+
+
+def _upcoming_tours(db: Session, slugs, city, limit, page, site, source, lang):
+    from ...next_departures import (
+        PublicUpcomingTourListResponse, apply_to_item, company_today, select_upcoming,
+    )
+
+    # Filter (and sort) on the trip rows first, paginate after: a page never
+    # holds a trip without a future departure, and only the kept trips are
+    # serialized / translated.
+    trips, _, _, _ = PublicTourCRUD.list_public_trips(db, slugs=slugs, city=city, site=site, source=source)
+    today = company_today()
+    picked = select_upcoming(trips, today)
+    total = len(picked)
+    if page is not None:
+        page = max(page, 1)
+        limit = limit or 20
+        picked = picked[(page - 1) * limit: (page - 1) * limit + limit]
+    elif limit is not None:
+        picked = picked[:limit]
+    data = _list_items(db, [trip for trip, _ in picked], lang)
+    data = [apply_to_item(item, trip, nxt, today) for item, (trip, nxt) in zip(data, picked)]
+    body = PublicUpcomingTourListResponse(data=data, meta={"total": total, "page": page, "limit": limit})
+    return JSONResponse(content=jsonable_encoder(body))
+
+
+def _list_items(db: Session, trips: list, lang: Optional[str]) -> list:
     data = [
         trip_to_public_list_item(t, PublicTourCRUD.related_slugs(db, t), db)
         for t in trips
@@ -59,7 +95,7 @@ def list_public_tours(
                 item = {**item, **own}
             translated.append(strip_catalogue_dates(item))
         data = translated
-    return {"data": data, "meta": {"total": total, "page": page, "limit": limit}}
+    return data
 
 
 @router.get(

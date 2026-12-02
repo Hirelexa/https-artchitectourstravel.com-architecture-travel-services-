@@ -1,4 +1,6 @@
 from typing import List, Optional
+from sqlalchemy import func, or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from . import models, schemas
@@ -445,8 +447,67 @@ def serialize_newsletter_subscription(sub: models.NewsletterSubscription) -> dic
     }
 
 
+# ── Unique 02/12 (client feedback 1.6) ──────────────────────────────────────
+# Emails are matched the way the database indexes them: lower(btrim(email))
+# (see we_travel_service/app/unique_constraints_021226.py). `trim` compiles to
+# btrim on PostgreSQL and also exists on the SQLite test database.
+
+def _email_key(column):
+    return func.lower(func.trim(column))
+
+
+def is_club_application(inquiry_type: Optional[str], destination: Optional[str]) -> bool:
+    from backend.we_travel_service.app.unique_constraints_021226 import is_club_application as _is_club
+
+    return _is_club(inquiry_type, destination)
+
+
+def club_application_for_email(
+    db: Session, email: str, exclude_id=None
+) -> Optional[models.TripInquiry]:
+    """The existing Architecture Trips Club application of this email (any
+    case / surrounding blanks), if any — the rule behind the partial unique
+    index uq_trip_inquiries_club_email_ci."""
+    from backend.we_travel_service.app.unique_constraints_021226 import (
+        CLUB_DESTINATION, CLUB_INQUIRY_TYPE, normalize_email,
+    )
+
+    key = normalize_email(email)
+    if not key:
+        return None
+    q = db.query(models.TripInquiry).filter(
+        _email_key(models.TripInquiry.email) == key,
+        or_(
+            func.lower(func.trim(func.coalesce(models.TripInquiry.inquiry_type, ""))) == CLUB_INQUIRY_TYPE,
+            func.lower(func.trim(func.coalesce(models.TripInquiry.destination, ""))) == CLUB_DESTINATION,
+        ),
+    )
+    if exclude_id is not None:
+        q = q.filter(models.TripInquiry.id != exclude_id)
+    return q.order_by(models.TripInquiry.created_at.asc()).first()
+
+
+def is_club_unique_violation(exc: BaseException) -> bool:
+    from backend.we_travel_service.app.unique_constraints_021226 import CLUB_INDEX, violated_constraint
+
+    return violated_constraint(exc) == CLUB_INDEX or CLUB_INDEX in str(getattr(exc, "orig", exc))
+
+
 def get_newsletter_subscription(db: Session, email: str) -> Optional[models.NewsletterSubscription]:
-    return db.query(models.NewsletterSubscription).filter(models.NewsletterSubscription.email == email).first()
+    from backend.we_travel_service.app.unique_constraints_021226 import normalize_email
+
+    key = normalize_email(email)
+    if not key:
+        return None
+    exact = db.query(models.NewsletterSubscription).filter(models.NewsletterSubscription.email == email).first()
+    if exact is not None:
+        return exact
+    return (
+        db.query(models.NewsletterSubscription)
+        .filter(_email_key(models.NewsletterSubscription.email) == key)
+        .order_by(models.NewsletterSubscription.created_at.asc())
+        .first()
+    )
 
 
 def create_newsletter_subscription(
@@ -473,8 +534,7 @@ def create_newsletter_subscription(
         "language": _c(language, 60),
         "source": _c(source, 80),
     }
-    existing = get_newsletter_subscription(db, email)
-    if existing:
+    def _fill(existing):
         changed = False
         for column, value in details.items():
             if value and not getattr(existing, column, None):
@@ -483,9 +543,26 @@ def create_newsletter_subscription(
         if changed:
             db.commit()
         return existing, False
+
+    # Unique 02/12: one subscription per email ignoring case / blanks
+    # (uq_trip_newsletter_email_ci) — "Ana@X.com " re-subscribing is the same
+    # subscriber, not a second row. Idempotent: (existing, False).
+    email = (email or "").strip()
+    existing = get_newsletter_subscription(db, email)
+    if existing:
+        return _fill(existing)
     db_sub = models.NewsletterSubscription(email=email, consent_at=datetime.now(timezone.utc), **details)
     db.add(db_sub)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Two submissions of the same email at the same time: the other one
+        # won the unique index — return it (still idempotent, never a 500).
+        db.rollback()
+        existing = get_newsletter_subscription(db, email)
+        if existing is None:
+            raise
+        return _fill(existing)
     db.refresh(db_sub)
     return db_sub, True
 
