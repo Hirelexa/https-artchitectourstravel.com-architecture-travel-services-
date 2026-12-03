@@ -92,7 +92,8 @@ def list_site_reviews(
         return out
     from ...site_settings import get_setting
 
-    manual_order = get_setting(db, "reviews").get("order") == "manual"
+    review_settings = get_setting(db, "reviews")
+    manual_order = review_settings.get("order") == "manual"
     # A Google review the admin also typed in (same text) is shown once — the
     # admin's copy, which carries the trip; very short texts are never merged.
     known = {key for key in (_text_key(r["content"]) for r in out) if len(key) >= 30}
@@ -100,11 +101,12 @@ def list_site_reviews(
         g for g in (_google_review_dict(r) for r in (fetch_google_reviews() or []))
         if _text_key(g["content"]) not in known
     ]
-    google.sort(key=_review_date_key, reverse=True)
+    tours = _tour_reviews(db, out) if review_settings.get("includeTourReviews", True) else []
+    extra = sorted(google + tours, key=_review_date_key, reverse=True)
     if manual_order:
-        merged = out + google
+        merged = out + extra
     else:
-        merged = _drop_outdated(sorted(out + google, key=_review_date_key, reverse=True))
+        merged = _drop_outdated(sorted(out + extra, key=_review_date_key, reverse=True))
     if lang:  # admin reviews only — Google reviews stay in the reviewer's words
         from ...utils.translator import translate_text
         for data in merged:
@@ -140,6 +142,71 @@ def _google_review_dict(r: dict) -> dict:
 
 def _text_key(text: Optional[str]) -> str:
     return re.sub(r"[\W_]+", " ", (text or "").lower()).strip()[:160]
+
+
+def _ascii_key(text: Optional[str]) -> str:
+    """Duplicate key that ignores accents and damaged characters (the trips
+    copies of some reviews have "�" where the tours copies have "é")."""
+    return re.sub(r"[^a-z0-9]+", "", (text or "").lower())[:80]
+
+
+def _tour_reviews(db: Session, trips_reviews: list) -> list:
+    """Client decision 03/12: the testimonials entered for the Tours site
+    (Admin → Tours content → Reviews, table tours.reviews) are shown in the
+    trips Reviews section too — real reviews, newer than the trips ones.
+
+    They have no review date, only the date they were entered: that date is
+    used to order them but never shown (``month`` / ``year`` stay empty).
+    A testimonial that is also one of the trips reviews is shown once (the
+    trips copy); when that copy has no author, the tours copy's name is used.
+    Turned off with Admin → Company & email settings → Reviews."""
+    from sqlalchemy import text as sql
+
+    try:
+        rows = db.execute(sql(
+            "SELECT id, context_type, context_location, author_name, body, created_at "
+            "FROM tours.reviews ORDER BY created_at DESC, id DESC"
+        )).fetchall()
+    except Exception:  # noqa: BLE001 — no tours schema (tests / SQLite): trips reviews only
+        db.rollback()
+        return []
+    by_key = {_ascii_key(r["content"]): r for r in trips_reviews if len(_ascii_key(r["content"])) >= 30}
+    out = []
+    for row in rows:
+        body = (row.body or "").strip()
+        if not body:
+            continue
+        twin = by_key.get(_ascii_key(body))
+        if twin is not None:
+            if not (twin.get("author_name") or "").strip() and (row.author_name or "").strip():
+                twin["author_name"] = row.author_name.strip()
+            continue
+        context = " · ".join(p for p in ((row.context_type or "").strip(), (row.context_location or "").strip()) if p)
+        entered = row.created_at
+        if isinstance(entered, str):  # raw SQL on SQLite returns text
+            try:
+                entered = datetime.fromisoformat(entered.replace("Z", "+00:00"))
+            except ValueError:
+                entered = None
+        if entered is not None and entered.tzinfo is None:
+            entered = entered.replace(tzinfo=timezone.utc)
+        out.append({
+            "id": f"tours-{row.id}",
+            "trip_title": context or None,
+            "month": None,
+            "year": None,
+            "content": body,
+            "created_at": entered or datetime.now(timezone.utc),
+            "author_name": (row.author_name or "").strip() or None,
+            "rating": None,
+            "location": None,
+            "trip_slug": None,
+            "photo_url": None,
+            "sort_order": 0,
+            "is_active": True,
+            "source": "tours",
+        })
+    return out
 
 
 def _drop_outdated(rows: list) -> list:
@@ -180,6 +247,8 @@ def _review_date_key(review: dict):
     year = int(review.get("year") or 0)
     if review.get("source") == "google":
         return (stamp if year else float("-inf"), stamp)
+    if review.get("source") == "tours":  # no review date: the date it was entered
+        return (stamp, stamp)
     if year <= 0:
         return (float("-inf"), stamp)
     month = _MONTHS.get(str(review.get("month") or "").strip().lower().rstrip("."), 0) or 1
