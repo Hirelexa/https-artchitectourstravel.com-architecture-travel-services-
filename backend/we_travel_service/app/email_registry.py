@@ -213,6 +213,23 @@ _add(Template(
                "<p>Bonjour {first_name},</p><p>Merci d'avoir contacté Artchitectours. Nous avons bien reçu votre demande et l'un de nos architectes vous répondra sous 24 à 48 heures (du lundi au vendredi).</p><p>L'équipe Artchitectours</p>"),
     },
 ))
+# Client feedback 02/12 §1.3: the Club membership form is the only way to get
+# the Artchitectours Passport (no separate passport form) — say so on joining.
+_add(Template(
+    "club_application_confirmation", "Club membership — application received", "Contact form & newsletter", "customer",
+    "Someone sends the Architecture Trips Club membership form (Club page of the Trips website).",
+    "Confirms we received the Club application and that the Artchitectours Passport is included with the membership.",
+    ["first_name"],
+    dict(_SAMPLE_COMMON),
+    {
+        "en": ("We've received your Architecture Trips Club application, {first_name}",
+               "<p>Hi {first_name},</p><p>Thank you for applying to join the Architecture Trips Club. We have received your application and our team will review it within 48 hours (Monday to Friday).</p><p>Your Artchitectours Passport is included with your membership: we will send it to you by email with your welcome to the Club. Every trip or guided tour you book with us adds a stamp, and your stamps unlock discounts on your next trips and tours.</p><p>The Artchitectours team</p>"),
+        "es": ("Hemos recibido tu solicitud al Architecture Trips Club, {first_name}",
+               "<p>Hola {first_name}:</p><p>Gracias por solicitar tu ingreso en el Architecture Trips Club. Hemos recibido tu solicitud y nuestro equipo la revisará en 48 horas (de lunes a viernes).</p><p>Tu Pasaporte Artchitectours está incluido en la membresía: te lo enviaremos por email junto con tu bienvenida al Club. Cada viaje o visita guiada que reserves con nosotros suma un sello, y tus sellos te dan descuentos en tus próximos viajes y visitas.</p><p>El equipo de Artchitectours</p>"),
+        "fr": ("Nous avons bien reçu votre demande d'adhésion à l'Architecture Trips Club, {first_name}",
+               "<p>Bonjour {first_name},</p><p>Merci pour votre demande d'adhésion à l'Architecture Trips Club. Nous l'avons bien reçue et notre équipe l'examinera sous 48 heures (du lundi au vendredi).</p><p>Votre Passeport Artchitectours est inclus dans l'adhésion : nous vous l'enverrons par e-mail avec votre bienvenue au Club. Chaque voyage ou visite guidée réservé avec nous vous donne un tampon, et vos tampons débloquent des réductions sur vos prochains voyages et visites.</p><p>L'équipe Artchitectours</p>"),
+    },
+))
 _add(Template(
     "contact_team_notification", "Contact form — notification to the team", "Contact form & newsletter", "team",
     "Someone sends the contact form. Sent to the team addresses set in Admin → Company & email settings (default info@artchitectours.com).",

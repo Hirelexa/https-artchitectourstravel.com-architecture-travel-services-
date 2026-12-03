@@ -91,7 +91,8 @@ def find_contact_by_email(db: Session, email: Optional[str]) -> Optional[models.
         return None
     return (
         db.query(models.Contact)
-        .filter(func.lower(models.Contact.email) == email)
+        # lower(btrim(email)): the key of uq_we_travel_contacts_email_ci (02/12).
+        .filter(func.lower(func.trim(models.Contact.email)) == email)
         .order_by(models.Contact.created_at.asc())
         .first()
     )

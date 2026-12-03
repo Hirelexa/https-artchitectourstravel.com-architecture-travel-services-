@@ -54,7 +54,9 @@ def test_new_templates_are_listed_and_preview(key, lang):
 def test_list_includes_the_new_templates():
     keys = {row["key"] for row in reg.list_templates(BrokenDB())}
     assert set(NEW_KEYS) <= keys
-    assert len(keys) == 24
+    # 02/12 §1.3: Club applications get their own confirmation (Passport included).
+    assert "club_application_confirmation" in keys
+    assert len(keys) == 25
 
 
 def _booking(**kw):

@@ -89,6 +89,8 @@ class ItineraryDocStatus(str, enum.Enum):
 class User(Base):
     __tablename__ = "users"
     id              = Column(String, primary_key=True, default=generate_uuid)
+    # Unique as stored AND ignoring case/blanks since 02/12
+    # (uq_we_travel_users_email_ci, unique_constraints_021226.py).
     email           = Column(String, unique=True, index=True)
     hashed_password = Column(String)
     full_name       = Column(String, nullable=True)
@@ -125,6 +127,8 @@ class Contact(Base):
     crm_contact_id = Column(String, unique=True, nullable=True)
     first_name     = Column(String, index=True)
     last_name      = Column(String, index=True)
+    # One CRM contact per email, ignoring case/blanks (02/12 partial unique
+    # index uq_we_travel_contacts_email_ci; contacts without email allowed).
     email          = Column(String, index=True)
     phone          = Column(String, nullable=True)
     landline_phone = Column(String, nullable=True)
@@ -252,6 +256,8 @@ class Destination(Base):
 class Trip(Base):
     __tablename__ = "trips"
     id             = Column(String, primary_key=True, default=generate_uuid)
+    # Trip ID: unique as typed (ix_we_travel_trips_trip_ref) and ignoring
+    # case/blanks (uq_we_travel_trips_trip_ref_ci, 02/12) — TripCRUD.trip_ref_owner.
     trip_ref       = Column(String, nullable=True, unique=True, index=True)
     title          = Column(String)
     destination    = Column(String)
@@ -472,7 +478,9 @@ class Booking(Base):
 class BookingParticipant(Base):
     __tablename__ = "booking_participants"
     id              = Column(String, primary_key=True, default=generate_uuid)
-    booking_id      = Column(String, ForeignKey("bookings.id"))
+    # NOT NULL since 02/12 (unique_constraints_021226.PLANNED_NOT_NULL; the
+    # migration only applies it when no traveller row lacks a booking).
+    booking_id      = Column(String, ForeignKey("bookings.id"), nullable=False)
     first_name      = Column(String)
     last_name       = Column(String)
     passport_number = Column(String, nullable=True)
@@ -528,6 +536,7 @@ class Payment(Base):
     receipt_url                = Column(String, nullable=True)
     refund_status              = Column(String, default="none")
     refunded_amount            = Column(Float, default=0.0)
+    # Unique when set (uq_we_travel_payments_idempotency_key, 02/12).
     idempotency_key            = Column(String, nullable=True, index=True)
     customer_name              = Column(String, nullable=True)
     customer_email             = Column(String, nullable=True)
@@ -687,6 +696,7 @@ class Invoice(Base):
 class Discount(Base):
     __tablename__ = "discounts"
     id         = Column(String, primary_key=True, default=generate_uuid)
+    # Unique as typed and ignoring case/blanks (uq_we_travel_discounts_code_ci, 02/12).
     code       = Column(String, unique=True)
     type       = Column(String)  # "percent" | "amount"
     value      = Column(Float)
@@ -1863,6 +1873,7 @@ class MOTBooking(Base):
     __tablename__ = "mot_bookings"
 
     id                     = Column(String, primary_key=True, default=generate_uuid)
+    # MOT-XXXXXX, unique when set (uq_we_travel_mot_bookings_reference, 02/12).
     reference              = Column(String, index=True, nullable=True)
     config_id              = Column(String, ForeignKey("mot_trip_configs.id", ondelete="SET NULL"), nullable=True, index=True)
     quote_id               = Column(String, ForeignKey("mot_price_quotes.id", ondelete="SET NULL"), nullable=True)

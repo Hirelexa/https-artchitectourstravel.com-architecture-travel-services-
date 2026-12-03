@@ -33,7 +33,24 @@ def _section_media_urls(image_url, media_json) -> set:
 class UserCRUD:
     @staticmethod
     def get_by_email(db: Session, email: str) -> Optional[models.User]:
-        return db.query(models.User).filter(models.User.email == email).first()
+        # Unique 02/12: one account per email ignoring case / blanks
+        # (uq_we_travel_users_email_ci). The exact match wins; "Ana@X.com"
+        # then finds the account stored as "ana@x.com" (and vice versa), so
+        # register / invite / public booking never try to insert a duplicate.
+        if not email:
+            return None
+        exact = db.query(models.User).filter(models.User.email == email).first()
+        if exact is not None:
+            return exact
+        key = email.strip().lower()
+        if not key:
+            return None
+        return (
+            db.query(models.User)
+            .filter(func.lower(func.trim(models.User.email)) == key)
+            .order_by(models.User.created_at.asc())
+            .first()
+        )
 
     @staticmethod
     def get_by_id(db: Session, user_id: str) -> Optional[models.User]:
@@ -208,10 +225,28 @@ class ContactCRUD:
         return db.query(models.Contact).filter(models.Contact.crm_contact_id == crm_contact_id).first()
 
     @staticmethod
+    def _email_taken(db: Session, exc: IntegrityError, email: Optional[str]):
+        """409 for the uq_we_travel_contacts_email_ci race (two creates of
+        the same email at once); any other integrity error is re-raised."""
+        from fastapi import HTTPException
+        from .unique_constraints_021226 import violated_constraint
+
+        if violated_constraint(exc) == "uq_we_travel_contacts_email_ci":
+            return HTTPException(status_code=409, detail=f"A contact with the email {email} already exists")
+        return None
+
+    @staticmethod
     def create(db: Session, contact: schemas.ContactCreate) -> models.Contact:
         db_contact = models.Contact(**contact.model_dump())
         db.add(db_contact)
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError as exc:
+            db.rollback()
+            conflict = ContactCRUD._email_taken(db, exc, db_contact.email)
+            if conflict is not None:
+                raise conflict
+            raise
         db.refresh(db_contact)
         return db_contact
 
@@ -219,7 +254,14 @@ class ContactCRUD:
     def update(db: Session, contact: models.Contact, data: dict) -> models.Contact:
         for k, v in data.items():
             setattr(contact, k, v)
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError as exc:
+            db.rollback()
+            conflict = ContactCRUD._email_taken(db, exc, data.get("email"))
+            if conflict is not None:
+                raise conflict
+            raise
         db.refresh(contact)
         return contact
 
@@ -978,6 +1020,15 @@ class ResourceCRUD:
 # ════════════════════════════════════════
 #  TRIP
 # ════════════════════════════════════════
+def _is_unique_violation(exc: BaseException) -> bool:
+    """True for a UNIQUE violation (PostgreSQL 23505, or SQLite in tests);
+    other integrity errors (NOT NULL, FK) must not be reported as "already used"."""
+    orig = getattr(exc, "orig", None)
+    if getattr(orig, "pgcode", None) == "23505":
+        return True
+    return "unique" in str(orig or exc).lower()
+
+
 class TripCRUD:
     @staticmethod
     def _complete_if_past(db: Session, trip: models.Trip) -> models.Trip:
@@ -1010,7 +1061,9 @@ class TripCRUD:
     # trimmed, unique (case-insensitive). Empty on create → generated.
     @staticmethod
     def trip_ref_owner(db: Session, ref: str, exclude_id: Optional[str] = None) -> Optional[models.Trip]:
-        q = db.query(models.Trip).filter(func.lower(models.Trip.trip_ref) == ref.lower())
+        # Same key as the unique index uq_we_travel_trips_trip_ref_ci (02/12):
+        # lower(btrim(trip_ref)), so the 409 check and the database agree.
+        q = db.query(models.Trip).filter(func.lower(func.trim(models.Trip.trip_ref)) == ref.strip().lower())
         if exclude_id:
             q = q.filter(models.Trip.id != exclude_id)
         return q.first()
@@ -1102,12 +1155,16 @@ class TripCRUD:
         db.add(db_trip)
         try:
             db.commit()
-        except IntegrityError:
+        except IntegrityError as exc:
             db.rollback()
+            if not _is_unique_violation(exc):
+                raise  # e.g. a missing required value: not a "Trip ID / URL taken" case
             owner = TripCRUD.trip_ref_owner(db, data["trip_ref"])
             if owner is not None:
                 raise TripCRUD.trip_ref_taken_error(data["trip_ref"], owner)
-            raise
+            # Unique slug (model: unique=True; index ensured 02/12) — never a bare 500.
+            from fastapi import HTTPException
+            raise HTTPException(status_code=409, detail="This trip could not be saved: a unique value (Trip ID or URL) is already used by another trip.")
         db.refresh(db_trip)
         return db_trip
 
@@ -1142,9 +1199,11 @@ class TripCRUD:
                 setattr(trip, k, v)
         try:
             db.commit()
-        except IntegrityError:
+        except IntegrityError as exc:
             # Unique trip_ref / slug race — never a bare 500 (platform tests 25/11 #1.4).
             db.rollback()
+            if not _is_unique_violation(exc):
+                raise
             ref = data.get("trip_ref")
             from fastapi import HTTPException
             if ref:
@@ -2189,7 +2248,18 @@ class VirtualCardCRUD:
 class DiscountCRUD:
     @staticmethod
     def get_by_code(db: Session, code: str) -> Optional[models.Discount]:
-        return db.query(models.Discount).filter(models.Discount.code == code).first()
+        # Unique 02/12: codes are unique ignoring case / blanks
+        # (uq_we_travel_discounts_code_ci) — customers type them in any case
+        # (MOT already matched them case-insensitively). Exact match wins.
+        if not code:
+            return None
+        exact = db.query(models.Discount).filter(models.Discount.code == code).first()
+        if exact is not None:
+            return exact
+        key = code.strip().lower()
+        if not key:
+            return None
+        return db.query(models.Discount).filter(func.lower(func.trim(models.Discount.code)) == key).first()
 
     @staticmethod
     def get_by_id(db: Session, discount_id: str) -> Optional[models.Discount]:
@@ -2199,7 +2269,17 @@ class DiscountCRUD:
     def create(db: Session, data: dict) -> models.Discount:
         discount = models.Discount(**data)
         db.add(discount)
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError as exc:
+            # Same code created twice at once (unique code index) — 400 like
+            # the "Discount code already exists" pre-check of both routers.
+            db.rollback()
+            from .unique_constraints_021226 import violated_constraint
+            if "code" not in (violated_constraint(exc) or ""):
+                raise
+            from fastapi import HTTPException
+            raise HTTPException(status_code=400, detail="Discount code already exists")
         db.refresh(discount)
         return discount
 

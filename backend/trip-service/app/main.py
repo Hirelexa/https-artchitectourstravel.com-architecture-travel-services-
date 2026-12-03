@@ -15,6 +15,7 @@ import time
 
 from fastapi import BackgroundTasks, FastAPI, Depends, HTTPException, Header, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from backend.database import init_db, get_db, SessionLocal
 from . import schemas, crud, wetravel
@@ -410,11 +411,16 @@ def _sync_inquiry_contact(db: Session, inquiry, inquiry_in, source: str) -> None
         # the minimum the marketing platform needs is a durable tag plus its
         # own trigger, distinct from a generic inquiry.
         is_passport = "passport" in (inquiry_in.inquiryType or "").lower()
-        if is_passport:
+        # Unique 02/12: a Club application is linked to its contact
+        # (inquiry.brevo_contact_id) and tagged, so Club applicants can be
+        # listed/segmented in the CRM; the 409 rule keeps it to one per email.
+        is_club = crud.is_club_application(inquiry_in.inquiryType, inquiry_in.destination)
+        new_tags = (["passport_member"] if is_passport else []) + (["club_applicant"] if is_club else [])
+        if new_tags:
             tags = list(resolved.contact.tags or [])
-            if "passport_member" not in tags:
-                tags.append("passport_member")
-                resolved.contact.tags = tags
+            missing_tags = [t for t in new_tags if t not in tags]
+            if missing_tags:
+                resolved.contact.tags = tags + missing_tags
                 db.commit()
 
         automation_bus.emit(db, brevo_models.AutomationTriggerType.INQUIRY_CREATED, contact_id_to_member)
@@ -428,6 +434,16 @@ def _sync_inquiry_contact(db: Session, inquiry, inquiry_in, source: str) -> None
 
 
 
+def _club_already_registered(admin: bool = False) -> HTTPException:
+    """409 for a second Architecture Trips Club application of the same email.
+    Public contract: {"detail": {"code": "club_already_registered", "message": ...}}.
+    The admin edit form shows `detail` as text, so it gets the message only."""
+    from backend.we_travel_service.app.unique_constraints_021226 import CLUB_ALREADY_REGISTERED
+
+    detail = CLUB_ALREADY_REGISTERED["message"] if admin else dict(CLUB_ALREADY_REGISTERED)
+    return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
+
+
 @app.post("/api/v1/trip/inquiries", response_model=schemas.InquiryResponseSchema, status_code=status.HTTP_201_CREATED)
 def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, request: Request, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     if _inquiry_rate_limited(_client_ip(request)):
@@ -435,7 +451,21 @@ def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, request: Request, ba
     # Forms with the reCAPTCHA widget send a token; forms without one are unaffected.
     if inquiry_in.recaptchaToken is not None and not _verify_recaptcha(inquiry_in.recaptchaToken):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="recaptcha_failed")
-    inquiry = crud.create_inquiry(db, inquiry_in, source="Trips Portal Inquiry")
+    # Unique 02/12 (client feedback 1.6): one Architecture Trips Club
+    # application per email (any case / blanks). Checked BEFORE anything is
+    # written, so a repeat has no side effects: no inquiry, no emails, no
+    # CRM/Brevo sync, no webhook. The partial unique index
+    # uq_trip_inquiries_club_email_ci backs it up against simultaneous submits.
+    is_club = crud.is_club_application(inquiry_in.inquiryType, inquiry_in.destination)
+    if is_club and crud.club_application_for_email(db, inquiry_in.email) is not None:
+        raise _club_already_registered()
+    try:
+        inquiry = crud.create_inquiry(db, inquiry_in, source="Trips Portal Inquiry")
+    except IntegrityError as exc:
+        db.rollback()
+        if is_club and crud.is_club_unique_violation(exc):
+            raise _club_already_registered()
+        raise
 
     # cf261126 contact-data: keep the admin-added form fields on the inquiry
     # too, structured ({"fields": {key: value}}), not only inside the message.
@@ -731,7 +761,30 @@ def update_inquiry(
     inquiry = crud.get_inquiry_by_id(db, inquiry_id)
     if not inquiry:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Inquiry not found")
-    inquiry = crud.update_inquiry(db, inquiry, data)
+    # Unique 02/12: an edit must not create a second Club application for an
+    # email (new email / type / destination checked as they will be stored).
+    # Edits that keep the row's Club identity (status, notes...) are never
+    # blocked, even for duplicates that predate the rule.
+    changes = data.model_dump(exclude_unset=True)
+    new_email = changes.get("email") or inquiry.email
+    new_type = changes["inquiryType"] if "inquiryType" in changes else inquiry.inquiry_type
+    new_destination = changes["destination"] if "destination" in changes else inquiry.destination
+    becomes_club = crud.is_club_application(new_type, new_destination)
+    identity_changed = (
+        not crud.is_club_application(inquiry.inquiry_type, inquiry.destination)
+        or (new_email or "").strip().lower() != (inquiry.email or "").strip().lower()
+    )
+    if becomes_club and identity_changed and crud.club_application_for_email(
+        db, new_email, exclude_id=inquiry.id
+    ) is not None:
+        raise _club_already_registered(admin=True)
+    try:
+        inquiry = crud.update_inquiry(db, inquiry, data)
+    except IntegrityError as exc:
+        db.rollback()
+        if crud.is_club_unique_violation(exc):
+            raise _club_already_registered(admin=True)
+        raise
 
     # Keep the linked marketing/CRM Contact in sync with admin edits to the
     # inquiry. Mirrors the resolve_or_create_contact() call in create_inquiry():

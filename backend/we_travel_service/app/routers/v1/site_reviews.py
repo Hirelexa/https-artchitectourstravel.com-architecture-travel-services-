@@ -1,16 +1,28 @@
+import re
+import time
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from typing import List, Optional
 
+from ...config import settings
 from ...db_config import get_db
 from ... import schemas
 from ...crud import SiteReviewCRUD
-from ...middleware.auth import get_current_user, get_optional_user
+from ...middleware.auth import get_current_user, get_optional_user, require_staff
 from ...models import User
 from ...realtime.publisher import enqueue_and_broadcast
-from ...utils.google_reviews import fetch_google_reviews
+from ...utils.google_reviews import fetch_google_reviews, fetch_google_summary, google_status
 
 router = APIRouter()
+
+# "Don't show outdated reviews when newer ones exist" (client feedback 02/12
+# §1.1): with REVIEWS_MAX_AGE_YEARS set, older reviews are hidden only if at
+# least this many newer ones remain — the cut-off never empties the section.
+MIN_RECENT_REVIEWS = 3
+_MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July",
+                "August", "September", "October", "November", "December")
 
 
 def _site_review_event_payload(review) -> dict:
@@ -22,10 +34,10 @@ def _site_review_event_payload(review) -> dict:
     }
 
 
-# Public — the trips website fetches these unauthenticated. Prefers live
-# Google reviews (see utils/google_reviews.py) when GOOGLE_PLACES_API_KEY /
-# GOOGLE_PLACE_ID are configured; otherwise falls back to the manually
-# entered SiteReview list below, exactly as before.
+# Public — the trips website fetches these unauthenticated: the reviews entered
+# in Admin → Content → Reviews merged with live Google reviews when Google is
+# configured (utils/google_reviews.py: Business Profile API = all reviews,
+# Places API = max 5–10).
 def _review_dict(r) -> dict:
     return {
         "id": r.id,
@@ -54,49 +66,89 @@ def list_site_reviews(
     db: Session = Depends(get_db),
     viewer: Optional[User] = Depends(get_optional_user),
 ):
-    """Reviews carousel (client feedback 02/11 #14): the reviews entered in
-    Admin → Content → Reviews (active ones, in the admin's order), followed by
-    live Google reviews when GOOGLE_PLACES_API_KEY / GOOGLE_PLACE_ID are set.
-    ``include_inactive=true`` (admin list) also returns hidden reviews and
-    skips Google/translation."""
+    """Reviews carousel (client feedback 02/11 #14, 02/12 §1.1–1.2): the
+    active reviews entered in Admin → Content → Reviews and the live Google
+    reviews (when configured) as ONE list, no cap.
+
+    Order (Admin → Company & email settings → Reviews order):
+    * "newest" (default) — everything by the real review date, newest first:
+      Google reviews by their Google timestamp, admin reviews by their month /
+      year (start of that month, so a verified review of the same month comes
+      first; reviews without a date last). With REVIEWS_MAX_AGE_YEARS > 0,
+      reviews older than that are dropped when ≥ MIN_RECENT_REVIEWS newer ones
+      remain.
+    * "manual" — the admin's drag-and-drop order, then Google reviews newest
+      first (they can't be reordered in the admin).
+
+    Google reviews carry ``source: "google"``, their date as ``created_at`` and
+    as ``month`` / ``year`` (English month name, like the admin's own), so every
+    card shows a real date. A Google review whose text is already one of the
+    admin's reviews is not shown twice. ``include_inactive=true`` (admin list)
+    returns the stored reviews only, hidden ones included, without Google."""
     include_inactive = include_inactive and viewer is not None  # hidden reviews: admin only
     reviews = SiteReviewCRUD.get_all(db, skip=skip, limit=limit, include_inactive=include_inactive)
     out = [_review_dict(r) for r in reviews]
     if include_inactive:
         return out
-    # Website order (Admin → Company & email settings → Reviews order):
-    # newest first by review date (default) or the admin's manual order.
     from ...site_settings import get_setting
 
-    if get_setting(db, "reviews").get("order") != "manual":
-        out.sort(key=_review_date_key, reverse=True)
-    if lang:
+    manual_order = get_setting(db, "reviews").get("order") == "manual"
+    # A Google review the admin also typed in (same text) is shown once — the
+    # admin's copy, which carries the trip; very short texts are never merged.
+    known = {key for key in (_text_key(r["content"]) for r in out) if len(key) >= 30}
+    google = [
+        g for g in (_google_review_dict(r) for r in (fetch_google_reviews() or []))
+        if _text_key(g["content"]) not in known
+    ]
+    google.sort(key=_review_date_key, reverse=True)
+    if manual_order:
+        merged = out + google
+    else:
+        merged = _drop_outdated(sorted(out + google, key=_review_date_key, reverse=True))
+    if lang:  # admin reviews only — Google reviews stay in the reviewer's words
         from ...utils.translator import translate_text
-        for data in out:
-            data["trip_title"] = translate_text(db, data["trip_title"], lang)
-            data["month"] = translate_text(db, data["month"], lang)
-            data["content"] = translate_text(db, data["content"], lang)
-    google_reviews = fetch_google_reviews()
-    if google_reviews:
-        from datetime import datetime, timezone
-        for i, r in enumerate(google_reviews):
-            created_at = (
-                datetime.fromtimestamp(r["created_at"], tz=timezone.utc)
-                if r.get("created_at")
-                else datetime.now(timezone.utc)
-            )
-            out.append({
-                "id": f"google-{i}",
-                "trip_title": None,
-                "month": None,
-                "year": None,
-                "content": r["content"],
-                "created_at": created_at,
-                "author_name": r["author_name"],
-                "rating": r.get("rating"),
-                "source": "google",
-            })
-    return out
+        for data in merged:
+            if data["source"] == "manual":
+                data["trip_title"] = translate_text(db, data["trip_title"], lang)
+                data["month"] = translate_text(db, data["month"], lang)
+                data["content"] = translate_text(db, data["content"], lang)
+    return merged
+
+
+def _google_review_dict(r: dict) -> dict:
+    stamp = r.get("created_at")
+    when = datetime.fromtimestamp(stamp, tz=timezone.utc) if stamp else None
+    return {
+        "id": r["id"],
+        "trip_title": None,
+        "month": _MONTH_NAMES[when.month - 1] if when else None,
+        "year": when.year if when else None,
+        "content": r["content"],
+        # The review's own date (schema needs a value: undated → now, but the
+        # sort key below treats it as undated).
+        "created_at": when or datetime.now(timezone.utc),
+        "author_name": r.get("author_name"),
+        "rating": r.get("rating"),
+        "location": None,
+        "trip_slug": None,
+        "photo_url": None,
+        "sort_order": 0,
+        "is_active": True,
+        "source": "google",
+    }
+
+
+def _text_key(text: Optional[str]) -> str:
+    return re.sub(r"[\W_]+", " ", (text or "").lower()).strip()[:160]
+
+
+def _drop_outdated(rows: list) -> list:
+    years = settings.REVIEWS_MAX_AGE_YEARS or 0
+    if years <= 0:
+        return rows
+    cutoff = time.time() - years * 365.25 * 86400
+    recent = [r for r in rows if _review_date_key(r)[0] >= cutoff]
+    return recent if len(recent) >= MIN_RECENT_REVIEWS else rows
 
 
 _MONTHS = {
@@ -118,32 +170,79 @@ _MONTHS = {
 
 
 def _review_date_key(review: dict):
-    """(year, month, created) for "newest first"; unknown dates sort last."""
-    year = review.get("year") or 0
-    month = _MONTHS.get(str(review.get("month") or "").strip().lower().rstrip("."), 0)
+    """(review date, entry date) as epoch seconds for "newest first".
+
+    Google reviews: their exact Google timestamp. Admin reviews: the first day
+    of their month / year (January when only the year is known). Unknown
+    dates sort last; ties keep the entry date (newest entered first)."""
     created = review.get("created_at")
-    stamp = created.timestamp() if hasattr(created, "timestamp") else 0
-    return (int(year or 0), month, stamp)
+    stamp = created.timestamp() if hasattr(created, "timestamp") else 0.0
+    year = int(review.get("year") or 0)
+    if review.get("source") == "google":
+        return (stamp if year else float("-inf"), stamp)
+    if year <= 0:
+        return (float("-inf"), stamp)
+    month = _MONTHS.get(str(review.get("month") or "").strip().lower().rstrip("."), 0) or 1
+    try:
+        when = datetime(year, month, 1, tzinfo=timezone.utc).timestamp()
+    except (ValueError, OverflowError, OSError):
+        when = float("-inf")
+    return (when, stamp)
 
 
 @router.get("/summary")
 def site_reviews_summary(db: Session = Depends(get_db)):
     """Google rating, total number of reviews and listing link for the Reviews
-    box (client feedback 27/10 #6.3). Live from Google Places (cached daily)
-    when GOOGLE_PLACES_API_KEY / GOOGLE_PLACE_ID are set; otherwise the figures
-    entered in Admin → Content → About page → "Google reviews box"."""
-    from ...utils.google_reviews import fetch_google_summary
+    box (client feedback 27/10 #6.3, 02/12 §1.2). Live from the same Google
+    source as the reviews list (Business Profile API, else Places API; cached)
+    when configured — Google's real total, rating-only reviews included;
+    otherwise the figures entered in Admin → Content → About page → "Google
+    reviews box". ``api`` says which Google API answered (null for manual)."""
     from ... import models
 
     live = fetch_google_summary()
+    manual = _manual_summary(db, models)
     if live and live.get("total"):
-        return {**live, "source": "google"}
-    row = (
-        db.query(models.CmsSection)
-        .join(models.CmsPage, models.CmsPage.id == models.CmsSection.page_id)
-        .filter(models.CmsPage.slug == "about", models.CmsSection.section_key == "reviews_summary")
-        .first()
-    )
+        return {
+            "rating": live.get("rating"),
+            "total": live.get("total"),
+            # The admin's link (e.g. the profile's review page) wins over the
+            # generic Maps link; Business Profile returns no link at all.
+            "url": manual["url"] or live.get("url") or _DEFAULT_GOOGLE_URL,
+            "source": "google",
+            "api": live.get("api"),
+        }
+    return {
+        "rating": manual["rating"],
+        "total": manual["total"],
+        "url": manual["url"] or _DEFAULT_GOOGLE_URL,
+        "source": "manual" if (manual["rating"] or manual["total"]) else "none",
+        "api": None,
+    }
+
+
+_DEFAULT_GOOGLE_URL = "https://www.google.com/maps/search/?api=1&query=Artchitectours"
+
+
+@router.get("/google-status")
+def site_reviews_google_status(current_user: User = Depends(require_staff)):
+    """Admin: is Google connected, which API is live, how many reviews it
+    returned and the last error (Admin → Content → Reviews)."""
+    return google_status()
+
+
+def _manual_summary(db: Session, models) -> dict:
+    """Admin → Content → About page → "Google reviews box" figures."""
+    try:
+        row = (
+            db.query(models.CmsSection)
+            .join(models.CmsPage, models.CmsPage.id == models.CmsSection.page_id)
+            .filter(models.CmsPage.slug == "about", models.CmsSection.section_key == "reviews_summary")
+            .first()
+        )
+    except Exception:  # noqa: BLE001 — CMS tables unavailable: no manual figures
+        db.rollback()
+        row = None
     rating = total = url = None
     if row is not None:
         try:
@@ -153,12 +252,7 @@ def site_reviews_summary(db: Session = Depends(get_db)):
         digits = "".join(ch for ch in str(row.subtitle or "") if ch.isdigit())
         total = int(digits) if digits else None
         url = (row.body or "").strip() or None
-    return {
-        "rating": rating,
-        "total": total,
-        "url": url or "https://www.google.com/maps/search/?api=1&query=Artchitectours",
-        "source": "manual" if (rating or total) else "none",
-    }
+    return {"rating": rating, "total": total, "url": url}
 
 
 @router.post("/bulk")

@@ -64,8 +64,14 @@ def _upsert_we_travel_contact(
 ) -> tuple[str, bool]:
     """Upsert we_travel.contacts by email. Never downgrades an existing
     CUSTOMER back to LEAD. Returns (contact_id, created)."""
+    # Unique 02/12: matched like uq_we_travel_contacts_email_ci
+    # (lower(btrim(email))) so a contact imported as "Ana@X.com" is found for
+    # "ana@x.com" instead of getting a duplicate; oldest row first.
     existing = db.execute(
-        text("SELECT id, status FROM we_travel.contacts WHERE email = :email"),
+        text(
+            "SELECT id, status FROM we_travel.contacts WHERE lower(btrim(email)) = :email "
+            "ORDER BY (email = :email) DESC, created_at ASC NULLS LAST LIMIT 1"
+        ),
         {"email": email},
     ).fetchone()
 
@@ -134,7 +140,16 @@ def resolve_or_create_contact(
             db, email, first_name, last_name, phone, source or "Website"
         )
 
+    # Unique 02/12: case-insensitive like uq_brevo_contacts_email_ci; an
+    # exact (already lower-case) match wins over an older mixed-case row.
     contact = db.query(models.Contact).filter(models.Contact.email == email).first()
+    if contact is None:
+        contact = (
+            db.query(models.Contact)
+            .filter(func.lower(func.trim(models.Contact.email)) == email)
+            .order_by(models.Contact.created_at.asc())
+            .first()
+        )
     brevo_created = contact is None
 
     merged_attributes = dict(contact.attributes or {}) if contact else {}

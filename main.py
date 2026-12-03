@@ -803,6 +803,18 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[Warning] Failed to initialize brevo_services database tables: {e}")
 
+    # Client feedback 02/12 §1.6 "unique, complete database": unique emails /
+    # references / Trip IDs and the UNIQUEs the models declare but older tables
+    # lack. Runs after EVERY create_all above (trip, tours, we_travel, brevo).
+    # Each rule is checked against the live data first and skipped with a
+    # warning when rows violate it — no row is ever changed (idempotent).
+    try:
+        from backend.we_travel_service.app.db_config import engine as _uq_engine
+        from backend.we_travel_service.app.unique_constraints_021226 import run_unique_constraints_migrations
+        run_unique_constraints_migrations(_uq_engine)
+    except Exception as _uq_err:
+        print(f"[Warning] Unique constraints 02/12 migration failed: {_uq_err}")
+
     # try:
     #     from backend.brevo_services.seed import seed_db as seed_brevo_db
     #     seed_brevo_db()

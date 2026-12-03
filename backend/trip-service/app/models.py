@@ -114,8 +114,14 @@ class TripInquiry(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     first_name = Column(String, nullable=False)
     last_name = Column(String, nullable=False)
+    # Unique 02/12: one Club application per email — partial unique index
+    # uq_trip_inquiries_club_email_ci on lower(btrim(email)) WHERE the inquiry
+    # is a club application (unique_constraints_021226.py). Every other inquiry
+    # type may repeat for the same email.
     email = Column(String, nullable=False)
-    phone = Column(String, nullable=False)
+    # Nullable in the database since 02/11 (email-gated PDF leads have no
+    # phone; main.py drops the NOT NULL) — the model now says so too.
+    phone = Column(String, nullable=True)
     destination = Column(String, nullable=True)
     group_size = Column(Integer, nullable=True)
     inquiry_type = Column(String, nullable=False)
@@ -174,6 +180,9 @@ class NewsletterSubscription(Base):
     __table_args__ = {"schema": "trip"}
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    # Unique as typed (ix_trip_newsletter_subscriptions_email) AND, since
+    # 02/12, ignoring case/blanks (uq_trip_newsletter_email_ci, created by
+    # unique_constraints_021226.py): one subscription per email.
     email = Column(String, unique=True, index=True, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     # Form fields 01/12: who subscribed, in which language, from which form.

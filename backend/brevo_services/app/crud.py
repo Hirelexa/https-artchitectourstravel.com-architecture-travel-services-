@@ -1,5 +1,6 @@
 from typing import Optional, List, Tuple
 from datetime import datetime, timezone
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from . import models, schemas
@@ -357,7 +358,15 @@ class ContactCRUD:
 
     @staticmethod
     def get_by_email(db: Session, email: str) -> Optional[models.Contact]:
-        return db.query(models.Contact).filter(models.Contact.email == email).first()
+        # Unique 02/12: one marketing contact per email ignoring case / blanks
+        # (uq_brevo_contacts_email_ci); the exact match wins.
+        if not email:
+            return None
+        exact = db.query(models.Contact).filter(models.Contact.email == email).first()
+        if exact is not None:
+            return exact
+        key = email.strip().lower()
+        return db.query(models.Contact).filter(func.lower(func.trim(models.Contact.email)) == key).first() if key else None
 
     @staticmethod
     def create(db: Session, data: schemas.ContactCreate) -> models.Contact:

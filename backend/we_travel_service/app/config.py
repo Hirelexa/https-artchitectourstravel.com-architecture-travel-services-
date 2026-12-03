@@ -105,11 +105,29 @@ class Settings(BaseSettings):
     # from the "new trip" newsletter email.
     TRIPS_SITE_URL: str = "http://localhost:8080"
 
-    # Google Reviews (Places API) — when both are set, the public reviews
-    # endpoint automatically shows live Google reviews instead of the
-    # manually-entered SiteReview fallback list.
+    # Google Reviews (utils/google_reviews.py) — live Google reviews are merged
+    # with the reviews entered in Admin → Content → Reviews, newest first.
+    # a) Places API: both values set → up to 5 reviews per request (Google's
+    #    cap); the legacy API is asked for the newest AND the most relevant 5,
+    #    so up to 10 distinct reviews, plus the real rating / total count.
     GOOGLE_PLACES_API_KEY: str = ""
     GOOGLE_PLACE_ID: str = ""
+    # b) Google Business Profile API — the only Google API that returns ALL the
+    #    reviews (paginated). Used instead of Places when account, location and
+    #    refresh token are set. Needs Business Profile API access approved for
+    #    the Cloud project and a refresh token granted by an owner/manager of the
+    #    profile (scope https://www.googleapis.com/auth/business.manage). The
+    #    OAuth client defaults to the CRM Gmail client (GOOGLE_CLIENT_ID /
+    #    GOOGLE_CLIENT_SECRET) when these two are blank.
+    GOOGLE_BUSINESS_ACCOUNT_ID: str = ""      # "123…" or "accounts/123…"
+    GOOGLE_BUSINESS_LOCATION_ID: str = ""     # "456…" or "locations/456…"
+    GOOGLE_BUSINESS_REFRESH_TOKEN: str = ""
+    GOOGLE_BUSINESS_CLIENT_ID: str = ""
+    GOOGLE_BUSINESS_CLIENT_SECRET: str = ""
+    # Reviews older than this many years are hidden from the website — only
+    # when at least 3 newer ones remain. 0 = off (default: today the site's
+    # only reviews are from 2020 and must not disappear).
+    REVIEWS_MAX_AGE_YEARS: int = 0
 
     # Uploads
     UPLOAD_DIR: str = "uploads"

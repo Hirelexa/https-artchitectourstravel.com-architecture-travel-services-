@@ -213,7 +213,9 @@ def _get_or_create_guest(
 ) -> models.User:
     """Customer record for a public booking (§10.1). Existing customers keep
     their data; only empty columns are filled in from the booking form."""
-    user = db.query(models.User).filter(models.User.email == email).first()
+    # Unique 02/12: case-insensitive like uq_we_travel_users_email_ci, so a
+    # returning customer typing "Ana@X.com" reuses their account (no duplicate).
+    user = crud_module.UserCRUD.get_by_email(db, email)
     if user:
         changed = False
         for attr, value in (("first_name", first_name), ("last_name", last_name), ("phone", phone), ("country", country), ("full_name", name)):
