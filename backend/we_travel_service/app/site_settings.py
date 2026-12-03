@@ -34,7 +34,9 @@ DEFAULTS: dict = {
     "notifications": {"teamEmails": ["info@artchitectours.com"]},
     # Payment / pre-departure reminders stay OFF until the client confirms.
     "reminders": {"paymentEnabled": False, "departureEnabled": False},
-    "reviews": {"order": "newest"},
+    # includeTourReviews (03/12): also show the Tours site testimonials
+    # (tours.reviews) in the trips Reviews section.
+    "reviews": {"order": "newest", "includeTourReviews": True},
     # Booking defaults (platform tests 25/11 #2.15): the lead time and the
     # cancellation table of the Booking conditions, prefilled on new trips and
     # "Make your own trip" trips, and shown on trip pages without their own policy.
@@ -127,7 +129,10 @@ def _validate(key: str, value: dict) -> dict:
     if key == "reminders":
         return {"paymentEnabled": bool(value.get("paymentEnabled")), "departureEnabled": bool(value.get("departureEnabled"))}
     if key == "reviews":
-        return {"order": "manual" if value.get("order") == "manual" else "newest"}
+        return {
+            "order": "manual" if value.get("order") == "manual" else "newest",
+            "includeTourReviews": value.get("includeTourReviews") is not False,
+        }
     if key == "booking":
         return normalize_booking(value)
     raise ValueError("Unknown setting")
