@@ -304,6 +304,64 @@ def _participant_row(p: PublicParticipant) -> dict:
     }
 
 
+def _find_bookable_trip(db: Session, ref: str) -> models.Trip | None:
+    """Trip a public booking refers to: its slug, its id, or a site slug that
+    contains the trip slug/id (the Tours site builds "title-id" when a trip has
+    no slug). Drafts are never bookable."""
+    ref = str(ref or "").strip()
+    if not ref:
+        return None
+    trip = db.query(models.Trip).filter(models.Trip.slug == ref).first()
+    if not trip:
+        trip = db.query(models.Trip).filter(models.Trip.id == ref).first()
+    if not trip:
+        for t in db.query(models.Trip).all():
+            if str(t.id) == ref or (t.slug and t.slug in ref):
+                trip = t
+                break
+    if not trip or trip.status == models.TripStatus.DRAFT:
+        return None
+    return trip
+
+
+_DATE_REFUSALS = {
+    "closed": ("date_closed", "This date is no longer available for this tour. Please choose another date."),
+    "not_scheduled": ("date_unavailable", "This tour does not run on the selected date. Please choose another date."),
+    "not_operating": ("date_unavailable", "This tour does not run on the selected date. Please choose another date."),
+}
+
+
+def _ensure_tour_date_open(trip_meta: dict, departure_date: str) -> None:
+    from ...tour_availability import day_status, parse_day
+    from ...next_departures import company_today
+
+    day = parse_day(departure_date)
+    if day is None:
+        return
+    # lead_days=0: the advance-notice rule is checked (and worded) separately.
+    status = day_status(trip_meta, day, company_today(), lead_days=0)
+    if status in _DATE_REFUSALS:
+        code, message = _DATE_REFUSALS[status]
+        raise HTTPException(status_code=409, detail={"code": code, "message": message, "date": day.isoformat()})
+
+
+@router.get("/availability/{trip_ref}")
+def get_tour_availability(trip_ref: str, db: Session = Depends(get_db)):
+    """Booking calendar rules of a tour, never cached (client feedback 04/12):
+    the Tours site booking modal reads them when it opens, so a date the admin
+    closes or opens shows up at once instead of after the site's catalogue cache
+    expires. Same rules as app/tour_availability.py."""
+    from fastapi.responses import JSONResponse
+    from ...tour_availability import public_rules
+    from ...next_departures import company_today
+
+    trip = _find_bookable_trip(db, trip_ref)
+    if not trip:
+        return JSONResponse(status_code=404, content={"detail": "Trip not found"})
+    rules = public_rules(crud_module._parse_trip_metadata(trip), company_today())
+    return JSONResponse(content=rules, headers={"Cache-Control": "no-store"})
+
+
 @router.post("", response_model=PublicBookingResponse, status_code=201)
 def create_public_booking(
     data: PublicBookingCreate,
@@ -315,15 +373,8 @@ def create_public_booking(
     from ...payment_method_guard import ensure_enabled
     ensure_enabled(db, data.paymentMethod)
 
-    trip = db.query(models.Trip).filter(models.Trip.slug == data.tripSlug).first()
+    trip = _find_bookable_trip(db, data.tripSlug)
     if not trip:
-        trip = db.query(models.Trip).filter(models.Trip.id == data.tripSlug).first()
-    if not trip:
-        for t in db.query(models.Trip).all():
-            if str(t.id) == str(data.tripSlug) or (t.slug and t.slug in str(data.tripSlug)):
-                trip = t
-                break
-    if not trip or trip.status == models.TripStatus.DRAFT:
         raise HTTPException(status_code=404, detail="Trip not found")
 
     # Platform tests 25/11: Catalogue trips (no dates, no prices) are offered on
@@ -337,6 +388,13 @@ def create_public_booking(
             status_code=409,
             detail="This trip is offered on request and cannot be booked online. Please send us an enquiry.",
         )
+
+    # Client feedback 04/12: the tour's booking calendar (Manage Tour → Dates &
+    # Schedule) — a date closed by the admin, or not offered by the weekly days /
+    # departure list, is refused even if the page the visitor booked from was
+    # stale. The advance-notice rule keeps its own 400 below.
+    if is_tour_booking and data.departureDate:
+        _ensure_tour_date_open(trip_meta, data.departureDate)
 
     tour = _get_or_create_tour(db, trip, data.travelers, data.tourId, data.departureDate)
 

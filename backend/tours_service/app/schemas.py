@@ -423,6 +423,9 @@ class InquiriesResponse(BaseModel):
 
 class ImageUploadResponse(BaseModel):
     url: str
+    # Videos only: still being converted to a web-playable MP4 in the
+    # background; the URL already works and switches to the converted file.
+    processing: bool = False
 
 
 # ---------------------------------------------------------------------------

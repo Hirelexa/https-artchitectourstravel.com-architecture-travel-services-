@@ -1587,6 +1587,16 @@ def delete_decoupled_field(db: Session, form_key: str, field_id: int) -> bool:
 # ---------------------------------------------------------------------------
 
 
+def upload_url(request, filename: str) -> str:
+    """Public URL of a file in uploads/. Behind the HTTPS proxy the app sees
+    plain http, which put http:// URLs in the CMS (mixed content on the sites,
+    client feedback 04/12) — the forwarded scheme wins."""
+    url = str(request.base_url) + "uploads/" + filename
+    if request.headers.get("x-forwarded-proto", "").split(",")[0].strip() == "https" and url.startswith("http://"):
+        url = "https://" + url[len("http://"):]
+    return url
+
+
 def upload_image(request, file_bytes: bytes, filename: str) -> str:
     import os
     import uuid
@@ -1598,16 +1608,5 @@ def upload_image(request, file_bytes: bytes, filename: str) -> str:
     full_path = os.path.join("uploads", unique_fn)
     with open(full_path, "wb") as f:
         f.write(file_bytes)
-    return str(request.base_url) + "uploads/" + unique_fn
-    if not ext:
-        ext = ".jpg"
-    unique_name = f"{uuid.uuid4().hex}{ext}"
-    upload_dir = "uploads"
-    os.makedirs(upload_dir, exist_ok=True)
-    file_path = os.path.join(upload_dir, unique_name)
-    with open(file_path, "wb") as f:
-        f.write(file_bytes)
-    host = request.headers.get("host", "localhost:8000")
-    proto = request.headers.get("x-forwarded-proto", "http")
-    return f"{proto}://{host}/uploads/{unique_name}"
+    return upload_url(request, unique_fn)
 
