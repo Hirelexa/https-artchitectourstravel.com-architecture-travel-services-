@@ -274,6 +274,9 @@ async def lifespan(app: FastAPI):
             db = SessionLocal()
             from .seed_cms_content import seed_tours_cms
             seed_tours_cms(db)
+            # Client feedback 2/12: shared city-page blocks (idempotent).
+            from .city_shared_blocks import seed_city_shared_blocks
+            seed_city_shared_blocks(db)
         except Exception as e:
             print(f"[Warning] Failed to seed Tours CMS sections: {e}")
         finally:
@@ -1209,6 +1212,14 @@ def delete_cms_form_field(form_key: str, field_id: int, db: Session = Depends(ge
 @app.post("/api/uploads/image", response_model=schemas.ImageUploadResponse)
 async def upload_image(request: Request, file: UploadFile = File(...)):
     content = await file.read()
-    url = crud.upload_image(request, content, file.filename or "upload")
+    filename = file.filename or "upload"
+    # Client feedback 04/12: CMS videos (hero videos, cover videos) are stored
+    # in a format every browser plays — see video_web.py. Runs off the event loop.
+    from . import video_web
+    if video_web.is_video_name(filename, file.content_type):
+        from starlette.concurrency import run_in_threadpool
+        stored = await run_in_threadpool(video_web.store_video, "uploads", content, filename)
+        return {"url": crud.upload_url(request, stored.filename), "processing": stored.processing}
+    url = crud.upload_image(request, content, filename)
     return {"url": url}
 

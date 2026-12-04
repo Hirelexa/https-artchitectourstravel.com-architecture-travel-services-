@@ -452,6 +452,20 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[Warning] Failed to seed tours CMS tour-packages page: {e}")
 
+    # Client feedback 2/12 (city pages §1.1): shared blocks of every city page —
+    # features, what makes our tours different, pros and cons, tips. Only fills
+    # missing/empty sections; Admin Portal edits are never overwritten.
+    try:
+        from backend.tours_service.app.db_config import SessionLocal as ToursSessionLocalShared
+        from backend.tours_service.app.city_shared_blocks import seed_city_shared_blocks
+        tours_db = ToursSessionLocalShared()
+        try:
+            seed_city_shared_blocks(tours_db)
+        finally:
+            tours_db.close()
+    except Exception as e:
+        print(f"[Warning] Failed to seed city-page shared blocks: {e}")
+
     try:
         from backend.tours_service.app.db_config import SessionLocal as ToursSessionLocal8
         from backend.tours_service.app.models import CmsPage as ToursCmsPage6, CmsSection as ToursCmsSection6
