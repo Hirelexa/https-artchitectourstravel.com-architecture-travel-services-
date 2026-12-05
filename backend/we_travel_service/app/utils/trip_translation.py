@@ -227,15 +227,35 @@ def regenerate_trip_translations(db: Session, trip: models.Trip,
 
 def regenerate_trip_translations_by_id(trip_id: str):
     """Background-task entrypoint: opens its own session (the request session is
-    gone by the time a BackgroundTask runs)."""
+    gone by the time a BackgroundTask runs). Used after publishing (client
+    feedback 05/12 #21: the trip is live before its ES/FR versions exist) and
+    after an edit made the stored versions stale. When every language succeeds
+    the trip's ``translations_ready`` flag is set; a failure leaves it as it was
+    (False right after a publish) and is logged. Returns the per-language
+    results, or None when the trip is gone / the run failed."""
     from ..db_config import SessionLocal
     db = SessionLocal()
     try:
         trip = db.query(models.Trip).filter(models.Trip.id == trip_id).first()
-        if trip:
-            regenerate_trip_translations(db, trip)
+        if not trip:
+            return None
+        results = regenerate_trip_translations(db, trip)
+        if results and all(results.values()):
+            trip.translations_ready = True
+            db.commit()
+        else:
+            failed = [lang for lang, ok in (results or {}).items() if not ok]
+            logger.warning("Trip %s published without stored translations for: %s "
+                           "(sites translate on the fly; retry with POST /trips/%s/translations)",
+                           trip_id, ", ".join(failed), trip_id)
+        return results
     except Exception as e:  # noqa: BLE001
         logger.error("Background trip translation failed for %s: %s", trip_id, e)
+        try:
+            db.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        return None
     finally:
         db.close()
 

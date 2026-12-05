@@ -170,8 +170,22 @@ class TripService:
         if link:
             data = data.model_copy(update=link)
         trip = TripCRUD.create(db, data)
+        # A trip now lives at /trips/{slug}: an old redirect from that path would
+        # hide it (client feedback 05/12 C4). Never breaks the create.
+        if trip.slug and not TripService._is_tour_metadata(trip.trip_metadata):
+            from . import url_redirects
+            url_redirects.safe_drop_redirect(db, url_redirects.trip_path(trip.slug))
         TripService._sync_departure_from_dates(db, trip)
         return trip
+
+    @staticmethod
+    def _is_tour_metadata(raw) -> bool:
+        if isinstance(raw, str):
+            try:
+                raw = json.loads(raw)
+            except (ValueError, TypeError):
+                return False
+        return isinstance(raw, dict) and str(raw.get("tripType") or "").strip().lower() == "tour"
 
     @staticmethod
     def _tour_city_link(db: Session, raw_meta, destination: Optional[str], destination_id: Optional[str]) -> Optional[dict]:
@@ -274,6 +288,7 @@ class TripService:
         if TripService._is_catalogue_metadata(data.get("trip_metadata")):
             data["start_date"] = None
             data["end_date"] = None
+        old_slug = trip.slug
         if "slug" in data and data["slug"]:
             target_slug = _slugify(data["slug"])
             slug = target_slug
@@ -291,8 +306,26 @@ class TripService:
         if link:
             data.update(link)
         trip = TripCRUD.update(db, trip, data)
+        TripService._redirect_old_slug(db, trip, old_slug)
         TripService._sync_departure_from_dates(db, trip)
         return trip
+
+    @staticmethod
+    def _redirect_old_slug(db: Session, trip: models.Trip, old_slug: Optional[str]) -> None:
+        """Slug change: /trips/{old} keeps working through a 301 to the new URL
+        (client feedback 05/12 C4, stored in CMS page ``url-redirects``). City
+        tours live on the Tours site, not under /trips: no redirect. Never
+        breaks the save — failures are logged (url_redirects.safe_*)."""
+        try:
+            new_slug = trip.slug
+            if not old_slug or not new_slug or new_slug == old_slug:
+                return
+            if str(_parse_trip_metadata(trip).get("tripType") or "").strip().lower() == "tour":
+                return
+            from . import url_redirects
+            url_redirects.safe_record_redirect(db, url_redirects.trip_path(old_slug), url_redirects.trip_path(new_slug))
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Trip %s slug redirect bookkeeping failed: %s", getattr(trip, "id", None), exc)
 
     @staticmethod
     def publish_trip(db: Session, trip_id: str) -> tuple[models.Trip, bool]:
@@ -303,7 +336,10 @@ class TripService:
         if not trip:
             raise HTTPException(status_code=404, detail="Trip not found")
         was_public = _is_public_trip(trip, _parse_trip_metadata(trip))
-        trip = TripCRUD.update(db, trip, {"status": models.TripStatus.UPCOMING})
+        # Live first (client feedback 05/12 #21); the ES/FR versions are
+        # (re)generated afterwards by the caller's background task, which sets
+        # translations_ready back to True once every language succeeded.
+        trip = TripCRUD.update(db, trip, {"status": models.TripStatus.UPCOMING, "translations_ready": False})
         should_notify = (not was_public) and _is_public_trip(trip, _parse_trip_metadata(trip)) and bool(trip.slug)
         return trip, should_notify
 

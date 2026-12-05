@@ -786,6 +786,18 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[Warning] Failed to seed we_travel CMS pages/remove sample payment links: {e}")
 
+    # Client feedback 05/12 (#9/#10): the ES/FR Trips menu sub-items had their
+    # URLs machine translated (/viajes/próximas-salidas, /haz tu propio viaje…).
+    # Copy to/hash/search from the English sub-menu by index and align each
+    # translation's link with the item's. Idempotent; logs only, never raises.
+    try:
+        from backend.we_travel_service.app.cms_json_translation import run_main_menu_repair
+        _menu_stats = run_main_menu_repair()
+        if _menu_stats and (_menu_stats.get("bodies_fixed") or _menu_stats.get("links_fixed")):
+            print(f"Trips menu URL repair applied: {_menu_stats}")
+    except Exception as e:
+        print(f"[Warning] Trips menu URL repair failed: {e}")
+
     # 4. Brevo Services Initialization
     try:
         from backend.brevo_services.app.db_config import (

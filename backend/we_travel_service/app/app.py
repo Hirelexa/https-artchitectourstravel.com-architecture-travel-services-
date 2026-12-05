@@ -250,6 +250,14 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[Warning] Unique constraints 02/12 migration failed: {e}")
 
+    # Client feedback 05/12 (#9/#10): repair machine-translated Trips menu URLs
+    # (same idempotent step as the root main.py lifespan; logs only).
+    try:
+        from .cms_json_translation import run_main_menu_repair
+        run_main_menu_repair()
+    except Exception as e:
+        print(f"[Warning] Trips menu URL repair failed: {e}")
+
     # Backfill latitude/longitude on destinations that predate those columns,
     # using the curated seed table. Destinations created after this point are
     # geocoded live in DestinationService.create_destination instead.
