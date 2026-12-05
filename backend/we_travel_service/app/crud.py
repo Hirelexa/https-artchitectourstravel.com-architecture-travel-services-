@@ -1506,6 +1506,31 @@ class ItineraryCRUD:
         return item
 
     @staticmethod
+    def reorder(db: Session, trip_id: str, ids: List[str]) -> List[models.Itinerary]:
+        """Drag & drop / arrows of the trip wizard's itinerary days (client 05/12,
+        Agathe "itinerary days"). `ids` = every day of the trip in its new order.
+
+        The day numbers already in use are handed out again in the new order, so
+        a programme that starts at 0 or has a gap keeps it; when they are not
+        usable (missing or duplicated numbers) the days become 1..n. One commit:
+        the days never end up half renumbered."""
+        days = (
+            db.query(models.Itinerary)
+            .filter(models.Itinerary.trip_id == trip_id)
+            .all()
+        )
+        by_id = {d.id: d for d in days}
+        if len(ids) != len(set(ids)) or set(ids) != set(by_id):
+            raise ValueError("Send every itinerary day of this trip exactly once.")
+        numbers = [d.day_number for d in days]
+        if any(n is None for n in numbers) or len(set(numbers)) != len(numbers):
+            numbers = list(range(1, len(days) + 1))
+        for number, day_id in zip(sorted(numbers), ids):
+            by_id[day_id].day_number = number
+        db.commit()
+        return ItineraryCRUD.get_by_trip(db, trip_id)
+
+    @staticmethod
     def delete(db: Session, item: models.Itinerary):
         db.delete(item)
         db.commit()

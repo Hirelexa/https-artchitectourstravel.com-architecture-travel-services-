@@ -363,6 +363,24 @@ def get_itinerary(trip_id: str, db: Session = Depends(get_db)):
     return ItineraryCRUD.get_by_trip(db, trip_id)
 
 
+@router.put("/{trip_id}/itinerary/reorder", response_model=List[schemas.ItineraryResponse])
+def reorder_itinerary_days(
+    trip_id: str,
+    data: schemas.ItineraryReorder,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_staff),
+):
+    """Itinerary days of the trip wizard in a new order (drag & drop or ↑/↓).
+    Declared before PUT /{trip_id}/itinerary/{itinerary_id} so "reorder" is not
+    read as a day id."""
+    if not TripCRUD.get_by_id(db, trip_id):
+        raise HTTPException(status_code=404, detail="Trip not found")
+    try:
+        return ItineraryCRUD.reorder(db, trip_id, data.ids)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
 @router.put("/{trip_id}/itinerary/{itinerary_id}", response_model=schemas.ItineraryResponse)
 def update_itinerary_day(
     trip_id: str,

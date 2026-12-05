@@ -680,6 +680,10 @@ class ItineraryCreate(BaseModel):
     description: Optional[str] = None
     overnight_city: Optional[str] = None
 
+class ItineraryReorder(BaseModel):
+    """PUT /trips/{id}/itinerary/reorder — every day id of the trip, in the new order."""
+    ids: List[str]
+
 class ItineraryUpdate(BaseModel):
     day_number: Optional[int] = None
     title: Optional[str] = None
