@@ -1965,6 +1965,9 @@ class PublicPackageOut(BaseModel):
     description: Optional[str] = None
     depositAmount: Optional[float] = None
     installmentCount: Optional[int] = None
+    # Set when the package is sold at its reduced price (trip_metadata.priceDisplay
+    # "reduced" / "all"): ``price`` is the reduced price, this the full price.
+    originalPrice: Optional[float] = None
 
 
 class PublicAddonOut(BaseModel):
@@ -1980,6 +1983,15 @@ class PublicAddonOut(BaseModel):
     limit: Optional[int] = None
 
 
+class PublicImageFrame(BaseModel):
+    """Photo framing chosen in the admin (client feedback 05/12 #24): focal
+    point in % of the photo, zoom 1..3, fill ("cover") or fit ("contain")."""
+    x: float = 50
+    y: float = 50
+    zoom: float = 1
+    fit: str = "cover"
+
+
 class PublicTourListItem(BaseModel):
     slug: str
     title: str
@@ -1992,6 +2004,9 @@ class PublicTourListItem(BaseModel):
     # (destination_type 'tours' / 'both'), else null — see crud._tours_destination_slug.
     destinationSlug: Optional[str] = None
     heroImage: str
+    # Framing of the hero photo (its galleryItems[].frame); null = default
+    # (centred, fill) — see crud.hero_image_frame.
+    heroImageFrame: Optional[PublicImageFrame] = None
     gallery: List[str] = []
     meta: List[PublicTourMetaOut] = []
     relatedSlugs: List[str] = []
@@ -2008,6 +2023,14 @@ class PublicTourListItem(BaseModel):
     # from the WordPress import's checkout-widget presence, not hardcoded.
     bookingCtaLabel: Optional[str] = None
     price: Optional[str] = None
+    # Published price (client feedback 05/12 #2/#4) — see crud.trip_price_fields:
+    # originalPrice = the real price struck through when ``price`` is the reduced
+    # one; clubPrice = the Architecture Trips Club price; priceDisplay = the
+    # admin's choice "real" | "reduced" | "club" | "all". Prices are formatted
+    # like ``price`` ("€ 2,650"); catalogue trips have none.
+    originalPrice: Optional[str] = None
+    clubPrice: Optional[str] = None
+    priceDisplay: Optional[str] = "real"
     # Derived from the trip's soonest real Tour departure (falls back to the
     # wizard's manual start_date/end_date range when no departure is scheduled
     # yet) — see crud._trip_calendar_info. Never hardcoded/static.
@@ -2075,7 +2098,8 @@ class PublicTourDetail(PublicTourListItem):
     programPdfLanguages: List[str] = []
     # "About this trip" as sanitized HTML from the admin rich-text editor.
     descriptionHtml: Optional[str] = None
-    # Gallery photos with caption / alt text / linked itinerary day (0-based).
+    # Gallery photos with caption / alt text / linked itinerary day (0-based) and,
+    # when not the default, ``frame`` {x, y, zoom, fit} (client feedback 05/12 #24).
     galleryItems: List[dict] = []
     # Per-trip switch: show the "arrange your own hotel" note (never on Open trips).
     allowOwnAccommodation: bool = False

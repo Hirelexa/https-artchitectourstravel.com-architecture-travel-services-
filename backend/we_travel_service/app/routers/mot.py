@@ -369,11 +369,18 @@ def admin_get_trip(trip_id: str, lang: Optional[str] = Query(None), db: Session 
             dependencies=[Depends(require_admin)])
 def admin_update_trip(trip_id: str, body: S.MOTTripUpdate, db: Session = Depends(get_db)):
     cfg = _cfg_by_id(db, trip_id)
+    old_slug = cfg.slug
     if body.slug and body.slug != cfg.slug:
         cfg.slug = svc.unique_slug(db, body.slug, exclude_id=cfg.id)
     _apply_write(db, cfg, body)
     db.commit()
     db.refresh(cfg)
+    if old_slug and cfg.slug != old_slug:
+        # The old /make-your-own-trip/{slug} URL keeps working (client feedback
+        # 05/12 C4); never breaks the save (logged on failure).
+        from .. import url_redirects
+        url_redirects.safe_record_redirect(db, f"/make-your-own-trip/{old_slug}", f"/make-your-own-trip/{cfg.slug}")
+        db.refresh(cfg)
     try:
         from ..utils.mot_translation import regenerate_mot_trip_translations
         regenerate_mot_trip_translations(db, cfg)

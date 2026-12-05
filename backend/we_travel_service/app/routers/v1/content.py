@@ -79,7 +79,12 @@ def delete_post(
 SYSTEM_PAGES = {
     "home", "trips", "club", "services", "about", "contact",
     "global-header", "global-footer", "calendar", "discounts",
-    "tailor-made", "workshops", "talks", "csr", "events", "tour-packages"
+    "tailor-made", "workshops", "talks", "csr", "events", "tour-packages",
+    # Client feedback 05/12: the Trips-site redirect list (C4, written by the
+    # backend on slug changes) and the per-URL SEO overrides (C5). Reading them
+    # before anything was saved returns an empty page instead of a 404, and
+    # they cannot be deleted from the custom pages list.
+    "url-redirects", "seo",
 }
 
 @router.get("/pages", response_model=List[schemas.CmsPageResponse])
@@ -145,17 +150,11 @@ def delete_cms_page(
     CmsPageCRUD.delete(db, page)
 
 
-@router.put("/pages/{slug}/sections/{section_key}", response_model=schemas.CmsSectionResponse)
-def upsert_cms_section(
-    slug: str,
-    section_key: str,
-    data: schemas.CmsSectionUpsert,
-    lang: str = "ENG",
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_optional_user),
-):
-    page = CmsPageCRUD.get_or_create(db, slug)
-    return CmsPageCRUD.upsert_section(db, page, section_key, data.model_dump(exclude_none=True), lang)
+# PUT /pages/{slug}/sections/{section_key} (upsert a section) is registered
+# AFTER the item routes below: its section_key may contain "/" (SEO sections
+# are keyed "path:/trips/..." — client feedback 05/12 C5) and uvicorn decodes
+# %2F before routing, so it uses the greedy {section_key:path} converter, which
+# must not swallow the .../items URLs.
 
 
 # ─── CMS Section Items (repeatable rows within a section — marquee
@@ -202,6 +201,19 @@ def delete_cms_section_item(
     if not item:
         raise HTTPException(status_code=404, detail="Item not found")
     CmsSectionItemCRUD.delete(db, item)
+
+
+@router.put("/pages/{slug}/sections/{section_key:path}", response_model=schemas.CmsSectionResponse)
+def upsert_cms_section(
+    slug: str,
+    section_key: str,
+    data: schemas.CmsSectionUpsert,
+    lang: str = "ENG",
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_optional_user),
+):
+    page = CmsPageCRUD.get_or_create(db, slug)
+    return CmsPageCRUD.upsert_section(db, page, section_key, data.model_dump(exclude_none=True), lang)
 
 
 # ─── CMS Forms (dynamic form builder — admin can add/edit/delete/reorder

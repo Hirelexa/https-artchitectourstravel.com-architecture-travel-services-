@@ -69,6 +69,16 @@ def _upcoming_tours(db: Session, slugs, city, limit, page, site, source, lang):
     return JSONResponse(content=jsonable_encoder(body))
 
 
+# Prices are not text: the live values always win over a stored / on-the-fly
+# translation (the stored overlay keeps the price of its publish date, and
+# originalPrice / clubPrice are never translated) — client feedback 05/12 C1.
+_PRICE_KEYS = ("price", "originalPrice", "clubPrice", "priceDisplay")
+
+
+def _live_prices(item: dict) -> dict:
+    return {k: item[k] for k in _PRICE_KEYS if k in item}
+
+
 def _list_items(db: Session, trips: list, lang: Optional[str]) -> list:
     data = [
         trip_to_public_list_item(t, PublicTourCRUD.related_slugs(db, t), db)
@@ -79,6 +89,7 @@ def _list_items(db: Session, trips: list, lang: Optional[str]) -> list:
         from ...utils.trip_translation import get_ready_overlay
         translated = []
         for t, item in zip(trips, data):
+            live_prices = _live_prices(item)
             if not is_tour_trip(t):
                 # Prefer the version translated once at publish time; fall back to the
                 # on-the-fly translator for trips with no stored translation yet.
@@ -93,7 +104,7 @@ def _list_items(db: Session, trips: list, lang: Optional[str]) -> list:
             own = stored_language_text(t, lang, list_only=True)
             if own:
                 item = {**item, **own}
-            translated.append(strip_catalogue_dates(item))
+            translated.append(strip_catalogue_dates({**item, **live_prices}))
         data = translated
     return data
 
@@ -146,6 +157,7 @@ def public_detail_for(db: Session, trip, lang: Optional[str] = None) -> dict:
     detail = trip_to_public_detail(trip, PublicTourCRUD.related_slugs(db, trip), db)
     overlay = None
     if lang:
+        live_prices = _live_prices(detail)
         if not is_tour_trip(trip):
             from ...utils.trip_translation import get_ready_overlay
             overlay = get_ready_overlay(db, trip.id, lang)
@@ -170,7 +182,7 @@ def public_detail_for(db: Session, trip, lang: Optional[str] = None) -> dict:
         own = stored_language_text(trip, lang)
         if own:
             detail = {**detail, **own}
-        detail = strip_catalogue_dates(detail)
+        detail = strip_catalogue_dates({**detail, **live_prices})
     return detail
 
 

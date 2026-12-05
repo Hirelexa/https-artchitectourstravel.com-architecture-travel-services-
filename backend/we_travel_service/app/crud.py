@@ -1,4 +1,5 @@
 import json
+import math
 import re
 import uuid
 from datetime import date, datetime, timedelta, timezone
@@ -659,12 +660,18 @@ class CmsPageCRUD:
         page = models.CmsPage(slug=slug, title=title, is_published=is_published)
         db.add(page)
         db.commit()
+        # A page now lives at /pages/{slug}: an old redirect from that path
+        # would hide it (client feedback 05/12 C4).
+        from . import url_redirects
+        if slug not in url_redirects.NON_PAGE_CMS_SLUGS:
+            url_redirects.safe_drop_redirect(db, url_redirects.page_path(slug))
         db.refresh(page)
         return page
 
     @staticmethod
     def update(db: Session, page: models.CmsPage, data: dict) -> models.CmsPage:
         ensure_cms_schema(db)
+        old_slug = page.slug
         if "slug" in data and data["slug"]:
             new_slug = data["slug"].strip().strip("/").lower()
             if new_slug != page.slug:
@@ -677,6 +684,15 @@ class CmsPageCRUD:
         if "is_published" in data:
             page.is_published = data["is_published"]
         db.commit()
+        new_slug = page.slug
+        # Slug change: /pages/{old} keeps working through a 301 to the new URL
+        # (client feedback 05/12 C4). Never breaks the save (logged instead).
+        if old_slug and new_slug != old_slug:
+            from . import url_redirects
+            if old_slug not in url_redirects.NON_PAGE_CMS_SLUGS:
+                url_redirects.safe_record_redirect(
+                    db, url_redirects.page_path(old_slug), url_redirects.page_path(new_slug)
+                )
         db.refresh(page)
         return page
 
@@ -755,18 +771,20 @@ class CmsPageCRUD:
         # Auto translate to other languages if ENG is edited
         if lang_code == "ENG":
             try:
-                from . import translator
+                # JSON bodies: only label/title values are translated, URLs never
+                # (client feedback 05/12 C3).
+                from .cms_json_translation import translate_cms_body, translate_cms_text
                 for other_lang in ["ESP", "FRA"]:
                     other_trans = db.query(models.CmsSectionTranslation).filter_by(section_id=section.id, language=other_lang).first()
                     if not other_trans:
                         other_trans = models.CmsSectionTranslation(section_id=section.id, language=other_lang)
                         db.add(other_trans)
                     if "title" in data:
-                        other_trans.title = translator.translate_text(data["title"], other_lang)
+                        other_trans.title = translate_cms_text(data["title"], other_lang)
                     if "subtitle" in data:
-                        other_trans.subtitle = translator.translate_text(data["subtitle"], other_lang)
+                        other_trans.subtitle = translate_cms_text(data["subtitle"], other_lang)
                     if "body" in data:
-                        other_trans.body = translator.translate_text(data["body"], other_lang)
+                        other_trans.body = translate_cms_body(data["body"], other_lang)
                     if "image_url" in data:
                         other_trans.image_url = data["image_url"]
                 db.commit()
@@ -807,10 +825,13 @@ class CmsSectionItemCRUD:
             )
             data = {**data, "sort_order": max_order}
             
+        # The item's link / image are language-independent (parent columns): an
+        # item created from the ES/FR editor used to keep them NULL, so it had
+        # no link in English (client feedback 05/12 C3).
         parent_data = {
             "section_id": section_id,
-            "image_url": data.get("image_url") if lang_code == "ENG" else None,
-            "link_url": data.get("link_url") if lang_code == "ENG" else None,
+            "image_url": data.get("image_url"),
+            "link_url": data.get("link_url"),
             "sort_order": data.get("sort_order", 0)
         }
         item = models.CmsSectionItem(**parent_data)
@@ -838,15 +859,17 @@ class CmsSectionItemCRUD:
             item.image_url = data.get("image_url")
             item.link_url = data.get("link_url")
             
-            # Pre-translate to other languages
-            from . import translator
+            # Pre-translate to other languages. JSON bodies (e.g. the Trips menu
+            # sub-items) translate only their label/title values; URLs are
+            # copied unchanged (client feedback 05/12 C3).
+            from .cms_json_translation import translate_cms_body, translate_cms_text
             for other_lang in ["ESP", "FRA"]:
                 other_trans = models.CmsSectionItemTranslation(
                     item_id=item.id,
                     language=other_lang,
-                    title=translator.translate_text(data.get("title", ""), other_lang),
-                    subtitle=translator.translate_text(data.get("subtitle", ""), other_lang),
-                    body=translator.translate_text(data.get("body", ""), other_lang),
+                    title=translate_cms_text(data.get("title", ""), other_lang),
+                    subtitle=translate_cms_text(data.get("subtitle", ""), other_lang),
+                    body=translate_cms_body(data.get("body", ""), other_lang),
                     image_url=data.get("image_url"),
                     link_url=data.get("link_url")
                 )
@@ -859,6 +882,14 @@ class CmsSectionItemCRUD:
     @staticmethod
     def update(db: Session, item: models.CmsSectionItem, data: dict, lang: str = "ENG") -> models.CmsSectionItem:
         lang_code = normalize_cms_lang(lang)
+        # English texts before this save: ES/FR texts whose English source did
+        # not change are kept (client feedback 05/12 C3).
+        old_eng = {}
+        if lang_code == "ENG":
+            eng_before = db.query(models.CmsSectionItemTranslation).filter_by(item_id=item.id, language="ENG").first()
+            for key in ("title", "subtitle", "body"):
+                value = getattr(eng_before, key) if eng_before is not None else None
+                old_eng[key] = value if value is not None else getattr(item, key)
         if "image_url" in data and lang_code == "ENG":
             item.image_url = data["image_url"]
         if "link_url" in data and lang_code == "ENG":
@@ -891,20 +922,23 @@ class CmsSectionItemCRUD:
                 
         db.commit()
         
-        # Pre-translate to other languages if ENG is updated
+        # Pre-translate to other languages if ENG is updated. A text whose
+        # English source is unchanged keeps its ES/FR version; a JSON body (Trips
+        # menu sub-items) is rebuilt from the English structure, label by label,
+        # URLs copied unchanged (client feedback 05/12 C3).
         if lang_code == "ENG":
-            from . import translator
+            from .cms_json_translation import rebuild_translated_body, retranslate_text
             for other_lang in ["ESP", "FRA"]:
                 other_trans = db.query(models.CmsSectionItemTranslation).filter_by(item_id=item.id, language=other_lang).first()
                 if not other_trans:
                     other_trans = models.CmsSectionItemTranslation(item_id=item.id, language=other_lang)
                     db.add(other_trans)
                 if "title" in data:
-                    other_trans.title = translator.translate_text(data["title"], other_lang)
+                    other_trans.title = retranslate_text(data["title"], old_eng.get("title"), other_trans.title, other_lang)
                 if "subtitle" in data:
-                    other_trans.subtitle = translator.translate_text(data["subtitle"], other_lang)
+                    other_trans.subtitle = retranslate_text(data["subtitle"], old_eng.get("subtitle"), other_trans.subtitle, other_lang)
                 if "body" in data:
-                    other_trans.body = translator.translate_text(data["body"], other_lang)
+                    other_trans.body = rebuild_translated_body(data["body"], old_eng.get("body"), other_trans.body, other_lang)
                 if "image_url" in data:
                     other_trans.image_url = data["image_url"]
                 if "link_url" in data:
@@ -3009,17 +3043,54 @@ def _matches_site(metadata: dict, site: Optional[str]) -> bool:
     return trip_type in ("", "both", site.lower())
 
 
-def _trip_meta_rows(trip: models.Trip) -> list:
+_HOURS_DURATION = re.compile(r"^\s*\d+(?:[.,]\d+)?\s*(?:h|hr|hrs|hour|hours)\.?\s*$", re.IGNORECASE)
+
+
+def is_hours_duration(text) -> bool:
+    """True for an hours value such as "4h", "8 h", "3.5 hours"."""
+    return isinstance(text, str) and bool(_HOURS_DURATION.match(text))
+
+
+def trip_duration_fields(trip: models.Trip, metadata: Optional[dict] = None) -> tuple:
+    """(duration_days, duration) for the public payloads (client feedback 05/12
+    #22/#23, contract C6). City tours (tripType "tour") keep their stored values.
+    For trips:
+
+    - ``duration_days`` falls back to the number of itinerary days (the
+      programme) when the stored value is null / 0 — and also when a trip still
+      carries the city-tour defaults (an hours text with 1 day) while its
+      programme has more days;
+    - an hours ``duration`` text ("4h" / "8h", imported tour defaults) becomes
+      "N days" when the trip lasts more than one day."""
+    days = trip.duration_days
+    text = trip.duration
+    metadata = metadata if metadata is not None else _parse_trip_metadata(trip)
+    if str(metadata.get("tripType") or "").strip().lower() == "tour":
+        return days, text
+    itinerary_days = len(getattr(trip, "itineraries", None) or [])
+    hours_text = is_hours_duration(text)
+    if not days or days <= 0:
+        if itinerary_days:
+            days = itinerary_days
+    elif hours_text and days <= 1 and itinerary_days > 1:
+        days = itinerary_days
+    if hours_text and days and days > 1:
+        text = f"{days} days"
+    return days, text
+
+
+def _trip_meta_rows(trip: models.Trip, duration_fields: Optional[tuple] = None) -> list:
     rows = []
-    if trip.duration:
+    duration_days, duration = duration_fields if duration_fields is not None else (trip.duration_days, trip.duration)
+    if duration:
         rows.append({
             "label": "Duration",
-            "value": trip.duration,
+            "value": duration,
         })
-    elif trip.duration_days:
+    elif duration_days:
         rows.append({
             "label": "Duration",
-            "value": f"{trip.duration_days} Day" + ("s" if trip.duration_days != 1 else ""),
+            "value": f"{duration_days} Day" + ("s" if duration_days != 1 else ""),
         })
     if trip.min_pax or trip.max_pax:
         value = f"{trip.min_pax}–{trip.max_pax}" if trip.min_pax and trip.max_pax else str(trip.min_pax or trip.max_pax)
@@ -3164,9 +3235,51 @@ def trip_type_of(trip: models.Trip, metadata: Optional[dict] = None, departures:
     return "open" if max(ends) >= today else "past"
 
 
+# Photo framing (client feedback 05/12 #24, contract C2): galleryItems[].frame =
+# {x, y: focal point in % (0..100), zoom: 1..3, fit: "cover" | "contain"}.
+_DEFAULT_IMAGE_FRAME = {"x": 50.0, "y": 50.0, "zoom": 1.0, "fit": "cover"}
+_IMAGE_FRAME_FITS = ("cover", "contain")
+
+
+def _frame_number(raw, default: float, low: float, high: float) -> float:
+    if isinstance(raw, bool):
+        return default
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return default
+    if math.isnan(value) or math.isinf(value):
+        return default
+    return round(min(max(value, low), high), 2)
+
+
+def sanitize_image_frame(raw) -> Optional[dict]:
+    """Clamped frame, or None when missing / invalid / the default framing."""
+    if not isinstance(raw, dict):
+        return None
+    fit = str(raw.get("fit") or "").strip().lower()
+    frame = {
+        "x": _frame_number(raw.get("x"), 50.0, 0.0, 100.0),
+        "y": _frame_number(raw.get("y"), 50.0, 0.0, 100.0),
+        "zoom": _frame_number(raw.get("zoom"), 1.0, 1.0, 3.0),
+        "fit": fit if fit in _IMAGE_FRAME_FITS else "cover",
+    }
+    return None if frame == _DEFAULT_IMAGE_FRAME else frame
+
+
+def hero_image_frame(hero_image: Optional[str], gallery_items: list) -> Optional[dict]:
+    """Frame of the gallery item shown as the hero (url == heroImage), else of
+    the first gallery item (the cover), else None."""
+    for g in gallery_items:
+        if hero_image and g.get("url") == hero_image:
+            return g.get("frame")
+    return gallery_items[0].get("frame") if gallery_items else None
+
+
 def _gallery_items(trip: models.Trip, metadata: dict) -> list:
     """Gallery photos in the admin's order with caption / alt / linked itinerary
-    day (trip wizard → Photos). Falls back to the plain ``gallery`` URL list."""
+    day / framing (trip wizard → Photos). Falls back to the plain ``gallery``
+    URL list. ``frame`` is only present when it differs from the default."""
     items = []
     seen = set()
     raw = metadata.get("galleryItems")
@@ -3183,12 +3296,16 @@ def _gallery_items(trip: models.Trip, metadata: dict) -> list:
                 day = int(day) if day is not None and str(day).strip() != "" else None
             except (TypeError, ValueError):
                 day = None
-            items.append({
+            entry = {
                 "url": url,
                 "caption": (str(g.get("caption") or "").strip() or None),
                 "alt": (str(g.get("alt") or "").strip() or None),
                 "day": day if day is not None and day >= 0 else None,
-            })
+            }
+            frame = sanitize_image_frame(g.get("frame"))
+            if frame:
+                entry["frame"] = frame
+            items.append(entry)
     if not items:
         for url in metadata.get("gallery") or []:
             url = str(url or "").strip()
@@ -3320,6 +3437,7 @@ def strip_catalogue_prices(item: dict) -> dict:
     (list item, detail, translated overlay, programme PDF input)."""
     item["price"] = None
     item["originalPrice"] = None
+    item["clubPrice"] = None
     item["pricing_matrix"] = None
     item["bookingCtaLabel"] = CATALOGUE_CTA_LABEL
     # Structured booking options (booking wizard) carry prices and deposits:
@@ -3355,7 +3473,11 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
     slug = _ensure_trip_slug(db, trip)
     dest_record = _trip_destination_record(db, trip)
     status = _normalize_public_status(trip, return_date)
-    price = _trip_price(trip, metadata)
+    # Real / reduced / club prices per the admin's "Published price" (C1).
+    price_fields = trip_price_fields(trip, metadata)
+    price = price_fields["price"]
+    duration_days, duration = trip_duration_fields(trip, metadata)
+    hero_image = trip.cover_image or (gallery[0] if gallery else _PLACEHOLDER_IMAGE)
     meta_is_bookable = metadata.get("is_bookable")
     if meta_is_bookable is not None:
         is_bookable = bool(meta_is_bookable)
@@ -3403,21 +3525,22 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
         "lat": dest_record.latitude if dest_record else None,
         "lng": dest_record.longitude if dest_record else None,
         "destinationSlug": _tours_destination_slug(db, trip, dest_record),
-        "heroImage": trip.cover_image or (gallery[0] if gallery else _PLACEHOLDER_IMAGE),
+        "heroImage": hero_image,
+        "heroImageFrame": hero_image_frame(hero_image, gallery_items),
         "gallery": gallery,
-        "meta": _trip_meta_rows(trip),
+        "meta": _trip_meta_rows(trip, (duration_days, duration)),
         "relatedSlugs": related_slugs,
         "departures": departures,
         "estimatedNextDate": _estimated_next_date(metadata),
         "status": status,
         "bookingCtaLabel": _booking_cta_label(metadata, status, price),
-        "price": price,
+        **price_fields,
         "dates": dates,
         "month": month,
         "departureDate": departure_date,
         "returnDate": return_date,
-        "duration_days": trip.duration_days,
-        "duration": trip.duration,
+        "duration_days": duration_days,
+        "duration": duration,
         "min_pax": trip.min_pax,
         "max_pax": trip.max_pax,
         "customizable": trip.customizable,
@@ -3615,9 +3738,19 @@ def _trip_description(trip: models.Trip, metadata: dict) -> list:
     return _split_lines(str(desc)) or ([str(desc)] if desc else [])
 
 
-def _trip_price(trip: models.Trip, metadata: dict) -> Optional[str]:
+def _trip_price_value(trip: models.Trip, metadata: dict) -> Optional[float]:
+    """The "real price" from: lowest TripPackage row price, else lowest wizard
+    package fullPrice."""
     prices = [p.price for p in trip.packages if p.price is not None] or _wizard_package_prices(metadata)
-    return f"€ {min(prices):,.0f}" if prices else None
+    return min(prices) if prices else None
+
+
+def _format_price(value: Optional[float]) -> Optional[str]:
+    return f"€ {value:,.0f}" if value is not None else None
+
+
+def _trip_price(trip: models.Trip, metadata: dict) -> Optional[str]:
+    return _format_price(_trip_price_value(trip, metadata))
 
 
 def _to_float(raw) -> Optional[float]:
@@ -3625,6 +3758,60 @@ def _to_float(raw) -> Optional[float]:
         return float(raw) if raw not in (None, "") else None
     except (TypeError, ValueError):
         return None
+
+
+# Published price (client feedback 05/12 #2/#4, contract C1): the trip wizard
+# stores per package `fullPrice` (the real price) and optional `reducedPrice` /
+# `clubPrice`, and trip_metadata.priceDisplay = which of them the sites show.
+PRICE_DISPLAY_MODES = ("real", "reduced", "club", "all")
+
+
+def price_display_mode(metadata: dict) -> str:
+    raw = str((metadata or {}).get("priceDisplay") or "").strip().lower()
+    return raw if raw in PRICE_DISPLAY_MODES else "real"
+
+
+def _positive_price(raw) -> Optional[float]:
+    value = _to_float(raw)
+    if value is None or math.isnan(value) or math.isinf(value) or value <= 0:
+        return None
+    return value
+
+
+def package_reduced_price(pkg: dict) -> Optional[float]:
+    """The package's reducedPrice when it is a real reduction of its fullPrice."""
+    if not isinstance(pkg, dict):
+        return None
+    full = _positive_price(pkg.get("fullPrice"))
+    reduced = _positive_price(pkg.get("reducedPrice"))
+    if full is None or reduced is None or reduced >= full:
+        return None
+    return reduced
+
+
+def trip_price_fields(trip: models.Trip, metadata: dict) -> dict:
+    """``price`` / ``originalPrice`` / ``clubPrice`` (formatted "€ 2,650") and
+    ``priceDisplay`` for the public list item and detail.
+
+    real    -> price = real
+    reduced -> price = reduced ?? real, originalPrice = real when reduced
+    club    -> price = real, clubPrice = club
+    all     -> price = reduced ?? real, originalPrice = real when reduced, clubPrice = club
+    """
+    mode = price_display_mode(metadata)
+    real = _trip_price_value(trip, metadata)
+    packages = [p for p in ((metadata or {}).get("packages") or []) if isinstance(p, dict)]
+    reduced = min((r for r in (package_reduced_price(p) for p in packages) if r is not None), default=None)
+    if reduced is not None and real is not None and reduced >= real:
+        reduced = None  # never strike through a lower "original" price
+    club = min((c for c in (_positive_price(p.get("clubPrice")) for p in packages) if c is not None), default=None)
+    show_reduced = mode in ("reduced", "all") and reduced is not None
+    return {
+        "price": _format_price(reduced if show_reduced else real),
+        "originalPrice": _format_price(real) if show_reduced else None,
+        "clubPrice": _format_price(club) if mode in ("club", "all") else None,
+        "priceDisplay": mode,
+    }
 
 
 def _to_int(raw) -> Optional[int]:
@@ -3637,18 +3824,28 @@ def _to_int(raw) -> Optional[int]:
 def _wizard_packages_detailed(metadata: dict) -> List[dict]:
     """Structured packages for the public booking wizard's "Select Package" step —
     reads the same trip_metadata.packages the operator's Create Trip wizard writes
-    (PackageForm), which _wizard_package_prices only reduces to bare prices."""
+    (PackageForm), which _wizard_package_prices only reduces to bare prices.
+
+    When the published price is the reduced one (priceDisplay "reduced" / "all")
+    a package with a valid reducedPrice is sold at that price (``price``), its
+    fullPrice kept as ``originalPrice`` — the same price the site shows, also
+    charged by POST /public/bookings (find_metadata_package). Club prices are
+    display-only, never charged automatically (contract C1)."""
     out = []
+    sell_reduced = price_display_mode(metadata) in ("reduced", "all")
     for pkg in metadata.get("packages") or []:
         pkg = pkg or {}
+        if not isinstance(pkg, dict):
+            continue
         name = pkg.get("name")
         price = _to_float(pkg.get("fullPrice"))
         if not name or price is None:
             continue
-        out.append({
+        reduced = package_reduced_price(pkg) if sell_reduced else None
+        entry = {
             "id": pkg.get("id") or f"pkg-{len(out)}",
             "name": name,
-            "price": price,
+            "price": reduced if reduced is not None else price,
             "currency": pkg.get("currency") or "EUR",
             "type": pkg.get("type"),
             "min_pax": _to_int(pkg.get("min_pax")),
@@ -3656,7 +3853,10 @@ def _wizard_packages_detailed(metadata: dict) -> List[dict]:
             "description": pkg.get("description"),
             "depositAmount": _to_float(pkg.get("depositAmount")),
             "installmentCount": _to_int(pkg.get("installmentCount")),
-        })
+        }
+        if reduced is not None:
+            entry["originalPrice"] = price
+        out.append(entry)
     return out
 
 
@@ -3756,15 +3956,21 @@ def get_or_create_package_row(db: Session, trip: models.Trip, package: dict) -> 
     time it's actually booked, purely so Booking.package_id (and the existing
     booking.package.name admin display path) keep working without requiring the
     operator wizard to write real DB rows up front — mirrors _get_or_create_tour
-    in public_bookings.py."""
+    in public_bookings.py.
+
+    The row records the package's real price (``originalPrice`` when the
+    package is sold at its reduced price): TripPackage rows feed the trip's
+    "real price" (_trip_price_value), which a reduced booking must not lower.
+    The amount charged is computed from ``package["price"]``, not from the row."""
+    real_price = package.get("originalPrice") if package.get("originalPrice") is not None else package["price"]
     for existing in trip.packages:
-        if existing.name == package["name"] and existing.price == package["price"]:
+        if existing.name == package["name"] and existing.price == real_price:
             return existing
     pkg_type = package.get("type")
     row = models.TripPackage(
         trip_id=trip.id,
         name=package["name"],
-        price=package["price"],
+        price=real_price,
         type=models.PackageType(pkg_type) if pkg_type in ("Shared", "Private") else models.PackageType.SHARED,
         min_pax=package.get("min_pax"),
         max_pax=package.get("max_pax"),
@@ -4124,8 +4330,11 @@ def trip_to_public_detail(trip: models.Trip, related_slugs: list, db: Optional[S
     item = trip_to_public_list_item(trip, related_slugs, db)
     item["description"] = _trip_description(trip, metadata)
     item["sourceUrl"] = None
-    item["price"] = _trip_price(trip, metadata)
-    item["duration"] = trip.duration if trip.duration else (f"{trip.duration_days} day" + ("s" if trip.duration_days != 1 else "") if trip.duration_days else None)
+    item.update(trip_price_fields(trip, metadata))
+    # Programme-based day count / no hours text on trips (contract C6).
+    duration_days, duration = trip_duration_fields(trip, metadata)
+    item["duration_days"] = duration_days
+    item["duration"] = duration if duration else (f"{duration_days} day" + ("s" if duration_days != 1 else "") if duration_days else None)
     item["status"] = _normalize_public_status(trip, item.get("returnDate"))
     if item.get("tripType") == "past":
         item["status"] = "Past"
@@ -4173,8 +4382,9 @@ def trip_to_public_detail(trip: models.Trip, related_slugs: list, db: Optional[S
         if content or title:
             paragraphs.append({"title": title, "content": content, "contentHtml": content_html or None})
     item["customParagraphs"] = paragraphs
-    # Gallery with caption / alt / linked itinerary day (trip wizard → Photos).
+    # Gallery with caption / alt / linked itinerary day / framing (trip wizard → Photos).
     item["galleryItems"] = _gallery_items(trip, metadata)
+    item["heroImageFrame"] = hero_image_frame(item.get("heroImage"), item["galleryItems"])
     # Uploaded programme PDFs (per language). The site only needs to know one
     # exists; the file is mailed by trip-service POST /leads/download behind
     # the email form, and generated from the trip content when none exists.
@@ -4437,7 +4647,7 @@ class PublicDestinationCRUD:
 # ════════════════════════════════════════
 
 def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> dict:
-    from . import translator
+    from .cms_json_translation import translate_cms_body, translate_cms_text
     lang_code = normalize_cms_lang(lang)
     sections_out = []
     
@@ -4483,9 +4693,10 @@ def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> di
                 db.add(new_trans)
                 db.commit()
             else:
-                title = translator.translate_text(eng_title, lang_code)
-                subtitle = translator.translate_text(eng_subtitle, lang_code)
-                body = translator.translate_text(eng_body, lang_code)
+                # JSON bodies: label/title values only, URLs never (05/12 C3).
+                title = translate_cms_text(eng_title, lang_code)
+                subtitle = translate_cms_text(eng_subtitle, lang_code)
+                body = translate_cms_body(eng_body, lang_code)
                 image_url = eng_image
                 
                 # Save first-time translation
@@ -4552,9 +4763,9 @@ def get_translated_page_dict(db: Session, page: models.CmsPage, lang: str) -> di
                     db.add(new_it_trans)
                     db.commit()
                 else:
-                    item_title = translator.translate_text(eng_it_title, lang_code)
-                    item_subtitle = translator.translate_text(eng_it_subtitle, lang_code)
-                    item_body = translator.translate_text(eng_it_body, lang_code)
+                    item_title = translate_cms_text(eng_it_title, lang_code)
+                    item_subtitle = translate_cms_text(eng_it_subtitle, lang_code)
+                    item_body = translate_cms_body(eng_it_body, lang_code)
                     item_image = eng_it_image
                     item_link = eng_it_link
                     

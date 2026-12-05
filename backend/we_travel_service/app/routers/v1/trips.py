@@ -188,28 +188,23 @@ def publish_trip(
     if not trip:
         raise HTTPException(status_code=404, detail="Trip not found")
 
-    # Generate + store the Spanish / French versions BEFORE the trip goes live.
-    # The trip is NOT published if a required language version cannot be produced.
-    from ...utils.trip_translation import regenerate_trip_translations
-    results = regenerate_trip_translations(db, trip)
-    if not all(results.values()):
-        failed = [lang for lang, ok in results.items() if not ok]
-        raise HTTPException(
-            status_code=409,
-            detail={
-                "message": (
-                    f"Trip not published — translation failed for: {', '.join(failed)}. "
-                    f"Retry with POST /api/v1/trips/{trip_id}/translations, then publish again."
-                ),
-                "translations": results,
-            },
-        )
-
+    # Publish = visible immediately (client feedback 05/12 #21): the status is
+    # committed first and the response returns at once. The Spanish / French
+    # versions are generated afterwards in the background; until that run fully
+    # succeeds translations_ready stays False and the sites translate on the fly
+    # (public_tours falls back to the live translator when no stored version
+    # exists). It used to translate synchronously (free MT endpoints, 8-25 s
+    # timeouts) and refuse to publish (409) on any failure, which left the trip
+    # a draft. A failed language can be retried with POST /trips/{id}/translations.
     trip, should_notify = TripService.publish_trip(db, trip_id)
-    TripCRUD.update(db, trip, {"translations_ready": True})
-    enqueue_and_broadcast(db, "trip.updated", _trip_event_payload(trip))
+    try:
+        enqueue_and_broadcast(db, "trip.updated", _trip_event_payload(trip))
+    except Exception as e:  # noqa: BLE001
+        logger.warning("enqueue_and_broadcast trip.updated failed: %s", e)
     if should_notify:
         background_tasks.add_task(EmailService.notify_new_trip_background, trip.id)
+    from ...utils.trip_translation import regenerate_trip_translations_by_id
+    background_tasks.add_task(regenerate_trip_translations_by_id, trip.id)
     return TripCRUD.with_trip_type(trip)
 
 
