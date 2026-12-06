@@ -727,6 +727,19 @@ def seed_cms_pages():
             sort_order=4,
             items=None,
         )
+        # Client request 06/12: "Please display the overall rating (4.9 / 5)".
+        # Google is not connected on the server, so the trips Reviews box (About
+        # page) shows the figures of Admin → Content → About page
+        # → "Google reviews box (manual figures)" — empty until now. Created once
+        # with the client's figures (4.9 rating, 38 Google reviews); never
+        # overwrites the admin's values, and live Google figures replace them
+        # as soon as Google is configured (routers/v1/site_reviews.py summary).
+        _seed_section_if_missing(
+            db, about, "reviews_summary",
+            title="4.9",
+            subtitle="38",
+            sort_order=5,
+        )
         csr_principles_section = db.query(CmsSection).filter(CmsSection.page_id == about.id, CmsSection.section_key == "csr_principles").first()
         if csr_principles_section and db.query(CmsSectionItem).filter(CmsSectionItem.section_id == csr_principles_section.id).count() == 0:
             for i, (title, body) in enumerate([

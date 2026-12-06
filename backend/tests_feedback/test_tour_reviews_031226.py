@@ -2,7 +2,9 @@
 (tours.reviews), because the trips table only holds the four 2020 Japan
 reviews. Real rows only: ordered by the date they were entered (never shown as
 a review date), the Japan twins shown once with the tours copy's author name,
-switchable in Admin → Company & email settings → Reviews.
+switchable in Admin → Company & email settings → Reviews. Since the client's
+06/12 request ("only travel reviews") the switch is OFF by default
+(``showTourReviews``); these tests turn it on.
 
 Runs on in-memory SQLite with ``we_travel`` and ``tours`` attached."""
 import json
@@ -90,7 +92,11 @@ def _setting(db, value):
     site_settings._cache.clear()
 
 
+ON = {"order": "newest", "showTourReviews": True}
+
+
 def test_tour_testimonials_shown_newest_entered_first_before_2020(client):
+    _setting(client.db, ON)
     body = client.get("/site-reviews").json()
     assert [r["id"] for r in body] == ["tours-44", "tours-34", "tours-8", "m1"]
     tokyo = body[0]
@@ -101,6 +107,7 @@ def test_tour_testimonials_shown_newest_entered_first_before_2020(client):
 
 
 def test_japan_twin_shown_once_with_its_author_name(client):
+    _setting(client.db, ON)
     body = client.get("/site-reviews").json()
     japan = [r for r in body if "contexte" in r["content"] or "contexte" in r["content"].replace("�", "e")]
     assert len(japan) == 1 and japan[0]["id"] == "m1"
@@ -109,17 +116,19 @@ def test_japan_twin_shown_once_with_its_author_name(client):
 
 
 def test_blank_testimonials_are_skipped(client):
+    _setting(client.db, ON)
     assert "tours-45" not in {r["id"] for r in client.get("/site-reviews").json()}
 
 
 def test_switch_off_in_settings(client):
-    _setting(client.db, {"order": "newest", "includeTourReviews": False})
+    _setting(client.db, {"order": "newest", "showTourReviews": False})
     body = client.get("/site-reviews").json()
     assert [r["id"] for r in body] == ["m1"]
+    assert body[0]["author_name"] == "J. Grimaux"  # name still taken from the tours copy
 
 
 def test_manual_order_keeps_admin_reviews_first(client):
-    _setting(client.db, {"order": "manual"})
+    _setting(client.db, {"order": "manual", "showTourReviews": True})
     body = client.get("/site-reviews").json()
     assert [r["id"] for r in body] == ["m1", "tours-44", "tours-34", "tours-8"]
 
@@ -131,5 +140,5 @@ def test_admin_list_never_includes_tour_testimonials(client):
 
 
 def test_setting_defaults_and_validation():
-    assert site_settings._validate("reviews", {"order": "newest"})["includeTourReviews"] is True
-    assert site_settings._validate("reviews", {"includeTourReviews": False}) == {"order": "newest", "includeTourReviews": False}
+    assert site_settings._validate("reviews", {"order": "newest"})["showTourReviews"] is False
+    assert site_settings._validate("reviews", {"showTourReviews": True}) == {"order": "newest", "showTourReviews": True}

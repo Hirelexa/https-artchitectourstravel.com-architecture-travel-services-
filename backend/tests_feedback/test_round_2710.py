@@ -63,8 +63,8 @@ def test_validate_team_emails_dedupes_and_drops_invalid():
 
 def test_validate_reminders_and_reviews():
     assert site_settings._validate("reminders", {"paymentEnabled": 1}) == {"paymentEnabled": True, "departureEnabled": False}
-    assert site_settings._validate("reviews", {"order": "weird"}) == {"order": "newest", "includeTourReviews": True}
-    assert site_settings._validate("reviews", {"order": "manual"}) == {"order": "manual", "includeTourReviews": True}
+    assert site_settings._validate("reviews", {"order": "weird"}) == {"order": "newest", "showTourReviews": False}
+    assert site_settings._validate("reviews", {"order": "manual"}) == {"order": "manual", "showTourReviews": False}
 
 
 def test_unknown_setting_rejected():
