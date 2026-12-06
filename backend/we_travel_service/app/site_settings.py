@@ -34,9 +34,11 @@ DEFAULTS: dict = {
     "notifications": {"teamEmails": ["info@artchitectours.com"]},
     # Payment / pre-departure reminders stay OFF until the client confirms.
     "reminders": {"paymentEnabled": False, "departureEnabled": False},
-    # includeTourReviews (03/12): also show the Tours site testimonials
-    # (tours.reviews) in the trips Reviews section.
-    "reviews": {"order": "newest", "includeTourReviews": True},
+    # showTourReviews: also show the Tours site testimonials (tours.reviews)
+    # in the trips Reviews section. Client request 06/12 ("display only travel
+    # reviews"): OFF by default. It replaces the 03/12 key includeTourReviews
+    # (default on), so a value saved under the old default is not carried over.
+    "reviews": {"order": "newest", "showTourReviews": False},
     # Booking defaults (platform tests 25/11 #2.15): the lead time and the
     # cancellation table of the Booking conditions, prefilled on new trips and
     # "Make your own trip" trips, and shown on trip pages without their own policy.
@@ -131,7 +133,7 @@ def _validate(key: str, value: dict) -> dict:
     if key == "reviews":
         return {
             "order": "manual" if value.get("order") == "manual" else "newest",
-            "includeTourReviews": value.get("includeTourReviews") is not False,
+            "showTourReviews": value.get("showTourReviews") is True,
         }
     if key == "booking":
         return normalize_booking(value)

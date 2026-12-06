@@ -81,9 +81,10 @@ def list_site_reviews(
       first (they can't be reordered in the admin).
 
     Google reviews carry ``source: "google"``, their date as ``created_at`` and
-    as ``month`` / ``year`` (English month name, like the admin's own), so every
-    card shows a real date. A Google review whose text is already one of the
-    admin's reviews is not shown twice. ``include_inactive=true`` (admin list)
+    as ``month`` / ``year`` (English month name, like the admin's own); dates
+    order the list but the trips website no longer displays them (client
+    06/12: "travel reviews without dates"). A Google review whose text is
+    already one of the admin's reviews is not shown twice. ``include_inactive=true`` (admin list)
     returns the stored reviews only, hidden ones included, without Google."""
     include_inactive = include_inactive and viewer is not None  # hidden reviews: admin only
     reviews = SiteReviewCRUD.get_all(db, skip=skip, limit=limit, include_inactive=include_inactive)
@@ -101,7 +102,12 @@ def list_site_reviews(
         g for g in (_google_review_dict(r) for r in (fetch_google_reviews() or []))
         if _text_key(g["content"]) not in known
     ]
-    tours = _tour_reviews(db, out) if review_settings.get("includeTourReviews", True) else []
+    # Always read: it also gives the trips copies of the Japan reviews their
+    # author names (stored only on the tours copies). Client 06/12: the Tours
+    # testimonials themselves are listed only when the admin turns them on
+    # (Company & email settings → Reviews) — travel reviews only by default.
+    tour_rows = _tour_reviews(db, out)
+    tours = tour_rows if review_settings.get("showTourReviews") is True else []
     extra = sorted(google + tours, key=_review_date_key, reverse=True)
     if manual_order:
         merged = out + extra
@@ -159,7 +165,10 @@ def _tour_reviews(db: Session, trips_reviews: list) -> list:
     used to order them but never shown (``month`` / ``year`` stay empty).
     A testimonial that is also one of the trips reviews is shown once (the
     trips copy); when that copy has no author, the tours copy's name is used.
-    Turned off with Admin → Company & email settings → Reviews."""
+    Listed only when Admin → Company & email settings → Reviews turns them on
+    (``showTourReviews``, off since the client's 06/12 request "display only
+    travel reviews"); the author names are copied to the trips copies either
+    way."""
     from sqlalchemy import text as sql
 
     try:
