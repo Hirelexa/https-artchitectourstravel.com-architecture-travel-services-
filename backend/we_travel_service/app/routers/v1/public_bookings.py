@@ -75,7 +75,51 @@ class PublicParticipant(BaseModel):
 class PublicAddon(BaseModel):
     name: str
     quantity: int
+    # Shown by the site; ignored by the server since 07/12 — the price comes from
+    # the trip's add-on list (see _price_addons).
     price: float | None = None
+    id: str | None = None
+
+
+_MAX_ADDON_QUANTITY = 100
+
+
+def _addon_key(name: str | None) -> str:
+    return " ".join(str(name or "").lower().split())
+
+
+def _price_addons(metadata: dict, addons: "list[PublicAddon] | None") -> list[tuple[str, int, float]]:
+    """Release readiness 07/12 (P0): the booked add-ons priced from the trip's
+    own add-on list (Admin → trip wizard → Add-ons, the list the booking page
+    shows) — never from the price the browser sends. Returns (name, quantity,
+    unit price) per add-on. An add-on the trip does not offer, a negative
+    quantity or more than the add-on's limit is refused (422)."""
+    if not addons:
+        return []
+    offered: dict[str, dict] = {}
+    for item in crud_module._wizard_addons_detailed(metadata):
+        offered.setdefault(_addon_key(item.get("name")), item)
+        if item.get("id"):
+            offered.setdefault(f"id:{item['id']}", item)
+    lines: dict[str, list] = {}
+    for addon in addons:
+        if addon.quantity is None or addon.quantity < 0:
+            raise HTTPException(status_code=422, detail="Invalid add-on quantity")
+        if addon.quantity == 0:
+            continue
+        item = (offered.get(f"id:{addon.id}") if addon.id else None) or offered.get(_addon_key(addon.name))
+        if item is None:
+            raise HTTPException(status_code=422, detail=f"The add-on \"{addon.name}\" is not available for this trip.")
+        key = str(item.get("id") or _addon_key(item.get("name")))
+        line = lines.setdefault(key, [item["name"], 0, float(item.get("price") or 0.0), item.get("limit")])
+        line[1] += addon.quantity
+    out = []
+    for name, quantity, unit_price, limit in lines.values():
+        cap = limit if isinstance(limit, int) and limit > 0 else _MAX_ADDON_QUANTITY
+        if quantity > cap:
+            raise HTTPException(status_code=422, detail=f"At most {cap} × \"{name}\" can be booked.")
+        out.append((name, quantity, unit_price))
+    return out
 
 class PublicBookingCreate(BaseModel):
     tripSlug: str
@@ -450,11 +494,8 @@ def create_public_booking(
     else:
         price_per_traveler = package["price"] if package else _price_per_traveler(trip)
         base_price = price_per_traveler * data.travelers
-    addons_total = 0.0
-    if data.addons:
-        for addon in data.addons:
-            if addon.price:
-                addons_total += addon.price * addon.quantity
+    addon_lines = _price_addons(metadata, data.addons)
+    addons_total = round(sum(quantity * unit_price for _, quantity, unit_price in addon_lines), 2)
 
     total_price = round(base_price + addons_total, 2)
 
@@ -601,20 +642,18 @@ def create_public_booking(
     # Add participants — booking-level add-ons are attached to every participant so
     # admin's Manage Trip participants table (which reads BookingParticipant.extra_data)
     # shows what was purchased instead of always rendering "—".
-    addon_names = [a.name for a in data.addons] if data.addons else []
+    addon_names = [name for name, _, _ in addon_lines]
     for row in participant_rows:
         BookingCRUD.add_participant(db, booking.id, {**row, "addons": addon_names})
 
     # One row per add-on with its quantity and unit price (form fields 01/12).
-    for addon in data.addons or []:
-        if not addon.name or addon.quantity <= 0:
-            continue
+    for name, quantity, unit_price in addon_lines:
         db.add(models.BookingAddon(
             booking_id=booking.id,
-            name=addon.name[:200],
-            quantity=addon.quantity,
-            unit_price=addon.price,
-            line_total=round(addon.price * addon.quantity, 2) if addon.price is not None else None,
+            name=name[:200],
+            quantity=quantity,
+            unit_price=unit_price,
+            line_total=round(unit_price * quantity, 2),
         ))
     db.commit()
 

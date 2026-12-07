@@ -18,6 +18,21 @@ class PayPalInstrumentDeclinedError(Exception):
     source rather than treat it as a hard failure."""
 
 
+def _order_summary(data: dict) -> dict:
+    """Order id, status and — when captured — the capture id, amount and
+    currency (07/12: callers check that the captured amount is the amount due)."""
+    capture_id = amount = currency = None
+    try:
+        capture = data["purchase_units"][0]["payments"]["captures"][0]
+        capture_id = capture.get("id")
+        amount = float(capture["amount"]["value"])
+        currency = str(capture["amount"]["currency_code"]).upper()
+    except (KeyError, IndexError, TypeError, ValueError):
+        pass
+    return {"order_id": data["id"], "status": data["status"], "capture_id": capture_id,
+            "amount": amount, "currency": currency}
+
+
 class PayPalUnavailableError(Exception):
     """PayPal could not be reached / kept failing after retries (timeouts, network
     errors, 5xx, rate limiting). Distinct from a request PayPal actively rejected."""
@@ -153,25 +168,13 @@ class PayPalClient:
             # code (e.g. why a non-instrument-declined capture failed).
             logger.error("PayPal capture failed for order %s: HTTP %s %s", order_id, resp.status_code, resp.text[:1000])
         resp.raise_for_status()
-        data = resp.json()
-        capture_id = None
-        try:
-            capture_id = data["purchase_units"][0]["payments"]["captures"][0]["id"]
-        except (KeyError, IndexError):
-            pass
-        return {"order_id": data["id"], "status": data["status"], "capture_id": capture_id}
+        return _order_summary(resp.json())
 
     @classmethod
     def _get_order(cls, order_id: str) -> dict:
         resp = cls._request("GET", f"/v2/checkout/orders/{order_id}")
         resp.raise_for_status()
-        data = resp.json()
-        capture_id = None
-        try:
-            capture_id = data["purchase_units"][0]["payments"]["captures"][0]["id"]
-        except (KeyError, IndexError):
-            pass
-        return {"order_id": data["id"], "status": data["status"], "capture_id": capture_id}
+        return _order_summary(resp.json())
 
     @classmethod
     def refund_capture(cls, capture_id: str, amount: float | None = None, currency: str = "USD") -> dict:

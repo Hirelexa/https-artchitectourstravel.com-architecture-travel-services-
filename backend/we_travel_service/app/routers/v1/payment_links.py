@@ -200,14 +200,27 @@ def capture_link_paypal_order(
     if link.status == "expired":
         raise HTTPException(status_code=400, detail="This payment link has expired")
 
-    order_id = data.get("order_id") or link.paypal_order_id
+    # Release readiness 07/12 (P0): only the PayPal order this link created
+    # (create-paypal-order, server amount) can pay it — not any order id the
+    # browser sends — and only for the link's amount.
+    order_id = link.paypal_order_id
     if not order_id:
-        raise HTTPException(status_code=400, detail="Missing order_id")
+        raise HTTPException(status_code=400, detail="Start the PayPal payment again")
+    sent = (data or {}).get("order_id")
+    if sent and sent != order_id:
+        raise HTTPException(status_code=400, detail="This PayPal order does not belong to this payment link")
 
     from ...integrations.paypal import PayPalClient
+    from ...services import amount_matches
     try:
         capture_result = PayPalClient.capture_order(order_id)
         status = capture_result.get("status")
+        if status == "COMPLETED" and not amount_matches(
+            capture_result.get("amount"), link.amount, capture_result.get("currency"), link.currency
+        ):
+            logger.error("PayPal capture for link %s: %s %s, expected %s %s", token,
+                         capture_result.get("amount"), capture_result.get("currency"), link.amount, link.currency)
+            raise HTTPException(status_code=400, detail="The amount paid does not match this payment link. Please contact us.")
         if status == "COMPLETED":
             PaymentLinkCRUD.mark_paid(
                 db,
@@ -219,6 +232,8 @@ def capture_link_paypal_order(
             return {"status": "paid", "provider_ref": order_id}
         else:
             raise HTTPException(status_code=400, detail=f"PayPal order status: {status}")
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error("Failed to capture PayPal order for link %s: %s", token, str(e))
         raise HTTPException(status_code=400, detail=str(e))
@@ -285,23 +300,45 @@ def confirm_link_payment(
     if link.status == "cancelled":
         raise HTTPException(status_code=400, detail="This payment link has been cancelled")
 
-    method = data.payment_method.lower()
-    ref = data.provider_ref
+    # Release readiness 07/12 (P0): the browser's word is never enough. This
+    # endpoint only finalises a card payment for the Stripe PaymentIntent this
+    # link created (create-stripe-intent), after Stripe confirms it succeeded
+    # for the link's amount. PayPal payments go through capture-paypal-order;
+    # bank transfers are recorded by staff in the Admin.
+    method = (data.payment_method or "").lower()
+    ref = (data.provider_ref or "").strip()
+    if method not in ("stripe", "card"):
+        raise HTTPException(status_code=400, detail="This payment method cannot be confirmed here")
+    if not ref or not link.stripe_payment_intent_id or ref != link.stripe_payment_intent_id:
+        raise HTTPException(status_code=400, detail="This card payment does not belong to this payment link")
 
-    # Server-side verification for Stripe
-    if method in ("stripe", "card") and ref.startswith("pi_"):
-        try:
-            from ...integrations.stripe import StripeClient
-            intent = StripeClient.retrieve_payment_intent(ref)
-            if intent.get("status") not in ("succeeded", "processing"):
-                raise HTTPException(status_code=400, detail=f"Stripe payment status is {intent.get('status')}")
-        except Exception as e:
-            logger.warning("Could not verify Stripe intent %s: %s", ref, str(e))
+    from ...integrations.stripe import StripeClient
+    from ...services import amount_matches
+    try:
+        intent = StripeClient.retrieve_payment_intent(ref)
+    except Exception as e:
+        logger.error("Could not verify Stripe intent %s for link %s: %s", ref, token, str(e))
+        raise HTTPException(status_code=502, detail="We could not verify the card payment yet. Please try again in a moment.")
+
+    status = intent.get("status")
+    if status == "processing":
+        # Stripe still settling: the webhook (or a later confirm) finishes it.
+        return {"status": "processing", "provider_ref": ref}
+    if status != "succeeded":
+        raise HTTPException(status_code=400, detail=f"The card payment is not complete (status: {status}).")
+    received = intent.get("amount_received")
+    if received is None:
+        received = intent.get("amount")
+    received = (received / 100.0) if isinstance(received, (int, float)) else None
+    if not amount_matches(received, link.amount, intent.get("currency"), link.currency):
+        logger.error("Stripe intent %s for link %s: %s %s, expected %s %s", ref, token,
+                     received, intent.get("currency"), link.amount, link.currency)
+        raise HTTPException(status_code=400, detail="The amount paid does not match this payment link. Please contact us.")
 
     PaymentLinkCRUD.mark_paid(
         db,
         link,
-        payment_method=method,
+        payment_method="stripe",
         provider_ref=ref,
         raw_metadata=data.raw_metadata,
     )

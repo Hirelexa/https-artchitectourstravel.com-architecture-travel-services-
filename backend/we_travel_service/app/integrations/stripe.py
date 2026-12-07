@@ -125,6 +125,7 @@ class StripeClient:
             "payment_method": _val(intent, "payment_method"),
             "customer": _val(intent, "customer"),
             "amount": _val(intent, "amount"),
+            "amount_received": _val(intent, "amount_received"),
             "currency": _val(intent, "currency"),
         }
 
@@ -181,24 +182,23 @@ class StripeClient:
 
     @staticmethod
     def construct_webhook_event(payload: bytes, sig_header: str) -> dict:
-        stripe = StripeClient._get_stripe()
+        """The Stripe event, only when its signature is valid (release readiness
+        07/12, P0): an event without a configured STRIPE_WEBHOOK_SECRET, without a
+        Stripe-Signature header or with a wrong signature is refused (ValueError →
+        HTTP 400), never processed as raw JSON."""
         webhook_secret = settings.STRIPE_WEBHOOK_SECRET
-        if webhook_secret and sig_header:
-            try:
-                event = stripe.Webhook.construct_event(payload, sig_header, webhook_secret)
-                logger.info("Verified Stripe Webhook event: %s", _val(event, "type"))
-                return event
-            except Exception as e:
-                logger.warning("Stripe signature verification failed: %s. Processing raw payload.", str(e))
-        
-        # Fallback for dev/testing when signature secret is placeholder or omitted
+        if not webhook_secret:
+            raise ValueError("Stripe webhook secret is not configured")
+        if not sig_header:
+            raise ValueError("Missing Stripe-Signature header")
+        stripe = StripeClient._get_stripe()
         try:
-            event = json.loads(payload.decode("utf-8")) if isinstance(payload, bytes) else payload
-            logger.info("Parsed raw Stripe Webhook event: %s", _val(event, "type"))
-            return event
+            event = stripe.Webhook.construct_event(payload, sig_header, webhook_secret)
         except Exception as e:
-            logger.error("Failed to parse Stripe Webhook payload: %s", str(e))
-            raise ValueError(f"Invalid webhook payload: {str(e)}")
+            logger.warning("Stripe signature verification failed: %s", str(e))
+            raise ValueError("Invalid Stripe webhook signature")
+        logger.info("Verified Stripe Webhook event: %s", _val(event, "type"))
+        return event
 
     @staticmethod
     def create_refund(
