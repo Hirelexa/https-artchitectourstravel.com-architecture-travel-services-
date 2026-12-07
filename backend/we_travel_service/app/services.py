@@ -698,6 +698,13 @@ class PaymentService:
                 charges = intent.get("charges", {}).get("data", [])
                 receipt_url = charges[0].get("receipt_url") if charges else intent.get("receipt_url")
 
+                # What Stripe actually collected (07/12: compared with what was due).
+                received = intent.get("amount_received")
+                if received is None:
+                    received = intent.get("amount")
+                received = (received / 100.0) if isinstance(received, (int, float)) else None
+                intent_currency = intent.get("currency")
+
                 # Check if this intent belongs to a personalized payment link
                 plink_id = intent.get("metadata", {}).get("payment_link_id")
                 plink_token = intent.get("metadata", {}).get("payment_link_token")
@@ -708,8 +715,12 @@ class PaymentService:
                     if not link and plink_token:
                         link = db.query(models.PaymentLink).filter(models.PaymentLink.token == plink_token).first()
                     if link and link.status != "paid":
-                        from .crud import PaymentLinkCRUD
-                        PaymentLinkCRUD.mark_paid(db, link, "stripe", intent_id or "stripe_webhook")
+                        if amount_matches(received, link.amount, intent_currency, link.currency):
+                            from .crud import PaymentLinkCRUD
+                            PaymentLinkCRUD.mark_paid(db, link, "stripe", intent_id or "stripe_webhook")
+                        else:
+                            logger.error("Stripe intent %s: %s %s does not match payment link %s (%s %s)",
+                                         intent_id, received, intent_currency, link.id, link.amount, link.currency)
 
                 payments = []
                 if intent_id:
@@ -717,9 +728,26 @@ class PaymentService:
                     if p:
                         payments.append(p)
                 if not payments and booking_id:
-                    payments = PaymentCRUD.get_by_booking(db, booking_id)
+                    # Only a pending card payment of that booking, without an intent
+                    # of its own and for the same amount — never every payment of
+                    # the booking (07/12).
+                    payments = [
+                        p for p in PaymentCRUD.get_by_booking(db, booking_id)
+                        if p.status == "pending"
+                        and str(p.method or "").lower() in ("stripe", "card")
+                        and not p.stripe_payment_intent_id
+                        and received is not None
+                        and abs(float(p.amount or 0.0) - received) < 0.01
+                    ][:1]
 
                 for payment in payments:
+                    # Repeated / late deliveries of the same event: already done.
+                    if payment.status in ("completed", "partially_refunded", "refunded"):
+                        continue
+                    if not amount_matches(received, payment.amount, intent_currency, payment.currency):
+                        logger.error("Stripe intent %s: %s %s does not match payment %s (%s %s) — not marked paid",
+                                     intent_id, received, intent_currency, payment.id, payment.amount, payment.currency)
+                        continue
                     PaymentCRUD.update_status(db, payment, "completed", provider_ref=intent_id)
                     if receipt_url:
                         payment.receipt_url = receipt_url
@@ -848,7 +876,18 @@ class PaymentService:
             )
             # PayPal can return a capture in a non-final state (e.g. PENDING, for
             # review holds) — only mark the booking paid/confirmed once PayPal
-            # itself reports the capture as COMPLETED.
+            # itself reports the capture as COMPLETED, for the amount that
+            # was due (07/12).
+            if (
+                payment
+                and result.get("status") == "COMPLETED"
+                and not amount_matches(result.get("amount"), payment.amount, result.get("currency"), payment.currency)
+            ):
+                logger.error(
+                    "PayPal capture %s: captured %s %s, payment %s expected %s %s — not confirmed",
+                    order_id, result.get("amount"), result.get("currency"), payment.id, payment.amount, payment.currency,
+                )
+                raise HTTPException(status_code=400, detail="The amount paid does not match the amount due. Please contact us.")
             if payment and result.get("status") == "COMPLETED":
                 if result.get("capture_id"):
                     payment.provider_ref = result["capture_id"]
@@ -877,8 +916,26 @@ class PaymentService:
                 status_code=422,
                 detail="INSTRUMENT_DECLINED: Your payment method was declined. Please try a different card or payment method.",
             )
+        except HTTPException:
+            raise
         except Exception as e:
             raise HTTPException(status_code=400, detail=str(e))
+
+
+def amount_matches(paid, due, paid_currency=None, due_currency=None) -> bool:
+    """Release readiness 07/12 (P0): a provider's confirmation only marks a
+    payment / payment link paid when the amount (and currency, when both are
+    known) is the one that was due. Unknown paid amount = not verified."""
+    if paid is None or due is None:
+        return False
+    try:
+        if float(paid) + 0.01 < float(due):
+            return False
+    except (TypeError, ValueError):
+        return False
+    if paid_currency and due_currency and str(paid_currency).upper() != str(due_currency).upper():
+        return False
+    return True
 
 
 # ════════════════════════════════════════
@@ -2023,31 +2080,38 @@ class PasswordResetService:
 class PayPalWebhookService:
     @staticmethod
     def handle(db: Session, payload: dict, headers: Optional[dict] = None, raw_body: Optional[bytes] = None) -> dict:
-        if settings.PAYPAL_WEBHOOK_ID:
-            from .integrations.paypal import PayPalClient
-            try:
-                verified = PayPalClient.verify_webhook_signature(headers or {}, raw_body or b"{}", settings.PAYPAL_WEBHOOK_ID)
-            except Exception as e:
-                logger.error("PayPal webhook signature verification failed: %s", str(e), exc_info=True)
-                raise HTTPException(status_code=400, detail="Webhook signature verification failed")
-            if not verified:
-                raise HTTPException(status_code=400, detail="Invalid webhook signature")
-        else:
-            logger.warning("PAYPAL_WEBHOOK_ID not configured — PayPal webhook signature is NOT being verified")
+        # Release readiness 07/12 (P0): only verified events are processed. With
+        # no PAYPAL_WEBHOOK_ID the webhook is refused (payments are still
+        # confirmed by the server-side capture calls).
+        if not settings.PAYPAL_WEBHOOK_ID:
+            logger.error("PayPal webhook received but PAYPAL_WEBHOOK_ID is not configured — event refused")
+            raise HTTPException(status_code=400, detail="PayPal webhook is not configured")
+        from .integrations.paypal import PayPalClient
+        try:
+            verified = PayPalClient.verify_webhook_signature(headers or {}, raw_body or b"{}", settings.PAYPAL_WEBHOOK_ID)
+        except Exception as e:
+            logger.error("PayPal webhook signature verification failed: %s", str(e), exc_info=True)
+            raise HTTPException(status_code=400, detail="Webhook signature verification failed")
+        if not verified:
+            raise HTTPException(status_code=400, detail="Invalid webhook signature")
 
         event_type = payload.get("event_type", "")
-        if event_type in ("PAYMENT.CAPTURE.COMPLETED", "CHECKOUT.ORDER.APPROVED"):
+        # Only a COMPLETED capture is money received. CHECKOUT.ORDER.APPROVED
+        # means the buyer approved the order, which still has to be captured —
+        # it used to mark the payment paid (07/12).
+        if event_type == "PAYMENT.CAPTURE.COMPLETED":
             resource = payload.get("resource", {})
             # For PAYMENT.CAPTURE.COMPLETED, resource.id is the CAPTURE id, not the
             # order id — the order id (which is what Payment.provider_ref holds
             # before capture) lives under supplementary_data.related_ids.order_id.
-            # Using resource.id unconditionally as before meant these events never
-            # matched an existing Payment row.
-            capture_id = resource.get("id") if event_type == "PAYMENT.CAPTURE.COMPLETED" else None
-            order_id = (
-                resource.get("id") if event_type == "CHECKOUT.ORDER.APPROVED"
-                else resource.get("supplementary_data", {}).get("related_ids", {}).get("order_id")
-            )
+            capture_id = resource.get("id")
+            order_id = resource.get("supplementary_data", {}).get("related_ids", {}).get("order_id")
+            amount_obj = resource.get("amount") or {}
+            try:
+                captured = float(amount_obj.get("value"))
+            except (TypeError, ValueError):
+                captured = None
+            captured_currency = amount_obj.get("currency_code")
             payment = None
             if capture_id:
                 payment = db.query(models.Payment).filter(models.Payment.provider_ref == capture_id).first()
@@ -2059,9 +2123,19 @@ class PayPalWebhookService:
                 plink_tok = str(custom_id).split(":", 1)[1]
                 link = db.query(models.PaymentLink).filter(models.PaymentLink.token == plink_tok).first()
                 if link and link.status != "paid":
-                    from .crud import PaymentLinkCRUD
-                    PaymentLinkCRUD.mark_paid(db, link, "paypal", capture_id or order_id or "paypal_webhook")
+                    if amount_matches(captured, link.amount, captured_currency, link.currency):
+                        from .crud import PaymentLinkCRUD
+                        PaymentLinkCRUD.mark_paid(db, link, "paypal", capture_id or order_id or "paypal_webhook")
+                    else:
+                        logger.error("PayPal capture %s: %s %s does not match payment link %s (%s %s)",
+                                     capture_id, captured, captured_currency, link.id, link.amount, link.currency)
 
+            if payment and payment.status != "completed" and not amount_matches(
+                captured, payment.amount, captured_currency, payment.currency
+            ):
+                logger.error("PayPal capture %s: %s %s does not match payment %s (%s %s) — not marked paid",
+                             capture_id, captured, captured_currency, payment.id, payment.amount, payment.currency)
+                payment = None
             if payment:
                 if capture_id and payment.provider_ref != capture_id:
                     payment.provider_ref = capture_id

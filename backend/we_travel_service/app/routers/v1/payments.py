@@ -10,7 +10,7 @@ from ... import schemas
 from ... import models
 from ...crud import DiscountCRUD, PaymentCRUD
 from ...services import PaymentService, RefundService, PDFService, PayPalWebhookService, PaymentAdminView
-from ...middleware.auth import get_current_user, require_admin, require_staff
+from ...middleware.auth import get_current_user, is_staff_user, require_admin, require_staff
 from ...models import User
 
 router = APIRouter()
@@ -178,15 +178,31 @@ def _complete_pending_row(db: Session, payment: models.Payment, payload: dict) -
     return payment
 
 
+def _check_staff_payment_request(db: Session, booking_id: Optional[str], amount: Optional[float]) -> None:
+    """A staff payment request must name an existing booking and a positive
+    amount (it may exceed the booking total: supplements are charged this way)."""
+    if not booking_id:
+        raise HTTPException(status_code=400, detail="Choose the booking this payment is for")
+    if db.query(models.Booking).filter(models.Booking.id == booking_id).first() is None:
+        raise HTTPException(status_code=404, detail="Booking not found")
+    if amount is None or amount <= 0:
+        raise HTTPException(status_code=400, detail="Enter an amount greater than 0")
+
+
 # ─── Stripe ─────────────────────────────────────────────
+# Release readiness 07/12 (P0): these payment requests take the booking and the
+# amount from the request, so they are an Admin Portal tool (Payments → request
+# a payment) and need a staff login. Customers pay through the public booking
+# flow and payment links, which compute the amount on the server.
 @router.post("/stripe/create-intent")
 def stripe_create_intent(
     data: schemas.StripeIntentRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_staff),
 ):
     from ...payment_method_guard import ensure_enabled
     ensure_enabled(db, "stripe")
+    _check_staff_payment_request(db, data.booking_id, data.amount)
     return PaymentService.create_stripe_intent(
         db,
         booking_id=data.booking_id,
@@ -206,10 +222,11 @@ def stripe_create_checkout_session(
     cancel_url: str = None,
     idempotency_key: str = None,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_staff),
 ):
     from ...payment_method_guard import ensure_enabled
     ensure_enabled(db, "stripe")
+    _check_staff_payment_request(db, booking_id, amount)
     return PaymentService.create_stripe_checkout_session(
         db,
         booking_id=booking_id,
@@ -365,10 +382,11 @@ def list_business_payments(
 def paypal_create_order(
     data: schemas.PayPalOrderRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_staff),
 ):
     from ...payment_method_guard import ensure_enabled
     ensure_enabled(db, "paypal")
+    _check_staff_payment_request(db, data.booking_id, data.amount)
     return PaymentService.create_paypal_order(db, data.booking_id, data.amount, data.currency)
 
 
@@ -376,7 +394,7 @@ def paypal_create_order(
 def paypal_capture(
     data: schemas.PayPalCaptureRequest,
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_staff),
 ):
     return PaymentService.capture_paypal_order(db, data.order_id)
 
@@ -409,6 +427,11 @@ def download_invoice_pdf(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    # A customer may only download the invoice of their own booking (07/12).
+    if not is_staff_user(current_user):
+        booking = db.query(models.Booking).filter(models.Booking.id == booking_id).first()
+        if booking is None or booking.customer_id != current_user.id:
+            raise HTTPException(status_code=404, detail="Booking not found")
     pdf_bytes = PDFService.generate_invoice_pdf(db, booking_id)
     return StreamingResponse(
         io.BytesIO(pdf_bytes),
