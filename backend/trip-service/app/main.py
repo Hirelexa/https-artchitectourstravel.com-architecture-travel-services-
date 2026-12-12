@@ -523,7 +523,12 @@ def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, request: Request, ba
     return {"id": f"inq_{inquiry.id.hex[:10]}", "status": inquiry.status}
 
 
-_TRIPS_SITE_URL = os.getenv("TRIPS_SITE_URL", "https://artchitectours-grid-journey.vercel.app").rstrip("/")
+def _site_url(path: str = "") -> Optional[str]:
+    """Public website URL (TRIPS_SITE_URL) — one rule for every service
+    (we_travel_service/app/public_urls.py, QA 12/12 #1)."""
+    from backend.we_travel_service.app.public_urls import site_url
+
+    return site_url(path)
 
 
 _LANG_TO_CMS = {"en": "ENG", "es": "ESP", "fr": "FRA"}
@@ -537,8 +542,11 @@ def _lead_lang(code: Optional[str], language: Optional[str]) -> str:
 
 
 def _api_public_base() -> str:
-    """Public origin of this API (for links in emails), e.g. https://3-111-170-250.sslip.io."""
-    return (os.getenv("APP_URL") or os.getenv("PUBLIC_API_BASE_URL") or "https://3-111-170-250.sslip.io").rstrip("/")
+    """Public origin of this API (APP_URL) for links in emails, or "" when it
+    is not configured (public_urls logs the error)."""
+    from backend.we_travel_service.app.public_urls import api_base
+
+    return api_base() or ""
 
 
 def _resolve_download(db: Session, kind: str, trip_slug: Optional[str], lang: str = "en") -> dict:
@@ -573,7 +581,7 @@ def _resolve_download(db: Session, kind: str, trip_slug: Optional[str], lang: st
         pdf = next((str(c).strip() for c in candidates if c and str(c).strip()), "")
         if pdf:
             return {"url": pdf, "is_pdf": True, "title": None, "generated": False}
-        return {"url": f"{_TRIPS_SITE_URL}/trips?type=catalog", "is_pdf": False, "title": None, "generated": False}
+        return {"url": _site_url("/trips?type=catalog"), "is_pdf": False, "title": None, "generated": False}
 
     if not trip_slug:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="tripSlug is required")
@@ -686,7 +694,7 @@ def create_download_lead(
         message=(
             "Downloaded the trips catalogue."
             if is_catalogue
-            else f"Downloaded the programme of {trip_title} ({_TRIPS_SITE_URL}/trips/{lead_in.tripSlug})."
+            else f"Downloaded the programme of {trip_title} ({_site_url(f'/trips/{lead_in.tripSlug}') or lead_in.tripSlug})."
         ),
         language={"en": "English", "es": "Spanish", "fr": "French"}[lang],
         subscribeNewsletter=lead_in.subscribeNewsletter,
@@ -701,7 +709,7 @@ def create_download_lead(
     email_sent = send_download_email(
         lead_in.email, lead_in.firstName, lead_in.kind, trip_title, url, is_pdf,
         lang=lang, attachment=attachment,
-        trip_url=None if is_catalogue else f"{_TRIPS_SITE_URL}/trips/{lead_in.tripSlug}",
+        trip_url=None if is_catalogue else _site_url(f"/trips/{lead_in.tripSlug}"),
     )
 
     # Lead details for Admin → Leads (per-trip download counts, CSV export).

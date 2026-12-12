@@ -101,9 +101,12 @@ class Settings(BaseSettings):
     APP_ENV: str = "development"
     APP_URL: str = "http://localhost:8000"
     FRONTEND_URL: str = "http://localhost:3000"
-    # Public trips site (artchitectours-grid-journey) — used to link back to a trip
-    # from the "new trip" newsletter email.
-    TRIPS_SITE_URL: str = "http://localhost:8080"
+    # Public website customers use (artchitectours-grid-journey), e.g.
+    # https://artchitectourstravel.com — base of EVERY customer link in emails
+    # (trip pages, "View your trip itinerary", task pages). No default: outside
+    # development a missing value is logged as an error and the links are left
+    # out (QA 12/12 #1: it defaulted to http://localhost:8080). See public_urls.py.
+    TRIPS_SITE_URL: str = ""
 
     # Google Reviews (utils/google_reviews.py) — live Google reviews are merged
     # with the reviews entered in Admin → Content → Reviews, newest first.
@@ -171,30 +174,11 @@ class Settings(BaseSettings):
 settings = Settings()
 
 
-_DEV_ENVS = {"development", "dev", "local", "test", "testing"}
-
-
 def warn_if_localhost_urls(logger=None) -> list:
-    """Startup check (audit 30/11 B8): TRIPS_SITE_URL / APP_URL default to
-    localhost, so when production doesn't set them the task emails and file
-    links point at localhost. Logs a WARNING per setting unless APP_ENV is
-    explicitly a dev/test value (APP_ENV's own default can't tell). Returns
-    the names it warned about."""
-    import logging
+    """Startup check (audit 30/11 B8, QA 12/12 #1): TRIPS_SITE_URL / APP_URL
+    must be public https URLs outside development, or email links break.
+    Logs an ERROR per unusable setting (public_urls.check_public_urls) and
+    returns their names. Kept under this name for main.py / app.py."""
+    from .public_urls import check_public_urls
 
-    app_env = (os.getenv("APP_ENV") or "").strip().lower()
-    if app_env in _DEV_ENVS:
-        return []
-    log = logger or logging.getLogger("uvicorn.error")
-    warned = []
-    for name in ("TRIPS_SITE_URL", "APP_URL"):
-        value = str(getattr(settings, name, "") or "")
-        if "localhost" in value or "127.0.0.1" in value:
-            warned.append(name)
-            log.warning(
-                "[Config] %s is %s (localhost default) but APP_ENV is %r: links in emails "
-                "will point at localhost. Set %s in the production .env "
-                "(or APP_ENV=development for a local run).",
-                name, value, app_env or "unset", name,
-            )
-    return warned
+    return check_public_urls()

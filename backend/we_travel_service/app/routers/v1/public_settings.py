@@ -30,3 +30,16 @@ def get_public_payment_methods(db: Session = Depends(get_db)):
     team will send them by email. No secrets."""
     from ... import payment_settings
     return payment_settings.public_view(payment_settings.get_row(db))
+
+
+@router.get("/site-urls")
+def get_site_urls():
+    """Public website origins, from the server's environment (QA 12/12 #7):
+    the Admin shows the trip URL prefix with the same domain the emails use
+    (TRIPS_SITE_URL), instead of a hard-coded preview host. null = not
+    configured (the Admin then shows only the path)."""
+    import os
+    from ...public_urls import trips_site_base
+
+    tours = (os.getenv("TOURS_SITE_URL") or os.getenv("TOURS_FRONTEND_URL") or "").strip().rstrip("/") or None
+    return {"tripsSiteUrl": trips_site_base(), "toursSiteUrl": tours}

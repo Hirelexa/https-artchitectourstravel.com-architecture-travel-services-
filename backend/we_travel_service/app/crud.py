@@ -3186,6 +3186,22 @@ def _trip_continent(db: Optional[Session], trip: models.Trip) -> Optional[str]:
     return dest.region if dest else None
 
 
+def region_code(continent: Optional[str]) -> str:
+    """Language-independent region of a trip for the website's map filters
+    (QA 12/12 #5): "europe" | "americas" | "asia-me" | "other". Read from the
+    stored (English) destination region before any translation — the map used
+    to match the translated label ("América", "Amérique", "européenne") and
+    counted different numbers per language."""
+    text = (continent or "").strip().lower()
+    if "europ" in text or "mediterran" in text:
+        return "europe"
+    if "americ" in text:
+        return "americas"
+    if any(k in text for k in ("asia", "oceania", "africa", "middle east")):
+        return "asia-me"
+    return "other"
+
+
 def _trip_city(db: Optional[Session], trip: models.Trip) -> str:
     if trip.destination:
         return trip.destination
@@ -3520,7 +3536,8 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
     vat_rate = pricing_info["vat_rate"]
     operating_days = metadata.get("operating_days") or []
 
-    departures = _trip_departures(trip)
+    lead_days = trip_booking_policy(metadata, db).get("bookingLeadDays")
+    departures = _with_closing_dates(_trip_departures(trip), lead_days)
     trip_type = trip_type_of(trip, metadata, departures)
     if trip_type == "past":
         status = "Past"
@@ -3538,6 +3555,7 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
         elif h:
             search_bits.append(str(h))
     search_text = " ".join(b.strip() for b in search_bits if b and b.strip())[:1500] or None
+    continent = _trip_continent(db, trip)
 
     return strip_catalogue_dates({
         "slug": slug,
@@ -3546,7 +3564,8 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
         "title": trip.title,
         "city": city_name,
         "country": country_name,
-        "continent": _trip_continent(db, trip),
+        "continent": continent,
+        "regionCode": region_code(continent),
         "lat": dest_record.latitude if dest_record else None,
         "lng": dest_record.longitude if dest_record else None,
         "destinationSlug": _tours_destination_slug(db, trip, dest_record),
@@ -3569,6 +3588,7 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
         "min_pax": trip.min_pax,
         "max_pax": trip.max_pax,
         "customizable": trip.customizable,
+        "bookingLeadDays": lead_days,
         "is_bookable": is_bookable,
         "vat_rate": vat_rate,
         "pricing_matrix": pricing_info["tiers"],
@@ -4209,6 +4229,18 @@ def _estimated_next_date(metadata: dict) -> Optional[str]:
     return min(candidates).isoformat() if candidates else None
 
 
+def _with_closing_dates(departures: list, lead_days) -> list:
+    """QA 12/12 #4: each departure's last day of online booking (departure −
+    lead days, app/booking_window.py — the booking endpoint's rule). A date, not
+    an open/closed flag, so a cached payload never goes stale: the website
+    compares it with today in Europe/Madrid."""
+    from .booking_window import closes_on_iso
+
+    for dep in departures:
+        dep["bookingClosesOn"] = closes_on_iso(dep.get("date"), lead_days)
+    return departures
+
+
 def _trip_departures(trip: models.Trip) -> list:
     departures = []
 
@@ -4387,7 +4419,7 @@ def trip_to_public_detail(trip: models.Trip, related_slugs: list, db: Optional[S
     # hash (utils/trip_translation._DETAIL_KEYS). checkoutQuestions is no
     # longer added at all.
     item["postBookingTasks"] = metadata.get("postBookingTasks") or _DEFAULT_POST_BOOKING_TASKS
-    item["departures"] = _trip_departures(trip)
+    item["departures"] = _with_closing_dates(_trip_departures(trip), item.get("bookingLeadDays"))
     from .utils.rich_text import html_to_text, sanitize_rich_html
 
     # "About this trip" exactly as formatted in the admin editor (sanitized).
@@ -4420,6 +4452,12 @@ def trip_to_public_detail(trip: models.Trip, related_slugs: list, db: Optional[S
     item["allowOwnAccommodation"] = bool(metadata.get("allowOwnAccommodation"))
     # Lead time + cancellation table (platform tests 25/11 #2.15).
     item.update(trip_booking_policy(metadata, db, has_legacy_lines=bool(item.get("cancellation"))))
+    # QA 12/12 #4: the balance is due this many days before departure (the
+    # booking page shows the real schedule: deposit now, balance on that day).
+    from .site_settings import balance_due_days
+    from .booking_window import FALLBACK_DEPOSIT_PER_TRAVELER
+    item["balanceDueDays"] = balance_due_days(db)
+    item["defaultDepositPerTraveler"] = FALLBACK_DEPOSIT_PER_TRAVELER
     item["isPreview"] = False
     return strip_catalogue_dates(item)
 

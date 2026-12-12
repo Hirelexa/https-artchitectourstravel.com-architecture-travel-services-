@@ -24,6 +24,7 @@ from .utils.security import (
     hash_password, verify_password, create_access_token, create_refresh_token, decode_token,
 )
 from .config import settings
+from . import public_urls
 from .db_config import SessionLocal
 
 logger = logging.getLogger(__name__)
@@ -581,8 +582,8 @@ class PaymentService:
         cust_name = user.full_name if user else None
         cust_email = customer_email or (user.email if user else None)
 
-        s_url = success_url or f"{settings.FRONTEND_URL}/booking/success?booking_id={booking_id}"
-        c_url = cancel_url or f"{settings.FRONTEND_URL}/booking/cancel?booking_id={booking_id}"
+        s_url = success_url or public_urls.site_url(f"/booking/success?booking_id={booking_id}")
+        c_url = cancel_url or public_urls.site_url(f"/booking/cancel?booking_id={booking_id}")
 
         try:
             from .integrations.stripe import StripeClient
@@ -1181,7 +1182,7 @@ class EmailService:
             trip_title = (cfg.title if cfg else None) or "Your Custom Journey"
             destination = (cfg.destination if cfg else None) or "Destination"
             trip_slug = cfg.slug if cfg else ""
-            trip_url = f"{settings.TRIPS_SITE_URL}/make-your-own-trip/{trip_slug}" if trip_slug else None
+            trip_url = public_urls.itinerary_url("mot", booking.id)
             effective_lang = lang or booking.source_language or "en"
             recipient = booking.customer_email
 
@@ -1249,12 +1250,12 @@ class EmailService:
             currency="EUR",
             payment_method="card",
             transaction_id=None,
-            trip_url=f"{settings.TRIPS_SITE_URL}/trips/{trip.slug}" if trip and trip.slug else None,
+            trip_url=public_urls.site_url(f"/trips/{trip.slug}") if trip and trip.slug else None,
             lang=effective_lang,
         )
         out = EmailService._custom(db, "booking_confirmation", effective_lang, EmailService._booking_vars_full(
             (trip.title if trip else None) or "Your trip", booking.id, user.full_name or user.email, effective_lang,
-            f"{settings.TRIPS_SITE_URL}/trips/{trip.slug}" if trip and trip.slug else None,
+            public_urls.site_url(f"/trips/{trip.slug}") if trip and trip.slug else None,
             tour.departure_date if tour else None, tour.return_date if tour else None,
             len(booking.participants) or 1, booking.deposit_paid or booking.total_price or 0.0, "EUR",
         ), subject, html)
@@ -1304,7 +1305,7 @@ class EmailService:
 
             cfg = booking.config or (db.query(models.MOTTripConfig).filter(models.MOTTripConfig.id == booking.config_id).first() if booking.config_id else None)
             trip_name = (cfg.title if cfg else None) or "Your Custom Journey"
-            trip_url = f"{settings.TRIPS_SITE_URL}/make-your-own-trip/{cfg.slug}" if cfg and cfg.slug else None
+            trip_url = public_urls.itinerary_url("mot", booking.id)
             effective_lang = lang or booking.source_language or "en"
 
             subject, html = payment_receipt_email(
@@ -1358,8 +1359,8 @@ class EmailService:
         trip, _tour = EmailService._booking_trip_and_tour(db, booking)
         effective_lang = lang or booking.source_language or "en"
         trip_name = (trip.title if trip else None) or "Your trip"
-        trip_url = f"{settings.TRIPS_SITE_URL}/trips/{trip.slug}" if trip and trip.slug else None
-        invoice_url = f"{settings.APP_URL}/we-travel/api/v1/public/bookings/{booking.id}/invoice.pdf"
+        trip_url = public_urls.site_url(f"/trips/{trip.slug}") if trip and trip.slug else None
+        invoice_url = public_urls.api_url(f"/we-travel/api/v1/public/bookings/{booking.id}/invoice.pdf")
 
         subject, html = payment_receipt_email(
             customer_name=payment.customer_name or (user.full_name if user else None) or recipient,
@@ -1430,7 +1431,7 @@ class EmailService:
 
             cfg = b.config or (db.query(models.MOTTripConfig).filter(models.MOTTripConfig.id == b.config_id).first() if b.config_id else None)
             trip_name = (cfg.title if cfg else None) or "Your Custom Journey"
-            trip_url = f"{settings.TRIPS_SITE_URL}/make-your-own-trip/{cfg.slug}" if cfg and cfg.slug else None
+            trip_url = public_urls.itinerary_url("mot", b.id)
             effective_lang = lang or b.source_language or "en"
 
             subject, html = payment_reminder_email(
@@ -1472,7 +1473,7 @@ class EmailService:
 
         trip, _tour = EmailService._booking_trip_and_tour(db, booking)
         trip_name = (trip.title if trip else None) or "Your trip"
-        trip_url = f"{settings.TRIPS_SITE_URL}/trips/{trip.slug}" if trip and trip.slug else None
+        trip_url = public_urls.site_url(f"/trips/{trip.slug}") if trip and trip.slug else None
         effective_lang = lang or booking.source_language or "en"
 
         subject, html = payment_reminder_email(
@@ -1524,7 +1525,7 @@ class EmailService:
                 return 0
             effective_lang = lang or booking.source_language or "en"
             cfg = booking.config or (db.query(models.MOTTripConfig).filter(models.MOTTripConfig.id == booking.config_id).first() if booking.config_id else None)
-            trip_url = f"{settings.TRIPS_SITE_URL}/make-your-own-trip/{cfg.slug}" if cfg and cfg.slug else None
+            trip_url = public_urls.itinerary_url("mot", booking.id)
 
             # Gather all participant emails
             email_targets = []
@@ -1575,7 +1576,7 @@ class EmailService:
         user = UserCRUD.get_by_id(db, booking.customer_id)
         effective_lang = lang or booking.source_language or "en"
         trip, _tour = EmailService._booking_trip_and_tour(db, booking)
-        trip_url = f"{settings.TRIPS_SITE_URL}/trips/{trip.slug}" if trip and trip.slug else None
+        trip_url = public_urls.site_url(f"/trips/{trip.slug}") if trip and trip.slug else None
 
         email_targets = []
         if user and user.email:
@@ -1830,13 +1831,13 @@ class EmailService:
             transaction_id=(payment.stripe_payment_intent_id or payment.provider_ref) if payment else None,
             # Public, unauthenticated route — the guest-checkout customer this email
             # goes to has no portal login, unlike GET /api/v1/payments/invoices/{id}/pdf.
-            download_url=f"{settings.APP_URL}/we-travel/api/v1/public/bookings/{booking.id}/invoice.pdf",
+            download_url=public_urls.api_url(f"/we-travel/api/v1/public/bookings/{booking.id}/invoice.pdf"),
         )
         from . import email_registry as reg
         from .email_templates import _money
 
         inv_lang = booking.source_language or "en"
-        inv_url = f"{settings.APP_URL}/we-travel/api/v1/public/bookings/{booking.id}/invoice.pdf"
+        inv_url = public_urls.api_url(f"/we-travel/api/v1/public/bookings/{booking.id}/invoice.pdf")
         out = EmailService._custom(db, "invoice", inv_lang, {
             **EmailService._vars_booking((trip.title if trip else None) or "Your trip", booking.id, user.full_name or user.email, inv_lang),
             "invoice_number": invoice.number, "amount": _money(booking.total_price or 0.0, currency),
@@ -1871,15 +1872,15 @@ class EmailService:
 
         subject, html = welcome_email(
             customer_name=user.full_name or user.email,
-            trips_url=settings.TRIPS_SITE_URL,
+            trips_url=public_urls.site_url(),
             featured_trip_name=(featured_trip.title or featured_trip.destination) if featured_trip and featured_image else None,
             featured_trip_image=featured_image,
         )
         from . import email_registry as reg
 
         out = EmailService._custom(db, "account_welcome", "en", {
-            "first_name": (user.full_name or "").split(" ")[0], "site_url": settings.TRIPS_SITE_URL,
-            "trip_button": reg.button_html("Discover our trips", f"{settings.TRIPS_SITE_URL}/trips"),
+            "first_name": (user.full_name or "").split(" ")[0], "site_url": public_urls.site_url() or "",
+            "trip_button": reg.button_html("Discover our trips", public_urls.site_url("/trips")),
         }, subject, html)
         if out is None:
             return
@@ -1890,7 +1891,7 @@ class EmailService:
     def send_password_reset(db: Session, user_id: str, token: str):
         user = UserCRUD.get_by_id(db, user_id)
         if user:
-            reset_url = f"{settings.FRONTEND_URL}/?token={token}"
+            reset_url = public_urls.admin_url(f"/?token={token}")
             EmailService._send(user.email, "Password Reset", f"Reset your password: {reset_url}")
 
     @staticmethod
@@ -1899,7 +1900,7 @@ class EmailService:
 
         metadata = _parse_trip_metadata(trip)
         trip_name = trip.title or trip.destination or "a new trip"
-        trip_url = f"{settings.TRIPS_SITE_URL}/trips/{trip.slug}"
+        trip_url = public_urls.site_url(f"/trips/{trip.slug}")
 
         short_description = next(iter(_trip_description(trip, metadata)), "").strip()
         if len(short_description) > 220:
@@ -1951,7 +1952,7 @@ class EmailService:
         subject, body = EmailService._new_trip_email(db, trip)
         from . import email_registry as reg
 
-        trip_link = f"{settings.TRIPS_SITE_URL}/trips/{trip.slug}" if trip.slug else settings.TRIPS_SITE_URL
+        trip_link = public_urls.site_url(f"/trips/{trip.slug}" if trip.slug else "")
         out = EmailService._custom(db, "new_trip_published", "en", {
             "trip_name": trip.title, "trip_url": trip_link,
             "trip_button": reg.button_html("Discover the trip", trip_link),

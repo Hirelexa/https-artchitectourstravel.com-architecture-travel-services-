@@ -154,6 +154,10 @@ def public_get_trip(slug: str, lang: Optional[str] = Query(None), db: Session = 
             data = {**data, **overlay}
         else:
             data = translate_mot_trip_detail(db, data, lang)
+    # QA 12/12 #3: the insurance clauses PDF from Admin → Site settings →
+    # Booking defaults (the wizard links it from the insurance add-on).
+    from ..site_settings import insurance_clauses_url
+    data["insurance_clauses_url"] = insurance_clauses_url(db)
     return S.MOTTripPublicOut(**data)
 
 

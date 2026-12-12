@@ -1153,8 +1153,10 @@ def send_mot_booking_emails(db: Session, booking: models.MOTBooking) -> None:
         cfg = booking.config or (db.query(models.MOTTripConfig).filter(models.MOTTripConfig.id == booking.config_id).first() if booking.config_id else None)
         trip_title = (cfg.title if cfg else None) or "Your Custom Architectural Journey"
         destination = (cfg.destination if cfg else None) or "Artchitectours Destination"
-        trip_slug = cfg.slug if cfg else ""
-        trip_url = f"{settings.TRIPS_SITE_URL}/make-your-own-trip/{trip_slug}" if trip_slug else None
+        # QA 12/12 #1: the booking's own itinerary page (private signed link),
+        # not the trip configurator; None when TRIPS_SITE_URL is not configured.
+        from . import public_urls
+        trip_url = public_urls.itinerary_url("mot", booking.id)
 
         passengers_data = _loads(booking.passenger_details_json, [])
         selected_hotels = _loads(booking.selected_hotels_json, [])

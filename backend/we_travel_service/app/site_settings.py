@@ -60,6 +60,10 @@ DEFAULTS: dict = {
             "*Once air tickets are issued, they will generate 100% of the expenses, unless the rate "
             "permits changes or full/partial refunds under service provider conditions."
         ),
+        # QA 12/12 #3: the travel insurance clauses PDF linked from the
+        # insurance add-on of the booking forms. Empty = no link ("clauses
+        # available on request").
+        "insuranceClausesUrl": "",
     },
 }
 
@@ -173,7 +177,22 @@ def normalize_booking(value: dict) -> dict:
         "balanceDueDays": max(0, min(balance_days, 365)),
         "cancellationTerms": _clean_terms(value.get("cancellationTerms")),
         "cancellationNote": str(value.get("cancellationNote") or "").strip()[:1000],
+        "insuranceClausesUrl": _document_url(value.get("insuranceClausesUrl")),
     }
+
+
+def _document_url(value) -> str:
+    """An uploaded document's URL: absolute http(s) or a site path ("/…").
+    Anything else (javascript:, data:, relative junk) is dropped."""
+    url = str(value or "").strip()[:1000]
+    if url.lower().startswith(("https://", "http://")) or (url.startswith("/") and not url.startswith("//")):
+        return url
+    return ""
+
+
+def insurance_clauses_url(db: Optional[Session] = None) -> Optional[str]:
+    """Site settings → Booking defaults → insurance clauses PDF, or None."""
+    return _document_url(booking_defaults(db).get("insuranceClausesUrl")) or None
 
 
 def booking_defaults(db: Optional[Session] = None) -> dict:

@@ -323,7 +323,7 @@ def _tour_matrix_total(trip: models.Trip, travelers: int, duration: str, card: b
 
 # Used only when a booking has no package selected/matched — keeps older trips
 # (or a malformed packageId) bookable instead of hard-failing.
-_FALLBACK_DEPOSIT_PER_TRAVELER = 500.0
+from ...booking_window import FALLBACK_DEPOSIT_PER_TRAVELER as _FALLBACK_DEPOSIT_PER_TRAVELER  # noqa: E402
 
 
 def _participant_row(p: PublicParticipant) -> dict:
@@ -366,6 +366,16 @@ def _find_bookable_trip(db: Session, ref: str) -> models.Trip | None:
     if not trip or trip.status == models.TripStatus.DRAFT:
         return None
     return trip
+
+
+def _bank_webhook_base() -> str:
+    """Public API origin for the pay-by-bank status webhook: the dev tunnel when
+    set, else APP_URL (public_urls). https://localhost is GP's accepted
+    placeholder when neither is configured (no webhook; the return page still
+    confirms the payment server-side)."""
+    from ...public_urls import api_base
+
+    return (settings.BANK_PAY_WEBHOOK_BASE_URL or api_base() or "https://localhost:8000").rstrip("/")
 
 
 _DATE_REFUSALS = {
@@ -452,7 +462,11 @@ def create_public_booking(
             lead_days = int(crud_module.trip_booking_policy(trip_meta, db).get("bookingLeadDays") or 0)
         except Exception:
             lead_days = 90
-    today_date = datetime.utcnow().date()
+    # QA 12/12 #4: one rule with the website (booking_window): today in
+    # Europe/Madrid, closed from the day after departure − lead days.
+    from ...booking_window import closes_on as _closes_on, is_closed as _is_closed
+    from ...next_departures import company_today
+    today_date = company_today()
     min_advance_date = today_date + timedelta(days=lead_days)
     dep_date_to_check = None
     if data.departureDate:
@@ -470,12 +484,13 @@ def create_public_booking(
             else tour.departure_date
         )
 
-    if dep_date_to_check and dep_date_to_check < min_advance_date:
+    if dep_date_to_check and _is_closed(dep_date_to_check, lead_days, today_date):
+        closed_on = _closes_on(dep_date_to_check, lead_days)
         raise HTTPException(
             status_code=400,
             detail=(
-                f"Bookings must be made at least {lead_days} days before departure. "
-                f"Earliest available date is {min_advance_date.strftime('%d/%m/%Y')}."
+                f"Online booking for this departure closed on {closed_on.strftime('%d/%m/%Y')} "
+                f"({lead_days} days before departure). Please contact us to check availability."
             )
         )
 
@@ -527,6 +542,14 @@ def create_public_booking(
     package_row = crud_module.get_or_create_package_row(db, trip, package) if package else None
 
     amount_to_pay = total_price
+    # QA 12/12 #4: no deposit once the balance would already be due — the whole
+    # amount is due now (the website hides the deposit option in that case).
+    from ...booking_window import deposit_allowed as _deposit_allowed
+    from ...site_settings import balance_due_days as _balance_due_days
+    if data.paymentAmountType == "deposit" and dep_date_to_check and not _deposit_allowed(
+        dep_date_to_check, _balance_due_days(db), today_date
+    ):
+        data.paymentAmountType = "full"
     if data.paymentAmountType == "deposit":
         amount_to_pay = deposit_required
 
@@ -849,7 +872,7 @@ def create_public_booking(
             ret_url = _with_query(_validate_return_url(data.bank_return_url), bank_booking=booking.id)
             bridged = _bridge_return_url(ret_url)
             ret_url = bridged or ret_url
-            base = (settings.BANK_PAY_WEBHOOK_BASE_URL or "https://localhost:8000").rstrip("/")
+            base = _bank_webhook_base()
             status_url = f"{base}/we-travel/api/v1/mot/public/bank-payment/webhook"
             ref_str = f"BK-{booking.id[:8].upper()}"
             bank_txn = GlobalPayOpenBankingClient.create_bank_payment(
@@ -1002,7 +1025,7 @@ def retry_public_bank_payment(db: Session, booking_id: str, bank_return_url: str
     ret_url = _with_query(_validate_return_url(bank_return_url), bank_booking=booking.id)
     bridged = _bridge_return_url(ret_url)
     ret_url = bridged or ret_url
-    base = (settings.BANK_PAY_WEBHOOK_BASE_URL or "https://localhost:8000").rstrip("/")
+    base = _bank_webhook_base()
     status_url = f"{base}/we-travel/api/v1/mot/public/bank-payment/webhook"
     ref_str = f"BK-{booking.id[:8].upper()}"
 

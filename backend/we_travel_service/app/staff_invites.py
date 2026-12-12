@@ -91,7 +91,10 @@ def admin_panel_url(origin: Optional[str] = None) -> str:
         settings.FRONTEND_URL,
     ):
         if candidate and candidate.strip().lower().startswith(("http://", "https://")):
-            return candidate.strip().rstrip("/")
+            from .public_urls import _problem
+
+            if _problem(candidate.strip()) is None:  # QA 12/12 #1: no localhost outside dev
+                return candidate.strip().rstrip("/")
     return ""
 
 
