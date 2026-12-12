@@ -266,14 +266,21 @@ def ensure_link(db: Session, booking: models.Booking) -> models.ParticipantTaskL
     return link
 
 
-def tasks_url(token: str, lang: Optional[str] = None) -> str:
-    base = (os.getenv("TRIPS_SITE_URL") or settings.TRIPS_SITE_URL or "").rstrip("/")
-    return f"{base}/my-trip/tasks/{token}"
+def tasks_url(token: str, lang: Optional[str] = None) -> Optional[str]:
+    """Public page of the booking's tasks, or None when TRIPS_SITE_URL is not
+    configured (public_urls, QA 12/12 #1)."""
+    from .public_urls import site_url
+
+    return site_url(f"/my-trip/tasks/{token}")
 
 
 def file_url(token: str, stored_name: str) -> str:
-    base = (settings.APP_URL or "").rstrip("/")
-    return f"{base}/we-travel/api/v1/public/participant-tasks/{token}/files/{stored_name}"
+    from .public_urls import api_url
+
+    path = f"/we-travel/api/v1/public/participant-tasks/{token}/files/{stored_name}"
+    # Relative when APP_URL is not configured: still opens from the admin, which
+    # shares the API origin; never a localhost link.
+    return api_url(path) or path
 
 
 def trip_tasks(db: Session, trip_id: str) -> list:
@@ -547,6 +554,10 @@ def notify_unlocked(db: Session, booking: models.Booking, force: bool = False) -
     from . import email_registry as reg
 
     url = tasks_url(link.token)
+    if not url:
+        # The email is only its link: wait until the website URL is configured
+        # (the stages stay "not notified", so the next run sends it).
+        return {"sent": False, "reason": "TRIPS_SITE_URL is not configured on the server"}
     button = {"en": "Open my trip tasks", "es": "Abrir mis tareas del viaje", "fr": "Ouvrir mes tâches"}.get(lang, "Open my trip tasks")
     variables = {
         "first_name": (getattr(contact, "full_name", "") or "").split(" ")[0],

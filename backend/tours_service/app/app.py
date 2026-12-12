@@ -1,6 +1,7 @@
 import time
 from collections import defaultdict
 from contextlib import asynccontextmanager
+from typing import Optional
 
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile, BackgroundTasks
 from fastapi.exceptions import RequestValidationError
@@ -1209,6 +1210,53 @@ def delete_cms_form_field(form_key: str, field_id: int, db: Session = Depends(ge
 # ---------------------------------------------------------------------------
 
 
+def _checked_image_upload(filename: str, content_type: Optional[str], content: bytes, is_video: bool):
+    """QA 12/12 #2: the same rules as the Admin's other uploader
+    (we_travel /upload): images only (or a video), size limits from the server
+    settings, iPhone HEIC converted to JPEG, big photos downscaled. Refusals are
+    HTTP errors with a sentence the Admin shows as is — before, any file was
+    stored and every failure was a bare "Image upload failed".
+    Returns (content, filename)."""
+    import os as _os
+    from backend.we_travel_service.app.config import settings as wt_settings
+    from backend.we_travel_service.app.routers.v1 import uploads as wt_uploads
+
+    ext = _os.path.splitext(filename or "")[1].lower()
+    ct = (content_type or "").lower()
+    size_mb = len(content) / (1024 * 1024)
+    if not content:
+        raise HTTPException(status_code=400, detail="The file is empty. Choose the image again.")
+    if is_video:
+        max_mb = wt_settings.MAX_UPLOAD_SIZE_MB
+        if size_mb > max_mb:
+            raise HTTPException(status_code=413, detail=f"File too large ({size_mb:.1f} MB). Videos can be at most {max_mb} MB.")
+        return content, filename
+    if ext in wt_uploads.HEIC_EXTENSIONS or ct in wt_uploads.HEIC_TYPES:
+        if not wt_uploads._heic_supported():
+            raise HTTPException(
+                status_code=415,
+                detail="Unsupported format: HEIC/HEIF (iPhone) photos can't be shown on websites. "
+                       "Export the photo as JPEG or PNG and upload it again.",
+            )
+        converted = wt_uploads._heic_to_jpeg(content)
+        if converted is None:
+            raise HTTPException(status_code=415, detail="This HEIC photo could not be converted. Export it as JPEG and upload it again.")
+        content, ext = converted, ".jpg"
+        filename = _os.path.splitext(filename or "photo")[0] + ".jpg"
+    elif ext not in wt_uploads.IMAGE_EXTENSIONS:
+        shown = ext or ct or "unknown"
+        raise HTTPException(
+            status_code=415,
+            detail=f"Unsupported format ({shown}). Upload a JPG, PNG, WebP, GIF, AVIF or SVG image.",
+        )
+    max_mb = min(wt_settings.MAX_IMAGE_UPLOAD_MB, wt_settings.MAX_UPLOAD_SIZE_MB)
+    if len(content) > max_mb * 1024 * 1024:
+        raise HTTPException(status_code=413, detail=f"File too large ({size_mb:.1f} MB). Images can be at most {max_mb} MB.")
+    if ext in wt_uploads.OPTIMIZABLE_EXTENSIONS:
+        content = wt_uploads.optimize_image(content, ext)
+    return content, filename
+
+
 @app.post("/api/uploads/image", response_model=schemas.ImageUploadResponse)
 async def upload_image(request: Request, file: UploadFile = File(...)):
     content = await file.read()
@@ -1216,7 +1264,9 @@ async def upload_image(request: Request, file: UploadFile = File(...)):
     # Client feedback 04/12: CMS videos (hero videos, cover videos) are stored
     # in a format every browser plays — see video_web.py. Runs off the event loop.
     from . import video_web
-    if video_web.is_video_name(filename, file.content_type):
+    is_video = video_web.is_video_name(filename, file.content_type)
+    content, filename = _checked_image_upload(filename, file.content_type, content, is_video)
+    if is_video:
         from starlette.concurrency import run_in_threadpool
         stored = await run_in_threadpool(video_web.store_video, "uploads", content, filename)
         return {"url": crud.upload_url(request, stored.filename), "processing": stored.processing}

@@ -152,7 +152,9 @@ def get_trip_preview_link(
 
     slug = _ensure_trip_slug(db, trip)
     token, expires = make_preview_token(trip.id)
-    site = (settings.TRIPS_SITE_URL or "").rstrip("/")
+    from ...public_urls import trips_site_base
+
+    site = trips_site_base()
     return {
         "trip_id": trip.id,
         "slug": slug,

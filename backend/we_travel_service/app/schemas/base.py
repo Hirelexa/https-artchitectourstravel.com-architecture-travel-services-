@@ -1954,6 +1954,9 @@ class PublicTourDeparture(BaseModel):
     date: str  # ISO date, e.g. "2026-11-05"
     returnDate: Optional[str] = None
     availableSlots: int
+    # QA 12/12 #4: last day online booking is open (departure − lead days,
+    # app/booking_window.py). Closed from the day after, in Europe/Madrid.
+    bookingClosesOn: Optional[str] = None
 
 class PublicPackageOut(BaseModel):
     """Structured package option for the public booking wizard's "Select Package"
@@ -2002,6 +2005,10 @@ class PublicTourListItem(BaseModel):
     city: str
     country: Optional[str] = None
     continent: Optional[str] = None
+    # QA 12/12 #5: language-independent region for the map filters —
+    # "europe" | "americas" | "asia-me" | "other" (crud.region_code). Never
+    # translated, unlike ``continent``.
+    regionCode: Optional[str] = None
     lat: Optional[float] = None
     lng: Optional[float] = None
     # Slug of the linked we_travel destination when it is a Tours city
@@ -2051,6 +2058,9 @@ class PublicTourListItem(BaseModel):
     tripType: Optional[str] = None
     # Itinerary places (day titles, overnight cities, hotels) for the site searcher.
     searchText: Optional[str] = None
+    # Booking lead time (also on the list since QA 12/12 #4: departure lists
+    # mark closed departures).
+    bookingLeadDays: Optional[int] = None
 
 class PublicTourProgramDay(BaseModel):
     date: str
@@ -2112,6 +2122,11 @@ class PublicTourDetail(PublicTourListItem):
     bookingLeadDays: Optional[int] = None
     cancellationTerms: List[dict] = []   # [{"period": "More than 90 days", "charge": "15%"}]
     cancellationNote: Optional[str] = None
+    # QA 12/12 #4: the balance of a deposit booking is due this many days
+    # before departure (Site settings → Booking defaults).
+    balanceDueDays: Optional[int] = None
+    # Deposit per traveller charged when a package has no depositAmount.
+    defaultDepositPerTraveler: Optional[float] = None
     # True when served through a signed admin preview link (draft / unpublished).
     isPreview: bool = False
 

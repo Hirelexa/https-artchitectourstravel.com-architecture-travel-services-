@@ -157,12 +157,14 @@ def create_stripe_session(id: uuid.UUID, db: Session = Depends(get_db)):
         
     # Pay next schedule or total balance
     due_amount = unpaid_schedules[0].amount_due - unpaid_schedules[0].amount_paid
+    from backend.we_travel_service.app.public_urls import api_url
     session_data = integrations.create_stripe_checkout_session(
         booking_id=str(booking.id),
         amount=due_amount,
         currency=booking.currency,
-        success_url=f"http://localhost:8000/api/v1/bookings/{booking.id}/success",
-        cancel_url=f"http://localhost:8000/api/v1/bookings/{booking.id}/cancel"
+        # QA 12/12 #1: the API's public URL (APP_URL), never a hard-coded localhost.
+        success_url=api_url(f"/api/v1/bookings/{booking.id}/success"),
+        cancel_url=api_url(f"/api/v1/bookings/{booking.id}/cancel")
     )
     return session_data
 

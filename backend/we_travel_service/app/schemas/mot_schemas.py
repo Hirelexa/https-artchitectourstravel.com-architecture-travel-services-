@@ -295,6 +295,8 @@ class MOTTripPublicOut(BaseModel):
     addons: List[MOTAddonOut] = []
     itinerary: List[MOTItineraryDayOut] = []
     highlights: List[MOTHighlightOut] = []
+    # QA 12/12 #3: Site settings → Booking defaults → insurance clauses PDF.
+    insurance_clauses_url: Optional[str] = None
 
 
 class MOTAvailableDatesOut(BaseModel):

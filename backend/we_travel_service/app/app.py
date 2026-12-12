@@ -494,6 +494,9 @@ app.include_router(leads_router.router,           prefix="/api/v1/leads",       
 app.include_router(site_settings_router.router,   prefix="/api/v1/settings",        tags=["Site settings"], dependencies=_SETTINGS_GUARD)
 app.include_router(participant_tasks_router.admin_router,  prefix="/api/v1/trips",                 tags=["Participant tasks"], dependencies=_STAFF_ONLY)
 app.include_router(participant_tasks_router.public_router, prefix="/api/v1/public/participant-tasks", tags=["Participant tasks (public)"])
+# QA 12/12 #1: a booking's private itinerary page (signed link from the voucher email).
+from .routers.v1 import my_trip as my_trip_router
+app.include_router(my_trip_router.router, prefix="/api/v1/public/my-trip", tags=["My trip (public)"])
 app.include_router(resources.router,       prefix="/api/v1/resources",      tags=["Resources"], dependencies=_STAFF_WRITES)
 # cf261126 reports: unified Transactions + Performance reports (staff only, read-only).
 from .routers.v1 import reports as reports_router

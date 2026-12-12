@@ -422,7 +422,9 @@ def send_task_reminders(db: Session) -> dict:
         return {"sent": 0}
     from .services import EmailService
 
-    admin = (os.getenv("CRM_ADMIN_URL") or os.getenv("FRONTEND_URL") or "").rstrip("/")
+    from .public_urls import admin_url
+
+    admin = admin_url() or ""
     for user_id, items in due.items():
         user = db.query(models.User).filter(models.User.id == user_id).first()
         if user is None or not user.email:
