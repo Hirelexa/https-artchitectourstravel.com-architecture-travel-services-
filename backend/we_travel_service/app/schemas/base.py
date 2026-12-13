@@ -2058,6 +2058,8 @@ class PublicTourListItem(BaseModel):
     tripType: Optional[str] = None
     # Itinerary places (day titles, overnight cities, hotels) for the site searcher.
     searchText: Optional[str] = None
+    # Last change of the trip (ISO 8601) — the websites' sitemap <lastmod>.
+    updatedAt: Optional[str] = None
     # Booking lead time (also on the list since QA 12/12 #4: departure lists
     # mark closed departures).
     bookingLeadDays: Optional[int] = None

@@ -1203,6 +1203,45 @@ class ParticipantTaskResponse(Base):
 
 
 # ════════════════════════════════════════
+#  SEO MANAGEMENT (Phase 1 — per-page metadata of the Trips and Tours sites)
+# ════════════════════════════════════════
+class SeoPage(Base):
+    """Search/social metadata of one public URL in one language (app/seo_pages.py).
+
+    One row per (site, path, locale). Empty / NULL fields keep the page's
+    built-in value on the website. ``keyword_*`` are editorial only — never
+    printed in the page."""
+    __tablename__ = "seo_pages"
+    __table_args__ = (UniqueConstraint("site", "path", "locale", name="uq_seo_page_site_path_locale"),)
+    id                 = Column(String, primary_key=True, default=generate_uuid)
+    site               = Column(String(20), nullable=False)    # trips | tours
+    path               = Column(String(500), nullable=False)   # normalised site path, e.g. /trips/peru
+    locale             = Column(String(5), nullable=False)     # en | es | fr | pt | ca
+    page_type          = Column(String(30), nullable=True)     # static | trip | tour | city | country | region | page | post
+    entity_id          = Column(String, nullable=True)
+    title              = Column(String(300), nullable=True)
+    description        = Column(Text, nullable=True)
+    canonical_url      = Column(String(1000), nullable=True)
+    robots_index       = Column(Boolean, nullable=True)        # NULL = default (index)
+    robots_follow      = Column(Boolean, nullable=True)        # NULL = default (follow)
+    og_title           = Column(String(300), nullable=True)
+    og_description     = Column(Text, nullable=True)
+    og_image           = Column(String(1000), nullable=True)
+    twitter_card       = Column(String(30), nullable=True)     # summary | summary_large_image
+    breadcrumb_label   = Column(String(200), nullable=True)
+    keyword_primary    = Column(String(200), nullable=True)
+    keywords_secondary = Column(JSON, nullable=True)
+    keywords_longtail  = Column(JSON, nullable=True)
+    sitemap_include    = Column(Boolean, nullable=True)        # NULL = default (include when indexable)
+    schema_types       = Column(JSON, nullable=True)
+    status             = Column(String(20), nullable=False, default="published")  # draft | review | published | archived
+    source             = Column(String(20), nullable=True)     # admin | legacy (imported from the old CMS SEO entries)
+    updated_by         = Column(String, nullable=True)
+    created_at         = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at         = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+# ════════════════════════════════════════
 #  CMS PAGES (generic page/section content for the trips website)
 # ════════════════════════════════════════
 class CmsPage(Base):
