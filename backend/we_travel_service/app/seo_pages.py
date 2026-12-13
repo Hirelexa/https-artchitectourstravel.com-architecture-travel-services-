@@ -431,17 +431,42 @@ def rollback_legacy(db: Session) -> int:
     return n
 
 
-def run_startup_import() -> None:
-    """Start-up hook (root main.py / app.py): never raises."""
-    from .db_config import SessionLocal
+PHASE2_DDL = [
+    # Image texts per language on the media library rows (app/seo_media.py).
+    "ALTER TABLE we_travel.media_assets ADD COLUMN IF NOT EXISTS alt JSON",
+    "ALTER TABLE we_travel.media_assets ADD COLUMN IF NOT EXISTS caption JSON",
+    "ALTER TABLE we_travel.media_assets ADD COLUMN IF NOT EXISTS title JSON",
+    "ALTER TABLE we_travel.media_assets ADD COLUMN IF NOT EXISTS texts_updated_at TIMESTAMP WITH TIME ZONE",
+]
 
+
+def run_startup_import() -> None:
+    """Start-up hook (root main.py / app.py): never raises.
+    Phase 1: import the old SEO entries. Phase 2: media text columns (the new
+    tables come from create_all) and the Trips redirects imported into
+    seo_redirects. Each step is idempotent."""
+    from sqlalchemy import text
+
+    from .db_config import SessionLocal, engine
+
+    for stmt in PHASE2_DDL:
+        try:
+            with engine.begin() as conn:
+                conn.execute(text(stmt))
+        except Exception as exc:  # noqa: BLE001 — e.g. SQLite in tests
+            print(f"[Warning] SEO Phase 2 migration step skipped: {stmt[:70]} -> {str(exc).splitlines()[0] if str(exc) else exc}")
     db = SessionLocal()
     try:
         stats = import_legacy(db)
         if not stats["skipped"]:
             print(f"SEO Phase 1: imported legacy SEO entries: {stats}")
+        from .seo_redirects import import_cms_redirects
+
+        stats = import_cms_redirects(db)
+        if not stats["skipped"]:
+            print(f"SEO Phase 2: imported Trips redirects: {stats}")
     except Exception as exc:  # noqa: BLE001
         db.rollback()
-        print(f"[Warning] SEO Phase 1 legacy import failed: {exc}")
+        print(f"[Warning] SEO legacy import failed: {exc}")
     finally:
         db.close()

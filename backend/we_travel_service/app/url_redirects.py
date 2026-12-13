@@ -150,6 +150,11 @@ def record_redirect(db: Session, old_path, new_path) -> bool:
         db.flush()
         db.add(models.CmsSectionItemTranslation(item_id=item.id, language="ENG", title=old, link_url=new))
     db.commit()
+    # SEO Management Phase 2: the redirects table is the source the websites
+    # read; this CMS list is kept as a mirror for older site builds.
+    from .seo_redirects import mirror_trips
+
+    mirror_trips(db, old, new)
     return True
 
 
@@ -157,6 +162,12 @@ def drop_redirect_from(db: Session, path) -> int:
     """Remove the redirects whose source is ``path`` (a page / trip now lives
     there). Commits when something was removed. Returns the number removed."""
     target_path = normalize_path(path)
+    if target_path:
+        # SEO Management Phase 2: the redirects table (what the websites read).
+        from .seo_redirects import drop_source
+
+        if drop_source(db, "trips", target_path):
+            db.commit()
     section = _section(db, create=False) if target_path else None
     if section is None:
         return 0

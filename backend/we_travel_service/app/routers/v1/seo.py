@@ -120,3 +120,202 @@ def admin_translate(payload: dict = Body(...)):
         if isinstance(value, str) and value.strip():
             out[name] = translate_cms_text(value, target)
     return {"locale": locale, "fields": out}
+
+
+# ═══════════════════════════════════════════ Phase 2 ═══════════════════════════
+# Landing pages (app/seo_landing.py), redirects (app/seo_redirects.py), image
+# texts (app/seo_media.py), overview (app/seo_overview.py), trip & tour SEO.
+from ... import models, seo_landing, seo_media, seo_overview, seo_redirects  # noqa: E402
+
+
+def _landing_error(exc: Exception):
+    status = 409 if isinstance(exc, seo_landing.LandingConflict) else 422
+    if str(exc) == "Landing page not found.":
+        status = 404
+    raise HTTPException(status_code=status, detail=str(exc))
+
+
+@admin_router.get("/landing/options")
+def landing_options(db: Session = Depends(get_db)):
+    """Cities (the destinations master) and countries for "+ Create"."""
+    rows = db.query(models.Destination).order_by(models.Destination.country, models.Destination.name).all()
+    cities = [{"id": d.id, "slug": d.slug, "name": d.name, "country": d.country, "type": d.destination_type}
+              for d in rows if d.name and d.country]
+    countries = sorted({d["country"] for d in cities})
+    return {"cities": cities, "countries": countries}
+
+
+@admin_router.get("/landing")
+def landing_list(site: Optional[str] = None, type: Optional[str] = None, country: Optional[str] = None,
+                 locale: Optional[str] = None, status: Optional[str] = None, q: Optional[str] = None,
+                 db: Session = Depends(get_db)):
+    return {"items": seo_landing.list_pages(db, site, type, country, locale, status, q)}
+
+
+@admin_router.post("/landing", status_code=201)
+def landing_create(payload: dict = Body(...), db: Session = Depends(get_db), user=Depends(require_staff)):
+    try:
+        lp = seo_landing.create(db, payload.get("site"), payload.get("page_type"), payload.get("destination_id"),
+                                payload.get("country"), user_id=getattr(user, "id", None))
+    except seo_landing.LandingError as exc:
+        _landing_error(exc)
+    return seo_landing.to_admin(db, lp, full=True)
+
+
+@admin_router.get("/landing/{landing_id}")
+def landing_get(landing_id: str, db: Session = Depends(get_db)):
+    try:
+        return seo_landing.to_admin(db, seo_landing._get(db, landing_id), full=True)
+    except seo_landing.LandingError as exc:
+        _landing_error(exc)
+
+
+@admin_router.patch("/landing/{landing_id}")
+def landing_update(landing_id: str, payload: dict = Body(...), db: Session = Depends(get_db), user=Depends(require_staff)):
+    try:
+        lp, notes = seo_landing.update(db, landing_id, payload, user_id=getattr(user, "id", None))
+    except seo_landing.LandingError as exc:
+        db.rollback()
+        _landing_error(exc)
+    return {**seo_landing.to_admin(db, lp, full=True), "notes": notes}
+
+
+@admin_router.post("/landing/{landing_id}/status")
+def landing_status(landing_id: str, payload: dict = Body(...), db: Session = Depends(get_db), user=Depends(require_staff)):
+    try:
+        lp, notes = seo_landing.set_status(db, landing_id, payload.get("status"), user_id=getattr(user, "id", None))
+    except seo_landing.LandingError as exc:
+        db.rollback()
+        _landing_error(exc)
+    return {**seo_landing.to_admin(db, lp, full=True), "notes": notes}
+
+
+@admin_router.post("/landing/{landing_id}/translate")
+def landing_translate(landing_id: str, payload: dict = Body(...), db: Session = Depends(get_db), user=Depends(require_staff)):
+    try:
+        seo_landing.translate_locale(db, landing_id, (payload.get("locale") or "").lower(), user_id=getattr(user, "id", None))
+        return seo_landing.to_admin(db, seo_landing._get(db, landing_id), full=True)
+    except seo_landing.LandingError as exc:
+        db.rollback()
+        _landing_error(exc)
+
+
+@admin_router.delete("/landing/{landing_id}")
+def landing_delete(landing_id: str, db: Session = Depends(get_db)):
+    try:
+        seo_landing.delete(db, landing_id)
+    except seo_landing.LandingError as exc:
+        _landing_error(exc)
+    return {"deleted": True}
+
+
+@public_router.get("/landing")
+def public_landing(site: str = Query(...), locale: str = Query("en"), path: str = Query(...), db: Session = Depends(get_db)):
+    page = seo_landing.public_get(db, site, locale.lower(), path)
+    if page is None:
+        # Same page, other language slugs: the website answers with a 301.
+        other = seo_landing.public_alternate(db, site, locale.lower(), path)
+        if other:
+            return {"redirect": other}
+        raise HTTPException(status_code=404, detail="Not found")
+    return page
+
+
+@public_router.get("/landing/list")
+def public_landing_list(site: str = Query(...), locale: str = Query("en"), db: Session = Depends(get_db)):
+    return {"items": seo_landing.public_list(db, site, locale.lower())}
+
+
+# ── redirects ────────────────────────────────────────────────────────────────
+@admin_router.get("/redirects")
+def redirects_list(site: Optional[str] = None, q: Optional[str] = None, db: Session = Depends(get_db)):
+    return {"items": seo_redirects.list_all(db, site, q)}
+
+
+@admin_router.post("/redirects", status_code=201)
+@admin_router.put("/redirects/{redirect_id}")
+def redirects_save(payload: dict = Body(...), redirect_id: Optional[str] = None, db: Session = Depends(get_db),
+                   user=Depends(require_staff)):
+    try:
+        row, notes = seo_redirects.save(db, payload.get("site"), payload.get("source"), payload.get("target"),
+                                        payload.get("code") or 301, payload.get("locale"), reason="manual",
+                                        user_id=getattr(user, "id", None), redirect_id=redirect_id)
+    except seo_redirects.SeoRedirectError as exc:
+        db.rollback()
+        _bad_request(exc)
+    seo_overview.clear_cache()
+    return {"redirect": seo_redirects.to_dict(row), "notes": notes}
+
+
+@admin_router.delete("/redirects/{redirect_id}")
+def redirects_delete(redirect_id: str, db: Session = Depends(get_db)):
+    if not seo_redirects.delete(db, redirect_id):
+        raise HTTPException(status_code=404, detail="Redirect not found")
+    return {"deleted": True}
+
+
+@public_router.get("/redirects")
+def public_redirects(site: str = Query(...), db: Session = Depends(get_db)):
+    try:
+        return {"items": seo_redirects.public_list(db, site)}
+    except seo_redirects.SeoRedirectError as exc:
+        _bad_request(exc)
+
+
+# ── image texts ──────────────────────────────────────────────────────────────
+@admin_router.get("/media")
+def media_list(site: Optional[str] = None, missing: Optional[str] = None, q: Optional[str] = None,
+               db: Session = Depends(get_db)):
+    return {"items": seo_media.media_list(db, site, missing, q)}
+
+
+@admin_router.put("/media")
+def media_save(payload: dict = Body(...), db: Session = Depends(get_db), user=Depends(require_staff)):
+    try:
+        row = seo_media.save_texts(db, payload.get("url"), payload, user_id=getattr(user, "id", None))
+    except seo_pages.SeoValidationError as exc:
+        db.rollback()
+        _bad_request(exc)
+    return {"url": row.url, **seo_media.texts_of(row)}
+
+
+@public_router.get("/media")
+def public_media(url: str = Query(...), db: Session = Depends(get_db)):
+    row = seo_media.find(db, url)
+    return {"url": url, "alt": (row.alt or {}) if row else {}, "caption": (row.caption or {}) if row else {}}
+
+
+# ── overview / trip & tour SEO ───────────────────────────────────────────────
+@admin_router.get("/overview")
+def seo_overview_get(site: str = Query("trips"), refresh: bool = False, db: Session = Depends(get_db)):
+    if refresh:
+        seo_overview.clear_cache()
+    try:
+        return seo_overview.overview(db, site)
+    except ValueError as exc:
+        _bad_request(exc)
+
+
+@admin_router.get("/trips-tours")
+def trips_tours(site: str = Query("trips"), q: Optional[str] = None, db: Session = Depends(get_db)):
+    """Trips (Trips site, /trips/<slug>) or tours (Tours site, /tour/<slug>)
+    with the languages that have their own meta title + description."""
+    prefix = "/trips/" if site == "trips" else "/tour/"
+    locales = seo_overview.SITE_LOCALES.get(site, ("en",))
+    rows = db.query(models.SeoPage).filter(models.SeoPage.site == site, models.SeoPage.path.like(f"{prefix}%")).all()
+    done = {}
+    for r in rows:
+        if r.title and r.description:
+            done.setdefault(r.path, set()).add(r.locale)
+    items = []
+    want = seo_landing.site_trip_type(site)
+    for trip in db.query(models.Trip).filter(models.Trip.slug.isnot(None)).order_by(models.Trip.title).all():
+        if seo_landing.trip_type_of(trip) not in ("both", want):
+            continue
+        if q and q.lower() not in f"{trip.title} {trip.slug}".lower():
+            continue
+        path = seo_pages.normalise_path(prefix + trip.slug)
+        status = trip.status.value if hasattr(trip.status, "value") else trip.status
+        items.append({"id": trip.id, "title": trip.title, "slug": trip.slug, "status": status, "path": path,
+                      "seo_locales": sorted(done.get(path, set())), "locales": list(locales)})
+    return {"items": items}
