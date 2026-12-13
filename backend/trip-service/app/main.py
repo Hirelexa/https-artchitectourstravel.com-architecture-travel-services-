@@ -492,7 +492,7 @@ def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, request: Request, ba
         "destination": inquiry_in.destination, "group_size": inquiry_in.groupSize,
         "preferred_date": inquiry_in.preferredDate,
         "language": inquiry_in.language, "message": inquiry_in.message, "source": "Trips Portal Inquiry",
-    })
+    }, None, is_club)
 
     # Notify we_travel_service (webhook) and this service's own admin UI (local SSE
     # broadcast) that a new "Get in Touch" submission arrived. we_travel_service's

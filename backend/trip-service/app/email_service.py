@@ -106,15 +106,17 @@ def _fmt_dmy(value) -> str:
     return text
 
 
-def send_team_notification(inquiry: dict, lang: str | None = None) -> bool:
+def send_team_notification(inquiry: dict, lang: str | None = None, club: bool = False) -> bool:
     """New contact-form enquiry → the team inbox (TEAM_NOTIFICATION_EMAIL,
     default info@artchitectours.com). Client feedback 02/11 #13."""
     # Recipients: Admin → Company & email settings (client feedback 27/10 B3);
-    # TEAM_NOTIFICATION_EMAIL only when the setting can't be read.
+    # Club membership applications: the recipients set on the Club page
+    # (QA 12/12 #2), else the same team emails. TEAM_NOTIFICATION_EMAIL only
+    # when the setting can't be read.
     try:
-        from backend.we_travel_service.app.site_settings import team_emails
+        from backend.we_travel_service.app.site_settings import club_recipients, team_emails
 
-        recipients = team_emails()
+        recipients = club_recipients() if club else team_emails()
     except Exception:
         recipients = [os.getenv("TEAM_NOTIFICATION_EMAIL", "info@artchitectours.com").strip()]
     recipients = [r for r in recipients if r]

@@ -43,3 +43,13 @@ def get_site_urls():
 
     tours = (os.getenv("TOURS_SITE_URL") or os.getenv("TOURS_FRONTEND_URL") or "").strip().rstrip("/") or None
     return {"tripsSiteUrl": trips_site_base(), "toursSiteUrl": tours}
+
+
+@router.get("/company")
+def get_public_company(db: Session = Depends(get_db)):
+    """Public company details for the websites (QA 12/12 #7): the travel
+    agency licence number set once in Admin → Company & email settings.
+    null = not set (each page keeps the number it shows today)."""
+    from ...site_settings import licence_number
+
+    return {"licenceNumber": licence_number(db) or None}

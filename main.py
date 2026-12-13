@@ -798,6 +798,18 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[Warning] Trips menu URL repair failed: {e}")
 
+    # QA 12/12 batch 2: the Trips website shows only what Admin → Content
+    # holds; put the texts it used to show by default into the CMS (EN/ES/FR),
+    # once (marker site_settings.cms_seed_runs). Only fills empty fields.
+    try:
+        from backend.we_travel_service.app.cms_seed_121226 import run_cms_seed_121226
+        _seed_stats = run_cms_seed_121226()
+        if not _seed_stats.get("skipped"):
+            _seed_stats.pop("log", None)
+            print(f"Trips CMS content seed 12/12 applied: {_seed_stats}")
+    except Exception as e:
+        print(f"[Warning] Trips CMS content seed 12/12 failed: {e}")
+
     # 4. Brevo Services Initialization
     try:
         from backend.brevo_services.app.db_config import (

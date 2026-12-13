@@ -4961,8 +4961,8 @@ DEFAULT_NEWSLETTER_FORM_FIELDS = [
     {"name": "inquiryType", "label": "Inquiry Type", "field_type": "select", "required": True,
      "options": ["Newsletter Subscription", "Tour Package", "Tailor Made Tour", "Architecture Workshop", "Architecture Talk", "Other"]},
     {"name": "message", "label": "Message", "field_type": "textarea", "required": False},
-    {"name": "subscribeNewsletter", "label": "Subscribe to newsletter", "field_type": "select", "required": True,
-     "options": ["true::Yes, subscribe me", "false::No"]},
+    # GDPR (QA 12/12 #5): consent is an optional, unticked checkbox.
+    {"name": "subscribeNewsletter", "label": "Subscribe to newsletter", "field_type": "checkbox", "required": False},
     {"name": "language", "label": "Preferred language", "field_type": "select", "required": True,
      "options": ["English", "Spanish", "French", "Portuguese"]},
 ]
