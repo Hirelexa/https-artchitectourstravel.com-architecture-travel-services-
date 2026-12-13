@@ -258,6 +258,13 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[Warning] Trips menu URL repair failed: {e}")
 
+    # QA 12/12 batch 2: Trips CMS content seed (same once-only step as main.py).
+    try:
+        from .cms_seed_121226 import run_cms_seed_121226
+        run_cms_seed_121226()
+    except Exception as e:
+        print(f"[Warning] Trips CMS content seed 12/12 failed: {e}")
+
     # Backfill latitude/longitude on destinations that predate those columns,
     # using the curated seed table. Destinations created after this point are
     # geocoded live in DestinationService.create_destination instead.
@@ -313,7 +320,7 @@ async def lifespan(app: FastAPI):
                         {"name": "groupSize", "label": "Group size", "field_type": "number", "required": True},
                         {"name": "inquiryType", "label": "Inquiry type", "field_type": "select", "required": True, "options": ["Newsletter Subscription", "Tour Package", "Tailor Made Tour", "Architecture Workshop", "Architecture Talk", "Other"]},
                         {"name": "message", "label": "Message", "field_type": "textarea", "required": False},
-                        {"name": "subscribeNewsletter", "label": "Subscribe to newsletter", "field_type": "select", "required": True, "options": ["true::Yes, subscribe me", "false::No"]},
+                        {"name": "subscribeNewsletter", "label": "Subscribe to newsletter", "field_type": "checkbox", "required": False},
                         {"name": "language", "label": "Language", "field_type": "select", "required": True, "options": ["English", "Spanish", "French", "Portuguese"]}
                     ]
                 },

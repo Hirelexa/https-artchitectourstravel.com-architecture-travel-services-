@@ -281,8 +281,13 @@ def _company() -> dict:
     try:
         from .site_settings import company
 
+        from .site_settings import with_licence_number
+
         data = company()
-        return {k: (data.get(k) or v) for k, v in fallback.items()}
+        out = {k: (data.get(k) or v) for k, v in fallback.items()}
+        # One licence number for the whole platform (QA 12/12 #7), when set.
+        out["license"] = with_licence_number(out["license"], str(data.get("licenceNumber") or ""))
+        return out
     except Exception:  # noqa: BLE001
         return fallback
 

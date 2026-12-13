@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import threading
 import time
 from datetime import date, datetime, timedelta, timezone
@@ -30,6 +31,12 @@ DEFAULTS: dict = {
         "address": "C/ Cifuentes 25, 08031 Barcelona, Spain",
         "website": "https://www.artchitectourstravel.com",
         "license": "Official License: GC-002758 · Licensed & Insured Architectural Travel Operator",
+        # QA 12/12 batch 2 #7: THE travel agency licence number, one value for
+        # the whole platform (Trips footer, Legal note, About → Booking
+        # conditions, email footer). Empty = not decided yet: every place keeps
+        # the number it shows today (they disagree: GC-002148 footer / Legal
+        # note, GC-002939 booking conditions, GC-002758 emails).
+        "licenceNumber": "",
     },
     "notifications": {"teamEmails": ["info@artchitectours.com"]},
     # Payment / pre-departure reminders stay OFF until the client confirms.
@@ -237,6 +244,70 @@ def team_emails() -> list:
 
 def company() -> dict:
     return get_setting(None, "company")
+
+
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+
+
+def club_recipients(db: Optional[Session] = None) -> list:
+    """Who receives the Club membership applications (QA 12/12 #2): Admin →
+    Content → Architecture Trips CLUB → "Membership applications — recipients"
+    (CMS section ``membership_recipients``, English body, one email per line).
+    Empty / unreadable = the team emails (Admin → Company & email settings)."""
+    own = db is None
+    if own:
+        from .db_config import SessionLocal
+
+        db = SessionLocal()
+    try:
+        page = db.query(models.CmsPage).filter(models.CmsPage.slug == "club").first()
+        section = None
+        if page is not None:
+            section = (
+                db.query(models.CmsSection)
+                .filter(models.CmsSection.page_id == page.id, models.CmsSection.section_key == "membership_recipients")
+                .first()
+            )
+        text = ""
+        if section is not None:
+            eng = (
+                db.query(models.CmsSectionTranslation)
+                .filter(models.CmsSectionTranslation.section_id == section.id, models.CmsSectionTranslation.language == "ENG")
+                .first()
+            )
+            text = (eng.body if eng is not None and eng.body is not None else section.body) or ""
+        emails = []
+        for e in _EMAIL.findall(text):
+            if e.lower() not in [x.lower() for x in emails]:
+                emails.append(e)
+        return emails or team_emails()
+    except Exception:  # noqa: BLE001 - never lose an application over the setting
+        try:
+            db.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        return team_emails()
+    finally:
+        if own:
+            db.close()
+
+
+_LICENCE_CODE = re.compile(r"\b[A-Z]{1,4}-\d{3,}\b")
+
+
+def licence_number(db: Optional[Session] = None) -> str:
+    """The licence number set in Admin → Company & email settings ("" = unset)."""
+    return str(get_setting(db, "company").get("licenceNumber") or "").strip()
+
+
+def with_licence_number(text: str, number: Optional[str] = None) -> str:
+    """``text`` with its licence code (e.g. GC-002758) replaced by the global
+    licence number, when one is set; ``{licence}`` is replaced too."""
+    number = (number if number is not None else licence_number()).strip()
+    if not number or not isinstance(text, str):
+        return text
+    text = re.sub(r"\{licen[cs]e\}", number, text, flags=re.IGNORECASE)
+    return _LICENCE_CODE.sub(number, text)
 
 
 # ───────────────────────────────────────────── reminders preview

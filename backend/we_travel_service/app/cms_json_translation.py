@@ -41,6 +41,18 @@ MENU_SECTION_KEY = "main_menu"
 OTHER_LANGUAGES = ("ESP", "FRA")
 
 _URL_ONLY = re.compile(r"^\s*(?:/|#|\?|https?://|mailto:|tel:|www\.)\S*\s*$", re.IGNORECASE)
+# QA 12/12 batch 2: other values that are not words — never machine
+# translated either: an email address, a phone number, a licence / reference
+# code (GC-002148), a figure ("15%", "28.5M", "8").
+_NOT_WORDS = re.compile(
+    r"^\s*(?:[\w.+-]+@[\w-]+(?:\.[\w-]+)+(?:[\s,;]+[\w.+-]+@[\w-]+(?:\.[\w-]+)+)*"  # email(s)
+    r"|\+?[\d][\d\s().\-/]{5,}"  # phone number
+    r"|[A-Z]{1,4}-\d{3,}"  # licence / reference code
+    r"|[\d.,:%+\-–/\s]+[A-Za-z]?)\s*$"  # figure
+)
+# {name}, {email}, {licence}, {year}, {n}, {title}… filled in by the website /
+# the emails: kept as they are inside translated text.
+_PLACEHOLDER = re.compile(r"\{[A-Za-z_][A-Za-z0-9_]*\}")
 
 Translate = Callable[[str, str], str]
 
@@ -48,6 +60,34 @@ Translate = Callable[[str, str], str]
 def looks_like_url(value) -> bool:
     """True for a bare URL / site path / anchor (never machine translated)."""
     return isinstance(value, str) and bool(_URL_ONLY.match(value))
+
+
+def is_untranslatable(value) -> bool:
+    """A URL, path, email, phone number, code or figure: copied, never translated."""
+    return isinstance(value, str) and bool(_URL_ONLY.match(value) or _NOT_WORDS.match(value))
+
+
+def _translate_keeping_placeholders(text: str, lang: str, base: Translate) -> str:
+    """Machine translation that keeps {placeholders} exactly as written."""
+    found = _PLACEHOLDER.findall(text)
+    if not found:
+        return base(text, lang)
+    marked = text
+    for i, ph in enumerate(found):
+        marked = marked.replace(ph, f"[[{i}]]", 1)
+    out = base(marked, lang)
+    if isinstance(out, str) and all(f"[[{i}]]" in out for i in range(len(found))):
+        for i, ph in enumerate(found):
+            out = out.replace(f"[[{i}]]", ph, 1)
+        return out
+    # The provider dropped a marker: translate the text between placeholders.
+    parts = _PLACEHOLDER.split(text)
+    pieces = []
+    for i, part in enumerate(parts):
+        pieces.append(base(part, lang) if part.strip() else part)
+        if i < len(found):
+            pieces.append(found[i])
+    return "".join(pieces)
 
 
 def _default_translate(text: str, lang: str) -> str:
@@ -63,12 +103,12 @@ def make_translator(translate: Optional[Translate] = None) -> Translate:
     cache: dict = {}
 
     def _mt(text, lang):
-        if not isinstance(text, str) or not text.strip() or looks_like_url(text):
+        if not isinstance(text, str) or not text.strip() or is_untranslatable(text):
             return text
         key = (text, lang)
         if key not in cache:
             try:
-                out = base(text, lang)
+                out = _translate_keeping_placeholders(text, lang, base)
             except Exception as exc:  # noqa: BLE001 - a failed MT keeps the source text
                 logger.warning("CMS machine translation to %s failed: %s", lang, exc)
                 out = text
