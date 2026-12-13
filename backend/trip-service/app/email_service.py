@@ -10,23 +10,12 @@ def _smtp_configured() -> bool:
 
 
 def send_email(to: str, subject: str, body: str, attachments: list | None = None) -> bool:
-    """Tries the Brevo HTTP API first (same integration brevo_services already
-    uses), falling back to raw SMTP. This matters specifically because AWS EC2
-    blocks outbound SMTP ports (25/465/587) by default — SMTP can work fine from
-    a local/office network and silently fail (connection timeout) once deployed,
-    while the Brevo API call goes out over plain HTTPS (443) and isn't affected.
+    """SMTP only, from info@artchitectours.com (client decision 13/12/2026: no
+    Brevo) — the shared client sets From / Reply-To
+    (brevo_services/app/integrations/identity.py). The EC2 security group must
+    allow outbound SMTP (465 or 587) to the mail server.
     Never raises; logs and returns False on failure so callers (e.g. the
     newsletter subscribe endpoint) never break because of it."""
-    try:
-        from backend.brevo_services.app.integrations.brevo import BrevoClient
-        if BrevoClient.is_configured():
-            ok = BrevoClient.send(to, subject, body, attachments=attachments)
-            if ok:
-                return True
-            logger.warning("Brevo API send to %s failed, falling back to SMTP", to)
-    except Exception:
-        logger.exception("Brevo API send to %s errored, falling back to SMTP", to)
-
     if not _smtp_configured():
         logger.warning(
             "SMTP not configured (SMTP_HOST=%r, SMTP_USER=%r, SMTP_PASS set=%s) — skipping send to %s",

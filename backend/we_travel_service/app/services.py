@@ -993,26 +993,20 @@ class EmailService:
         """body may be plain text or HTML — both render fine as an HTML email body.
         Returns True only if a send attempt completed without raising; failures are
         logged (never silently swallowed) so delivery problems stay visible."""
-        if settings.SMTP_HOST and settings.SMTP_USER and settings.SMTP_PASS:
-            try:
-                # Shared SMTP client (plan Step 19) — this service's own
-                # integrations/smtp.py was a near-identical duplicate.
-                from backend.brevo_services.app.integrations.smtp import SMTPClient
-                if SMTPClient.send(to=to, subject=subject, body=body):
-                    return True
-                logger.warning("SMTP send to %s returned falsy without raising", to)
-            except Exception:
-                logger.exception("SMTP send to %s failed", to)
-
-        if not settings.BREVO_API_KEY:
+        # SMTP only, from info@artchitectours.com (client decision 13/12: no
+        # Brevo) — the shared client sets From / Reply-To
+        # (brevo_services/app/integrations/identity.py).
+        if not (settings.SMTP_HOST and settings.SMTP_USER and settings.SMTP_PASS):
+            logger.warning("SMTP not configured — email to %s not sent", to)
             return False
         try:
-            from .integrations.brevo import BrevoClient
-            BrevoClient.send_transactional(to=to, subject=subject, body=body)
-            return True
+            from backend.brevo_services.app.integrations.smtp import SMTPClient
+            if SMTPClient.send(to=to, subject=subject, body=body):
+                return True
+            logger.warning("SMTP send to %s returned falsy without raising", to)
         except Exception:
-            logger.exception("Brevo send to %s failed", to)
-            return False
+            logger.exception("SMTP send to %s failed", to)
+        return False
 
     @staticmethod
     def _custom(db: Session, key: str, lang: Optional[str], variables: dict, subject: str, html: str):

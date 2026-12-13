@@ -68,7 +68,8 @@ class Settings(BaseSettings):
     # (and health-checks it), so a new tunnel URL needs no .env edit / restart.
     BANK_PAY_DEV_RETURN_BRIDGE_URL: Optional[str] = None
 
-    # Brevo
+    # Brevo — not used to send email any more (SMTP only, from
+    # info@artchitectours.com; brevo_services/app/integrations/identity.py).
     BREVO_API_KEY: Optional[str] = None
     BREVO_FROM_EMAIL: str = "hello@artchitectours.com"
     BREVO_FROM_NAME: str = "Artchitectours"

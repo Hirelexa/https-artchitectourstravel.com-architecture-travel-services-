@@ -8,7 +8,6 @@ from typing import List, Optional, Tuple
 from . import models, crud
 from .config import settings
 from .db_config import SessionLocal
-from .integrations.brevo import BrevoClient
 from .integrations.smtp import SMTPClient, SMTPBatchSession, SMTPNotConfigured, SMTP_NOT_CONFIGURED_MESSAGE
 from .integrations.sms import SmsClient
 from .email_service import EmailService
@@ -172,8 +171,7 @@ def render_marketing_email(
 
 
 def send_email(to: str, subject: str, html_content: str, sender: dict = None, reply_to: dict = None, attachments: list = None, scheduled_at: str = None) -> bool:
-    if BrevoClient.is_configured():
-        return BrevoClient.send(to, subject, html_content, sender=sender, reply_to=reply_to, attachments=attachments, scheduled_at=scheduled_at)
+    # SMTP only, from info@artchitectours.com (client decision 13/12: no Brevo).
     if scheduled_at:
         try:
             target = datetime.fromisoformat(scheduled_at.replace("Z", "+00:00"))
@@ -221,11 +219,11 @@ def smtp_configured() -> bool:
 
 
 def default_sender() -> dict:
-    """Sender used when a campaign doesn't set one."""
-    return {
-        "name": settings.BREVO_FROM_NAME or "Artchitectours",
-        "email": settings.SMTP_FROM or settings.SMTP_USER or settings.BREVO_FROM_EMAIL,
-    }
+    """Sender used when a campaign doesn't set one: the one identity of every
+    email (integrations/identity.py — info@artchitectours.com)."""
+    from .integrations.identity import sender
+
+    return sender()
 
 
 _EMAIL_IN_TEXT_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
