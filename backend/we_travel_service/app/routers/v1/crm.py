@@ -1052,7 +1052,9 @@ def dispatch_inquiry_reply_email(to_email: str, subject: str, body: str):
     except Exception:  # noqa: BLE001 — settings unavailable: env fallbacks below
         company = {}
     brand = _html.escape(company.get("name") or "Artchitectours")
-    contact_email = company.get("email") or settings.SMTP_FROM or settings.BREVO_FROM_EMAIL or settings.SMTP_USER or ""
+    from backend.brevo_services.app.integrations.identity import from_email
+
+    contact_email = company.get("email") or from_email()
     contact_link = (
         f' | <a href="mailto:{_html.escape(contact_email, quote=True)}">{_html.escape(contact_email)}</a>'
         if contact_email else ""
@@ -1079,7 +1081,8 @@ def dispatch_inquiry_reply_email(to_email: str, subject: str, body: str):
 </html>
 """
     from backend.brevo_services.app.integrations.smtp import SMTPClient
-    ok = SMTPClient.send(to=to_email, subject=subject, body=html_content, sender={"email": settings.SMTP_USER})
+    # From info@artchitectours.com, replies to the team inbox (identity.py).
+    ok = SMTPClient.send(to=to_email, subject=subject, body=html_content)
     if ok:
         print(f"[CRM Reply] Successfully sent reply email to {to_email}")
     else:

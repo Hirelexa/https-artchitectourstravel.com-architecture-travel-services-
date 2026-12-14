@@ -53,8 +53,13 @@ def build_message(
         msg = MIMEText(body, "html", "utf-8")
 
     msg["Subject"] = subject
-    from_email = (sender.get("email") if sender else None) or settings.SMTP_FROM or settings.SMTP_USER
-    from_name = sender.get("name") if sender else None
+    # From info@artchitectours.com, replies to the team inbox, unless the
+    # caller sets them (integrations/identity.py, client decision 13/12).
+    from .identity import with_defaults
+
+    sender, reply_to = with_defaults(sender, reply_to)
+    from_email = sender.get("email")
+    from_name = sender.get("name")
     msg["From"] = formataddr((from_name, from_email)) if from_name else from_email
     msg["To"] = to
     if reply_to and reply_to.get("email"):

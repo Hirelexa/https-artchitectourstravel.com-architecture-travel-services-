@@ -350,8 +350,8 @@ def _footer_band() -> str:
           </div>
           <div style="height:14px; line-height:14px;">&nbsp;</div>
           <div style="font-family:{BODY_FONT}; font-size:11px; color:#9CA3AF; line-height:160%;">
-            This email was sent by {c['name']}.<br>
-            &copy; {datetime.utcnow().year} {c['legalName']}. All rights reserved.
+            This email was sent by {c['name']}. Questions? Just reply to this email.<br>
+            &copy; {datetime.utcnow().year} {c['legalName'].rstrip('.')}. All rights reserved.
           </div>
         </td></tr></table>
       </td>

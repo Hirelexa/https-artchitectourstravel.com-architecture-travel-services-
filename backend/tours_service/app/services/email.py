@@ -1,4 +1,3 @@
-import os
 from datetime import datetime, timezone
 from html import escape
 
@@ -73,8 +72,7 @@ def _registry_confirmation(email: str, lang, variables: dict):
 
 def _company_details() -> dict:
     """Company name and contact email for the fallback email footer: Admin →
-    Company & email settings first, then the configured sender (env). Never a
-    hardcoded third-party address."""
+    Company & email settings first, then the sender address (identity.py)."""
     company = {}
     try:
         from backend.we_travel_service.app.site_settings import company as _company_settings
@@ -84,13 +82,10 @@ def _company_details() -> dict:
         company = {}
     contact_email = company.get("email")
     if not contact_email:
-        try:
-            from ..config import settings
+        # The address every email is sent from (info@artchitectours.com).
+        from backend.brevo_services.app.integrations.identity import from_email
 
-            contact_email = settings.smtp_from or settings.smtp_user
-        except Exception:
-            contact_email = None
-        contact_email = contact_email or os.getenv("SMTP_FROM") or os.getenv("BREVO_FROM_EMAIL") or ""
+        contact_email = from_email()
     return {"name": company.get("name") or "Artchitectours", "email": contact_email}
 
 

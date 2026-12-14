@@ -25,12 +25,19 @@ class Settings(BaseSettings):
     SECRET_KEY: str = "your-super-secret-key-replace-this"
     ALGORITHM: str = "HS256"
 
-    # Brevo (Sendinblue) transactional/marketing email API
+    # Brevo (Sendinblue) API — no longer used to send email (client decision
+    # 13/12/2026: every email goes by SMTP from info@artchitectours.com).
     BREVO_API_KEY: Optional[str] = None
     BREVO_FROM_EMAIL: str = "hello@artchitectours.com"
     BREVO_FROM_NAME: str = "Artchitectours"
 
-    # SMTP — used as the send path when BREVO_API_KEY isn't configured
+    # Every email is sent by SMTP from info@artchitectours.com (client decision
+    # 13/12/2026, integrations/identity.py) — never through Brevo.
+    EMAIL_FROM: Optional[str] = None  # None = info@artchitectours.com
+    EMAIL_FROM_NAME: Optional[str] = None  # None = Artchitectours
+    EMAIL_REPLY_TO: Optional[str] = None  # None = info@artchitectours.com; "" = no Reply-To
+
+    # SMTP — the one send path (the info@artchitectours.com mailbox's server)
     SMTP_HOST: Optional[str] = None
     SMTP_PORT: int = 587
     SMTP_SECURE: bool = False
