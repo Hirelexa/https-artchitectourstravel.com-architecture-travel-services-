@@ -1264,7 +1264,14 @@ class SeoLandingPage(Base):
     status         = Column(String(20), nullable=False, default="draft")  # draft | review | published | archived
     hero_image     = Column(String(1000), nullable=True)
     schema_types   = Column(JSON, nullable=True)
-    mapping        = Column(JSON, nullable=True)            # Phase 3: pinned / excluded trips & tours
+    mapping        = Column(JSON, nullable=True)            # Phase 3: {pinned: [slug…], excluded: [slug…]}
+    blocks         = Column(JSON, nullable=True)            # Phase 3: ordered blocks (app/seo_blocks.py); NULL = defaults
+    # Phase 5 workflow: submitted for review / approved / returned with a comment.
+    submitted_by   = Column(String, nullable=True)
+    submitted_at   = Column(DateTime(timezone=True), nullable=True)
+    approved_by    = Column(String, nullable=True)
+    approved_at    = Column(DateTime(timezone=True), nullable=True)
+    review_comment = Column(Text, nullable=True)
     published_at   = Column(DateTime(timezone=True), nullable=True)
     updated_by     = Column(String, nullable=True)
     created_at     = Column(DateTime(timezone=True), server_default=func.now())
@@ -1292,9 +1299,73 @@ class SeoLandingLocale(Base):
     breadcrumb_label = Column(String(200), nullable=True)
     status           = Column(String(20), nullable=False, default="draft")  # draft | published (this language)
     machine_translated = Column(Boolean, default=False)
+    blocks           = Column(JSON, nullable=True)     # Phase 3: {block_id: texts of this language}
     updated_at       = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
     landing = relationship("SeoLandingPage", back_populates="locales")
+
+
+class SeoRole(Base):
+    """SEO Management role (Phase 5, app/seo_access.py): the four roles of the
+    spec (system, editable permissions except Super Admin) plus roles defined
+    by a Super Admin. `permissions` = list of seo_access.PERMISSIONS keys."""
+    __tablename__ = "seo_roles"
+    key         = Column(String(40), primary_key=True)
+    name        = Column(String(80), nullable=False)
+    permissions = Column(JSON, nullable=False, default=list)
+    system      = Column(Boolean, default=False)
+    updated_at  = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class SeoUserRole(Base):
+    """The SEO role of an Admin Portal user (Master Users are always Super Admin)."""
+    __tablename__ = "seo_user_roles"
+    user_id    = Column(String, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    role_key   = Column(String(40), ForeignKey("seo_roles.key", ondelete="CASCADE"), nullable=False)
+    updated_by = Column(String, nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class SeoLandingVersion(Base):
+    """Snapshot of a landing page after a change (Phase 5, app/seo_history.py):
+    page fields, language versions with their blocks and the SEO rows of their
+    paths. Diff and rollback read these."""
+    __tablename__ = "seo_landing_versions"
+    __table_args__ = (UniqueConstraint("landing_id", "number", name="uq_seo_landing_version"),)
+    id         = Column(String, primary_key=True, default=generate_uuid)
+    landing_id = Column(String, ForeignKey("seo_landing_pages.id", ondelete="CASCADE"), nullable=False, index=True)
+    number     = Column(Integer, nullable=False)
+    action     = Column(String(60), nullable=False)
+    snapshot   = Column(JSON, nullable=False)
+    user_id    = Column(String, nullable=True)
+    user_name  = Column(String(200), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class SeoAuditLog(Base):
+    """Who changed / published what in SEO Management (Phase 5)."""
+    __tablename__ = "seo_audit_logs"
+    id          = Column(String, primary_key=True, default=generate_uuid)
+    at          = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+    user_id     = Column(String, nullable=True)
+    user_name   = Column(String(200), nullable=True)
+    action      = Column(String(60), nullable=False)
+    entity_type = Column(String(40), nullable=False)
+    entity_id   = Column(String(200), nullable=True, index=True)
+    site        = Column(String(20), nullable=True)
+    detail      = Column(JSON, nullable=True)
+
+
+class SeoPerformanceMetric(Base):
+    """Cached Search Console / GA4 / PageSpeed results (Phase 6, app/seo_analytics.py)."""
+    __tablename__ = "seo_performance_metrics"
+    __table_args__ = (UniqueConstraint("site", "source", "key", name="uq_seo_metric"),)
+    id         = Column(String, primary_key=True, default=generate_uuid)
+    site       = Column(String(20), nullable=False)
+    source     = Column(String(20), nullable=False)   # gsc | ga4 | psi
+    key        = Column(String(500), nullable=False)  # report period / page URL
+    data       = Column(JSON, nullable=True)
+    fetched_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
 class SeoRedirect(Base):
