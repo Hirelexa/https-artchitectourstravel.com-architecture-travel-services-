@@ -23,8 +23,7 @@ from backend.we_travel_service.app.db_config import get_db  # noqa: E402
 from backend.we_travel_service.app.middleware import auth  # noqa: E402
 from backend.we_travel_service.app.routers.v1 import seo as seo_router  # noqa: E402
 
-TABLES = [models.SeoPage, models.SiteSetting, models.CmsPage, models.CmsSection, models.CmsSectionItem,
-          models.CmsSectionTranslation, models.CmsSectionItemTranslation]
+TABLES = [models.SeoPage, models.SiteSetting, models.CmsPage, models.CmsSection, models.CmsSectionItem, models.CmsSectionTranslation, models.CmsSectionItemTranslation, models.SeoLandingPage, models.SeoLandingLocale, models.SeoAuditLog, models.SeoLandingVersion, models.SeoPerformanceMetric, models.SeoRole, models.SeoUserRole, models.User]
 
 
 @pytest.fixture()

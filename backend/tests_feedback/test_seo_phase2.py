@@ -25,9 +25,7 @@ from backend.we_travel_service.app.db_config import get_db  # noqa: E402
 from backend.we_travel_service.app.middleware import auth  # noqa: E402
 from backend.we_travel_service.app.routers.v1 import seo as seo_router  # noqa: E402
 
-TABLES = [models.SeoPage, models.SiteSetting, models.CmsPage, models.CmsSection, models.CmsSectionItem,
-          models.CmsSectionTranslation, models.CmsSectionItemTranslation, models.Destination, models.Trip,
-          models.MediaAsset, models.SeoLandingPage, models.SeoLandingLocale, models.SeoRedirect]
+TABLES = [models.SeoPage, models.SiteSetting, models.CmsPage, models.CmsSection, models.CmsSectionItem, models.CmsSectionTranslation, models.CmsSectionItemTranslation, models.Destination, models.Trip, models.MediaAsset, models.SeoLandingPage, models.SeoLandingLocale, models.SeoRedirect, models.Tour, models.SeoAuditLog, models.SeoLandingVersion, models.SeoPerformanceMetric, models.SeoRole, models.SeoUserRole, models.User]
 INTRO = ("Barcelona is a laboratory of architecture: Gothic quarters, Gaudí's modernisme, Cerdà's grid and "
          "the contemporary waterfront. Our architects walk you through the city's layers, from the medieval "
          "Born to the Olympic Village and the new Glòries district, explaining how each era answered the "
@@ -267,9 +265,9 @@ def test_public_endpoints_return_published_pages_and_languages_only(client, db):
     assert page["trip_slugs"] == ["barcelona-modernisme"]
     assert client.get("/public/seo/landing", params={**q, "locale": "es", "path": "/destinations/espana/barcelona"}).status_code == 404
     # Language switcher: the English path asked in Spanish → that language's own path, once published.
-    seo_landing.update(db, lp.id, {"locales": {"es": {"intro": INTRO, "status": "published"}}})
     seo_pages.upsert(db, "trips", "/destinations/espana/barcelona", "es", {"title": "Barcelona", "description": "e" * 130})
     seo_media.save_texts(db, "https://cdn.example.com/uploads/bcn.jpg", {"alt": {"es": "Frente marítimo"}})
+    seo_landing.update(db, lp.id, {"locales": {"es": {"intro": INTRO, "status": "published"}}})  # checks pass: goes live
     assert client.get("/public/seo/landing", params={**q, "locale": "es"}).json() == {"redirect": "/destinations/espana/barcelona"}
     assert client.get("/public/seo/landing", params={**q, "locale": "fr"}).status_code == 404
     assert [p["path"] for p in client.get("/public/seo/landing/list", params={"site": "trips", "locale": "en"}).json()["items"]] == \
@@ -297,7 +295,8 @@ def test_translate_creates_a_machine_translated_draft(db, monkeypatch):
     seo_landing.update(db, lp.id, {"locales": {"en": {"intro": "Hello"}}})
     row = seo_landing.translate_locale(db, lp.id, "ca")
     assert row.status == "draft" and row.machine_translated and row.intro == "[CAT] Hello"
-    assert row.path == "/destinations/spain/barcelona"
+    # Phase 4: its own slugs, from the translated country / city names.
+    assert row.path == "/destinations/cat-spain/cat-barcelona"
 
 
 def test_landing_api_and_unpublish_before_delete(client, db):

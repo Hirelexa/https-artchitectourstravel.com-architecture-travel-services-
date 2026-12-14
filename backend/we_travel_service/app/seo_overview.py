@@ -250,3 +250,41 @@ def overview(db: Session, site: str) -> dict:
 def clear_cache() -> None:
     _CACHE.clear()
 
+
+
+# ─────────────────────────────────────────────────────────── dashboard (Phase 6)
+
+def dashboard(db: Session, site: str) -> dict:
+    """Landing pages by status and the ones needing attention (blocking
+    errors, unreviewed machine translations, low internal score)."""
+    from . import seo_landing
+
+    if site not in SITES:
+        raise ValueError(f"Unknown site '{site}'.")
+    counts = {"total": 0, "draft": 0, "review": 0, "published": 0, "archived": 0}
+    attention = []
+    for lp in db.query(models.SeoLandingPage).filter(models.SeoLandingPage.site == site).all():
+        counts["total"] += 1
+        counts[lp.status] = counts.get(lp.status, 0) + 1
+        if lp.status == "archived":
+            continue
+        report = seo_landing.validate(db, lp)
+        scores = {loc.locale: seo_landing.score(db, lp, loc.locale)["total"] for loc in lp.locales}
+        dest = seo_landing._destination(db, lp)
+        reasons = []
+        if report["errors"]:
+            reasons.append(f"{len(report['errors'])} blocking problem(s)")
+        unreviewed = [loc.locale for loc in lp.locales if loc.machine_translated]
+        if unreviewed:
+            reasons.append("machine translation to review: " + ", ".join(unreviewed))
+        low = [f"{k} {v}" for k, v in scores.items() if v < 70]
+        if low:
+            reasons.append("score under 70: " + ", ".join(low))
+        if lp.status == "review":
+            reasons.append("waiting for approval" if not lp.approved_at else "approved, not published yet")
+        if reasons:
+            attention.append({"id": lp.id, "name": dest.name if dest else lp.country, "type": lp.page_type,
+                              "status": lp.status, "reasons": reasons, "errors": report["errors"][:5],
+                              "scores": scores})
+    attention.sort(key=lambda a: (a["status"] != "published", -len(a["errors"])))
+    return {"site": site, "counts": counts, "attention": attention}

@@ -438,6 +438,19 @@ PHASE2_DDL = [
     "ALTER TABLE we_travel.media_assets ADD COLUMN IF NOT EXISTS title JSON",
     "ALTER TABLE we_travel.media_assets ADD COLUMN IF NOT EXISTS texts_updated_at TIMESTAMP WITH TIME ZONE",
 ]
+PHASE3_DDL = [
+    # Landing page content blocks (app/seo_blocks.py).
+    "ALTER TABLE we_travel.seo_landing_pages ADD COLUMN IF NOT EXISTS blocks JSON",
+    "ALTER TABLE we_travel.seo_landing_locales ADD COLUMN IF NOT EXISTS blocks JSON",
+]
+PHASE5_DDL = [
+    # Workflow columns (the new tables come from create_all).
+    "ALTER TABLE we_travel.seo_landing_pages ADD COLUMN IF NOT EXISTS submitted_by VARCHAR",
+    "ALTER TABLE we_travel.seo_landing_pages ADD COLUMN IF NOT EXISTS submitted_at TIMESTAMP WITH TIME ZONE",
+    "ALTER TABLE we_travel.seo_landing_pages ADD COLUMN IF NOT EXISTS approved_by VARCHAR",
+    "ALTER TABLE we_travel.seo_landing_pages ADD COLUMN IF NOT EXISTS approved_at TIMESTAMP WITH TIME ZONE",
+    "ALTER TABLE we_travel.seo_landing_pages ADD COLUMN IF NOT EXISTS review_comment TEXT",
+]
 
 
 def run_startup_import() -> None:
@@ -449,7 +462,7 @@ def run_startup_import() -> None:
 
     from .db_config import SessionLocal, engine
 
-    for stmt in PHASE2_DDL:
+    for stmt in PHASE2_DDL + PHASE3_DDL + PHASE5_DDL:
         try:
             with engine.begin() as conn:
                 conn.execute(text(stmt))
@@ -465,6 +478,9 @@ def run_startup_import() -> None:
         stats = import_cms_redirects(db)
         if not stats["skipped"]:
             print(f"SEO Phase 2: imported Trips redirects: {stats}")
+        from .seo_access import seed_roles
+
+        seed_roles(db)  # Phase 5: the spec's four roles (never overwrites edits)
     except Exception as exc:  # noqa: BLE001
         db.rollback()
         print(f"[Warning] SEO legacy import failed: {exc}")
