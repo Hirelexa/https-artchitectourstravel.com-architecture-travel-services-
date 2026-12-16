@@ -798,6 +798,15 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[Warning] Trips menu URL repair failed: {e}")
 
+    # SEO Management Phase 1: copy the old per-page SEO entries (Trips CMS
+    # "seo" paths, Tours city "seo" sections) into we_travel.seo_pages once
+    # (marker site_settings.seo_imports). Never overwrites a row.
+    try:
+        from backend.we_travel_service.app.seo_pages import run_startup_import
+        run_startup_import()
+    except Exception as e:
+        print(f"[Warning] SEO legacy import failed: {e}")
+
     # QA 12/12 batch 2: the Trips website shows only what Admin → Content
     # holds; put the texts it used to show by default into the CMS (EN/ES/FR),
     # once (marker site_settings.cms_seed_runs). Only fills empty fields.

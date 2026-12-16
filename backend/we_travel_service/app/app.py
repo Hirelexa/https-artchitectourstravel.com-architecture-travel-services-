@@ -258,6 +258,14 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"[Warning] Trips menu URL repair failed: {e}")
 
+    # SEO Management Phase 1: copy the old per-page SEO entries into seo_pages
+    # once (same idempotent step as main.py).
+    try:
+        from .seo_pages import run_startup_import
+        run_startup_import()
+    except Exception as e:
+        print(f"[Warning] SEO legacy import failed: {e}")
+
     # QA 12/12 batch 2: Trips CMS content seed (same once-only step as main.py).
     try:
         from .cms_seed_121226 import run_cms_seed_121226
@@ -466,6 +474,10 @@ app.include_router(public_destinations.router, prefix="/api/v1/public/destinatio
 app.include_router(images.router, prefix="/api/v1/public/images", tags=["public-images"])
 app.include_router(public_bookings.router, prefix="/api/v1/public/bookings", tags=["Public Bookings"])
 app.include_router(public_settings.router, prefix="/api/v1/public/settings", tags=["Public Settings"])
+# SEO Management, Phase 1: per-page metadata of the Trips and Tours sites.
+from .routers.v1 import seo as seo_router
+app.include_router(seo_router.public_router, prefix="/api/v1/public/seo", tags=["Public SEO"])
+app.include_router(seo_router.admin_router, prefix="/api/v1/admin/seo", tags=["SEO Management"])
 app.include_router(bookings.router,  prefix="/api/v1/bookings",   tags=["Bookings"], dependencies=_STAFF_WRITES)
 app.include_router(payments.router,  prefix="/api/v1/payments",   tags=["Payments"])
 app.include_router(payment_links.admin_router, prefix="/api/v1/payments/links", tags=["Payment Links Admin"], dependencies=_STAFF_WRITES)
