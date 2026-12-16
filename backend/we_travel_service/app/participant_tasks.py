@@ -458,12 +458,14 @@ def private_file_path(link: models.ParticipantTaskLink, stored: str) -> Optional
 
 # ───────────────────────────────────────────── admin view
 
-def admin_view(db: Session, trip_id: str) -> dict:
+def admin_view(db: Session, trip_id: str, tour_id: str | None = None) -> dict:
     trip = db.query(models.Trip).filter(models.Trip.id == trip_id).first()
     if trip is None:
         return {"stages": STAGES, "tasks": [], "bookings": []}
     tasks = [task_dict(t) for t in trip_tasks(db, trip_id)]
     tour_ids = [t.id for t in db.query(models.Tour).filter(models.Tour.trip_id == trip_id).all()]
+    if tour_id:  # one departure only (16/12) — never another edition's bookings
+        tour_ids = [i for i in tour_ids if i == tour_id]
     bookings = (
         db.query(models.Booking).filter(models.Booking.tour_id.in_(tour_ids)).order_by(models.Booking.created_at.desc()).all()
         if tour_ids else []

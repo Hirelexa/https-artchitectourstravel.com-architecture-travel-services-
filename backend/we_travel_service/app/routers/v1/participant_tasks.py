@@ -26,10 +26,10 @@ public_router = APIRouter()
 
 
 @admin_router.get("/{trip_id}/task-responses")
-def trip_task_responses(trip_id: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+def trip_task_responses(trip_id: str, tour_id: str | None = None, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     if not db.query(Trip).filter(Trip.id == trip_id).first():
         raise HTTPException(status_code=404, detail="Trip not found")
-    return pt.admin_view(db, trip_id)
+    return pt.admin_view(db, trip_id, tour_id=tour_id)
 
 
 @admin_router.post("/{trip_id}/bookings/{booking_id}/task-link/send")

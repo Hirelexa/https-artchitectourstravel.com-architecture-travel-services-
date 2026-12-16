@@ -1765,12 +1765,17 @@ class BookingCRUD:
         return db.query(models.Booking).filter(models.Booking.customer_id == customer_id).all()
 
     @staticmethod
-    def get_by_trip(db: Session, trip_id: str, status: Optional[str] = None) -> List[models.Booking]:
+    def get_by_trip(db: Session, trip_id: str, status: Optional[str] = None, tour_id: Optional[str] = None) -> List[models.Booking]:
+        # tour_id = one departure of the trip. A trip has many departures
+        # (tours) and each booking belongs to exactly one, so an upcoming
+        # departure must be able to list only its own bookings (16/12).
         query = (
             db.query(models.Booking)
             .join(models.Tour, models.Booking.tour_id == models.Tour.id)
             .filter(models.Tour.trip_id == trip_id)
         )
+        if tour_id:
+            query = query.filter(models.Booking.tour_id == tour_id)
         if status:
             query = query.filter(models.Booking.status == status)
         return query.order_by(models.Booking.created_at.desc()).all()
@@ -1834,13 +1839,15 @@ class BookingCRUD:
         )
 
     @staticmethod
-    def get_participants_by_trip(db: Session, trip_id: str, search: Optional[str] = None) -> List[models.BookingParticipant]:
+    def get_participants_by_trip(db: Session, trip_id: str, search: Optional[str] = None, tour_id: Optional[str] = None) -> List[models.BookingParticipant]:
         query = (
             db.query(models.BookingParticipant)
             .join(models.Booking, models.BookingParticipant.booking_id == models.Booking.id)
             .join(models.Tour, models.Booking.tour_id == models.Tour.id)
             .filter(models.Tour.trip_id == trip_id)
         )
+        if tour_id:
+            query = query.filter(models.Booking.tour_id == tour_id)
         if search:
             like = f"%{search}%"
             query = query.filter(
@@ -1851,8 +1858,8 @@ class BookingCRUD:
         return query.all()
 
     @staticmethod
-    def get_trip_summary(db: Session, trip_id: str) -> dict:
-        bookings = BookingCRUD.get_by_trip(db, trip_id)
+    def get_trip_summary(db: Session, trip_id: str, tour_id: Optional[str] = None) -> dict:
+        bookings = BookingCRUD.get_by_trip(db, trip_id, tour_id=tour_id)
         booking_ids = [b.id for b in bookings]
         participant_count = 0
         if booking_ids:

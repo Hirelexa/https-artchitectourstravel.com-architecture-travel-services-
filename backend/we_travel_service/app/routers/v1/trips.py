@@ -424,6 +424,7 @@ def _require_staff_user(current_user: User):
 @router.get("/{trip_id}/summary", response_model=schemas.TripSummaryResponse)
 def get_trip_summary(
     trip_id: str,
+    tour_id: Optional[str] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -431,7 +432,7 @@ def get_trip_summary(
     trip = TripCRUD.get_by_id(db, trip_id)
     if not trip:
         raise HTTPException(status_code=404, detail="Trip not found")
-    agg = BookingCRUD.get_trip_summary(db, trip_id)
+    agg = BookingCRUD.get_trip_summary(db, trip_id, tour_id=tour_id)
     return schemas.TripSummaryResponse(
         id=trip.id,
         title=trip.title,
@@ -448,13 +449,14 @@ def get_trip_summary(
 def get_trip_bookings(
     trip_id: str,
     status: Optional[str] = None,
+    tour_id: Optional[str] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     _require_staff_user(current_user)
     if not TripCRUD.get_by_id(db, trip_id):
         raise HTTPException(status_code=404, detail="Trip not found")
-    bookings = BookingCRUD.get_by_trip(db, trip_id, status=status)
+    bookings = BookingCRUD.get_by_trip(db, trip_id, status=status, tour_id=tour_id)
     result = []
     for b in bookings:
         row = schemas.BookingResponse.model_validate(b)
@@ -467,11 +469,12 @@ def get_trip_bookings(
 def get_trip_participants(
     trip_id: str,
     search: Optional[str] = None,
+    tour_id: Optional[str] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     _require_staff_user(current_user)
     if not TripCRUD.get_by_id(db, trip_id):
         raise HTTPException(status_code=404, detail="Trip not found")
-    participants = BookingCRUD.get_participants_by_trip(db, trip_id, search=search)
+    participants = BookingCRUD.get_participants_by_trip(db, trip_id, search=search, tour_id=tour_id)
     return [_participant_to_response(p) for p in participants]
