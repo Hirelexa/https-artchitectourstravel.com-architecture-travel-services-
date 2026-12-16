@@ -3557,8 +3557,11 @@ def trip_to_public_list_item(trip: models.Trip, related_slugs: list, db: Optiona
     search_text = " ".join(b.strip() for b in search_bits if b and b.strip())[:1500] or None
     continent = _trip_continent(db, trip)
 
+    # SEO Phase 1: sitemap <lastmod> (last change of the trip itself).
+    changed = getattr(trip, "updated_at", None) or getattr(trip, "created_at", None)
     return strip_catalogue_dates({
         "slug": slug,
+        "updatedAt": changed.isoformat() if changed else None,
         "tripType": trip_type,
         "searchText": search_text,
         "title": trip.title,

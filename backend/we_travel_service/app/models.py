@@ -845,6 +845,13 @@ class MediaAsset(Base):
     height       = Column(Integer, nullable=True)
     uploaded_by  = Column(String, ForeignKey("users.id"), nullable=True)
     created_at   = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+    # SEO Phase 2 (app/seo_media.py): per-language texts, {"en": "...", "es": "..."}.
+    # Images used on the websites that were not uploaded through /upload get
+    # a row (kind "image") when their texts are first saved.
+    alt          = Column(JSON, nullable=True)
+    caption      = Column(JSON, nullable=True)
+    title        = Column(JSON, nullable=True)
+    texts_updated_at = Column(DateTime(timezone=True), nullable=True)
 
     uploader = relationship("User")
 
@@ -1200,6 +1207,183 @@ class ParticipantTaskResponse(Base):
     completed        = Column(Boolean, default=False)
     created_at       = Column(DateTime(timezone=True), server_default=func.now())
     updated_at       = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+# ════════════════════════════════════════
+#  SEO MANAGEMENT (Phase 1 — per-page metadata of the Trips and Tours sites)
+# ════════════════════════════════════════
+class SeoPage(Base):
+    """Search/social metadata of one public URL in one language (app/seo_pages.py).
+
+    One row per (site, path, locale). Empty / NULL fields keep the page's
+    built-in value on the website. ``keyword_*`` are editorial only — never
+    printed in the page."""
+    __tablename__ = "seo_pages"
+    __table_args__ = (UniqueConstraint("site", "path", "locale", name="uq_seo_page_site_path_locale"),)
+    id                 = Column(String, primary_key=True, default=generate_uuid)
+    site               = Column(String(20), nullable=False)    # trips | tours
+    path               = Column(String(500), nullable=False)   # normalised site path, e.g. /trips/peru
+    locale             = Column(String(5), nullable=False)     # en | es | fr | pt | ca
+    page_type          = Column(String(30), nullable=True)     # static | trip | tour | city | country | region | page | post
+    entity_id          = Column(String, nullable=True)
+    title              = Column(String(300), nullable=True)
+    description        = Column(Text, nullable=True)
+    canonical_url      = Column(String(1000), nullable=True)
+    robots_index       = Column(Boolean, nullable=True)        # NULL = default (index)
+    robots_follow      = Column(Boolean, nullable=True)        # NULL = default (follow)
+    og_title           = Column(String(300), nullable=True)
+    og_description     = Column(Text, nullable=True)
+    og_image           = Column(String(1000), nullable=True)
+    twitter_card       = Column(String(30), nullable=True)     # summary | summary_large_image
+    breadcrumb_label   = Column(String(200), nullable=True)
+    keyword_primary    = Column(String(200), nullable=True)
+    keywords_secondary = Column(JSON, nullable=True)
+    keywords_longtail  = Column(JSON, nullable=True)
+    sitemap_include    = Column(Boolean, nullable=True)        # NULL = default (include when indexable)
+    schema_types       = Column(JSON, nullable=True)
+    status             = Column(String(20), nullable=False, default="published")  # draft | review | published | archived
+    source             = Column(String(20), nullable=True)     # admin | legacy (imported from the old CMS SEO entries)
+    updated_by         = Column(String, nullable=True)
+    created_at         = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at         = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class SeoLandingPage(Base):
+    """City / country landing page of the Trips or Tours site (SEO Phase 2,
+    app/seo_landing.py). The city is a row of `destinations` (the master both
+    websites use); a country page is identified by the destinations' country
+    name. Language versions (slug, H1, intro…) are in SeoLandingLocale; the
+    <head> metadata of each version is a seo_pages row for its path."""
+    __tablename__ = "seo_landing_pages"
+    __table_args__ = (UniqueConstraint("site", "page_type", "destination_id", "country", name="uq_seo_landing_target"),)
+    id             = Column(String, primary_key=True, default=generate_uuid)
+    site           = Column(String(20), nullable=False)      # trips | tours
+    page_type      = Column(String(20), nullable=False)      # city | country
+    destination_id = Column(String, ForeignKey("destinations.id"), nullable=True)  # city pages
+    country        = Column(String(150), nullable=False)     # country name as in destinations.country
+    status         = Column(String(20), nullable=False, default="draft")  # draft | review | published | archived
+    hero_image     = Column(String(1000), nullable=True)
+    schema_types   = Column(JSON, nullable=True)
+    mapping        = Column(JSON, nullable=True)            # Phase 3: {pinned: [slug…], excluded: [slug…]}
+    blocks         = Column(JSON, nullable=True)            # Phase 3: ordered blocks (app/seo_blocks.py); NULL = defaults
+    # Phase 5 workflow: submitted for review / approved / returned with a comment.
+    submitted_by   = Column(String, nullable=True)
+    submitted_at   = Column(DateTime(timezone=True), nullable=True)
+    approved_by    = Column(String, nullable=True)
+    approved_at    = Column(DateTime(timezone=True), nullable=True)
+    review_comment = Column(Text, nullable=True)
+    published_at   = Column(DateTime(timezone=True), nullable=True)
+    updated_by     = Column(String, nullable=True)
+    created_at     = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at     = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    locales = relationship("SeoLandingLocale", back_populates="landing", cascade="all, delete-orphan")
+
+
+class SeoLandingLocale(Base):
+    """One language version of a landing page: its own slugs, path, H1, intro."""
+    __tablename__ = "seo_landing_locales"
+    __table_args__ = (
+        UniqueConstraint("landing_id", "locale", name="uq_seo_landing_locale"),
+        UniqueConstraint("site", "locale", "path", name="uq_seo_landing_path"),
+    )
+    id               = Column(String, primary_key=True, default=generate_uuid)
+    landing_id       = Column(String, ForeignKey("seo_landing_pages.id", ondelete="CASCADE"), nullable=False)
+    site             = Column(String(20), nullable=False)
+    locale           = Column(String(5), nullable=False)
+    country_slug     = Column(String(150), nullable=False)
+    city_slug        = Column(String(150), nullable=True)     # NULL for a country page
+    path             = Column(String(500), nullable=False)    # /destinations/<country_slug>[/<city_slug>]
+    h1               = Column(String(300), nullable=True)
+    intro            = Column(Text, nullable=True)
+    breadcrumb_label = Column(String(200), nullable=True)
+    status           = Column(String(20), nullable=False, default="draft")  # draft | published (this language)
+    machine_translated = Column(Boolean, default=False)
+    blocks           = Column(JSON, nullable=True)     # Phase 3: {block_id: texts of this language}
+    updated_at       = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+    landing = relationship("SeoLandingPage", back_populates="locales")
+
+
+class SeoRole(Base):
+    """SEO Management role (Phase 5, app/seo_access.py): the four roles of the
+    spec (system, editable permissions except Super Admin) plus roles defined
+    by a Super Admin. `permissions` = list of seo_access.PERMISSIONS keys."""
+    __tablename__ = "seo_roles"
+    key         = Column(String(40), primary_key=True)
+    name        = Column(String(80), nullable=False)
+    permissions = Column(JSON, nullable=False, default=list)
+    system      = Column(Boolean, default=False)
+    updated_at  = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class SeoUserRole(Base):
+    """The SEO role of an Admin Portal user (Master Users are always Super Admin)."""
+    __tablename__ = "seo_user_roles"
+    user_id    = Column(String, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    role_key   = Column(String(40), ForeignKey("seo_roles.key", ondelete="CASCADE"), nullable=False)
+    updated_by = Column(String, nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class SeoLandingVersion(Base):
+    """Snapshot of a landing page after a change (Phase 5, app/seo_history.py):
+    page fields, language versions with their blocks and the SEO rows of their
+    paths. Diff and rollback read these."""
+    __tablename__ = "seo_landing_versions"
+    __table_args__ = (UniqueConstraint("landing_id", "number", name="uq_seo_landing_version"),)
+    id         = Column(String, primary_key=True, default=generate_uuid)
+    landing_id = Column(String, ForeignKey("seo_landing_pages.id", ondelete="CASCADE"), nullable=False, index=True)
+    number     = Column(Integer, nullable=False)
+    action     = Column(String(60), nullable=False)
+    snapshot   = Column(JSON, nullable=False)
+    user_id    = Column(String, nullable=True)
+    user_name  = Column(String(200), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class SeoAuditLog(Base):
+    """Who changed / published what in SEO Management (Phase 5)."""
+    __tablename__ = "seo_audit_logs"
+    id          = Column(String, primary_key=True, default=generate_uuid)
+    at          = Column(DateTime(timezone=True), server_default=func.now(), index=True)
+    user_id     = Column(String, nullable=True)
+    user_name   = Column(String(200), nullable=True)
+    action      = Column(String(60), nullable=False)
+    entity_type = Column(String(40), nullable=False)
+    entity_id   = Column(String(200), nullable=True, index=True)
+    site        = Column(String(20), nullable=True)
+    detail      = Column(JSON, nullable=True)
+
+
+class SeoPerformanceMetric(Base):
+    """Cached Search Console / GA4 / PageSpeed results (Phase 6, app/seo_analytics.py)."""
+    __tablename__ = "seo_performance_metrics"
+    __table_args__ = (UniqueConstraint("site", "source", "key", name="uq_seo_metric"),)
+    id         = Column(String, primary_key=True, default=generate_uuid)
+    site       = Column(String(20), nullable=False)
+    source     = Column(String(20), nullable=False)   # gsc | ga4 | psi
+    key        = Column(String(500), nullable=False)  # report period / page URL
+    data       = Column(JSON, nullable=True)
+    fetched_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class SeoRedirect(Base):
+    """URL redirect of the Trips or Tours site (SEO Phase 2, app/seo_redirects.py).
+    `locale` NULL = every language; paths are site paths WITHOUT a language
+    prefix. Chains are collapsed and loops refused when saving."""
+    __tablename__ = "seo_redirects"
+    __table_args__ = (UniqueConstraint("site", "locale", "source", name="uq_seo_redirect_source"),)
+    id         = Column(String, primary_key=True, default=generate_uuid)
+    site       = Column(String(20), nullable=False)
+    locale     = Column(String(5), nullable=True)
+    source     = Column(String(500), nullable=False)
+    target     = Column(String(1000), nullable=False)
+    code       = Column(Integer, nullable=False, default=301)  # 301 | 302
+    reason     = Column(String(40), nullable=True)   # manual | slug-change | landing-page | import
+    created_by = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
 
 # ════════════════════════════════════════
