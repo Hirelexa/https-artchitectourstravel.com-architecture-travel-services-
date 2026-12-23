@@ -12,6 +12,7 @@ from ...config import settings
 from ...db_config import get_db
 from ... import schemas, models
 from ... import crm_links
+from ...contact_profile import clean_interests, relative_out
 from ...crud import ContactCRUD, NoteCRUD, ActivityLogCRUD, CRMCalendarEventCRUD
 from ...services import CRMService
 from ...middleware.auth import get_current_user
@@ -133,13 +134,146 @@ def update_contact(
     contact = ContactCRUD.get_by_id(db, contact_id)
     if not contact:
         raise HTTPException(status_code=404, detail="Contact not found")
-    changes = data.model_dump(exclude_none=True)
+    # exclude_unset: the profile fields can be cleared by sending null; the
+    # identity / status columns keep their value when null is sent.
+    changes = data.model_dump(exclude_unset=True)
+    for required in ("first_name", "last_name", "email", "status"):
+        if changes.get(required) is None:
+            changes.pop(required, None)
+    if "interests" in changes:
+        changes["interests"] = clean_interests(changes["interests"])
+    for key, value in list(changes.items()):
+        if isinstance(value, str) and key not in ("description", "address"):
+            changes[key] = value.strip() or None
     if changes.get("email"):
         other = crm_links.find_contact_by_email(db, changes["email"])
         if other is not None and other.id != contact.id:
             raise HTTPException(status_code=409, detail=f"Another contact already uses {changes['email']}")
     contact = ContactCRUD.update(db, contact, changes)
     return _contact_out(db, contact, None)
+
+
+# ─── Contact profile 23/12: relatives and past trips ──────
+def _profile_contact(db: Session, contact_id: str) -> models.Contact:
+    contact = ContactCRUD.get_by_id(db, contact_id)
+    if not contact:
+        raise HTTPException(status_code=404, detail="Contact not found")
+    return contact
+
+
+@router.get("/contacts/{contact_id}/relatives", response_model=List[schemas.ContactRelativeOut])
+def list_relatives(contact_id: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    _profile_contact(db, contact_id)
+    rows = db.query(models.ContactRelative).filter(models.ContactRelative.contact_id == contact_id) \
+        .order_by(models.ContactRelative.created_at).all()
+    return [relative_out(r) for r in rows]
+
+
+def _apply_relative(row: models.ContactRelative, data: schemas.ContactRelativeIn) -> None:
+    if not ((data.first_name or "").strip() or (data.last_name or "").strip()):
+        raise HTTPException(status_code=400, detail="A relative needs a first or last name")
+    for field in ("first_name", "last_name", "email", "phone", "notes"):
+        value = getattr(data, field)
+        setattr(row, field, (value or "").strip() or None)
+    row.relationship_type = (data.relationship or "").strip() or None
+    row.date_of_birth = data.date_of_birth
+    row.is_emergency_contact = bool(data.is_emergency_contact)
+
+
+@router.post("/contacts/{contact_id}/relatives", response_model=schemas.ContactRelativeOut, status_code=201)
+def add_relative(contact_id: str, data: schemas.ContactRelativeIn, db: Session = Depends(get_db),
+                 current_user: User = Depends(get_current_user)):
+    _profile_contact(db, contact_id)
+    row = models.ContactRelative(contact_id=contact_id)
+    _apply_relative(row, data)
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return relative_out(row)
+
+
+@router.put("/contacts/{contact_id}/relatives/{relative_id}", response_model=schemas.ContactRelativeOut)
+def update_relative(contact_id: str, relative_id: str, data: schemas.ContactRelativeIn,
+                    db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    row = db.query(models.ContactRelative).filter(
+        models.ContactRelative.id == relative_id, models.ContactRelative.contact_id == contact_id).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Relative not found")
+    _apply_relative(row, data)
+    db.commit()
+    db.refresh(row)
+    return relative_out(row)
+
+
+@router.delete("/contacts/{contact_id}/relatives/{relative_id}", status_code=204)
+def delete_relative(contact_id: str, relative_id: str, db: Session = Depends(get_db),
+                    current_user: User = Depends(get_current_user)):
+    row = db.query(models.ContactRelative).filter(
+        models.ContactRelative.id == relative_id, models.ContactRelative.contact_id == contact_id).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Relative not found")
+    db.delete(row)
+    db.commit()
+
+
+@router.get("/contacts/{contact_id}/past-trips", response_model=List[schemas.ContactPastTripOut])
+def list_past_trips(contact_id: str, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    """Trips registered by staff (editable) + trips booked on this platform
+    (read-only, ``source="booking"``), newest first."""
+    contact = _profile_contact(db, contact_id)
+    out: list = []
+    for r in db.query(models.ContactPastTrip).filter(models.ContactPastTrip.contact_id == contact_id).all():
+        out.append(schemas.ContactPastTripOut(
+            id=r.id, contact_id=contact_id, trip_name=r.trip_name, destination=r.destination,
+            trip_date=r.trip_date, year=r.year or (r.trip_date.year if r.trip_date else None),
+            notes=r.notes, source="manual"))
+    if contact.email:
+        user = db.query(models.User).filter(func.lower(models.User.email) == contact.email.strip().lower()).first()
+        bookings = db.query(models.Booking).filter(models.Booking.customer_id == user.id).all() if user else []
+        for b in bookings:
+            if (_status_str(b.status) or "") == "cancelled":
+                continue
+            trip = b.tour.trip if b.tour else None
+            when = None
+            raw = getattr(b, "departure_date", None) or (b.tour.departure_date if b.tour else None)
+            if raw is not None:
+                when = raw.date() if hasattr(raw, "date") else raw
+            out.append(schemas.ContactPastTripOut(
+                id=f"booking:{b.id}", contact_id=contact_id,
+                trip_name=(trip.title if trip else None) or "Trip", destination=getattr(trip, "destination", None),
+                trip_date=when, year=when.year if when else None, notes=None, source="booking"))
+    out.sort(key=lambda r: (r.trip_date or date(r.year or 1, 1, 1)).toordinal(), reverse=True)
+    return out
+
+
+@router.post("/contacts/{contact_id}/past-trips", response_model=schemas.ContactPastTripOut, status_code=201)
+def add_past_trip(contact_id: str, data: schemas.ContactPastTripIn, db: Session = Depends(get_db),
+                  current_user: User = Depends(get_current_user)):
+    _profile_contact(db, contact_id)
+    name = (data.trip_name or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="The trip name is required")
+    row = models.ContactPastTrip(
+        contact_id=contact_id, trip_name=name[:255], destination=(data.destination or "").strip() or None,
+        trip_date=data.trip_date, year=data.year or (data.trip_date.year if data.trip_date else None),
+        notes=(data.notes or "").strip() or None)
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return schemas.ContactPastTripOut(
+        id=row.id, contact_id=contact_id, trip_name=row.trip_name, destination=row.destination,
+        trip_date=row.trip_date, year=row.year, notes=row.notes, source="manual")
+
+
+@router.delete("/contacts/{contact_id}/past-trips/{past_trip_id}", status_code=204)
+def delete_past_trip(contact_id: str, past_trip_id: str, db: Session = Depends(get_db),
+                     current_user: User = Depends(get_current_user)):
+    row = db.query(models.ContactPastTrip).filter(
+        models.ContactPastTrip.id == past_trip_id, models.ContactPastTrip.contact_id == contact_id).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Past trip not found (trips booked on the platform are read-only)")
+    db.delete(row)
+    db.commit()
 
 
 @router.delete("/contacts/{contact_id}", status_code=204)

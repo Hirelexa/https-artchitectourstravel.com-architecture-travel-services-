@@ -88,6 +88,24 @@ class ContactBase(BaseModel):
     job_title: Optional[str] = None
     address: Optional[str] = None
     description: Optional[str] = None
+    # Contact profile 23/12
+    address_street: Optional[str] = None
+    address_number: Optional[str] = None
+    address_floor: Optional[str] = None
+    postal_code: Optional[str] = None
+    city: Optional[str] = None
+    province: Optional[str] = None
+    country: Optional[str] = None
+    nationality: Optional[str] = None
+    date_of_birth: Optional[_date] = None
+    passport_number: Optional[str] = None
+    vat_number: Optional[str] = None
+    preferred_language: Optional[str] = None
+    dietary_requirements: Optional[str] = None
+    interests: Optional[List[str]] = None
+    emergency_contact_name: Optional[str] = None
+    emergency_contact_phone: Optional[str] = None
+    emergency_contact_relationship: Optional[str] = None
 
 class ContactCreate(ContactBase):
     first_name: str
@@ -106,6 +124,24 @@ class ContactUpdate(BaseModel):
     job_title: Optional[str] = None
     address: Optional[str] = None
     description: Optional[str] = None
+    # Contact profile 23/12
+    address_street: Optional[str] = None
+    address_number: Optional[str] = None
+    address_floor: Optional[str] = None
+    postal_code: Optional[str] = None
+    city: Optional[str] = None
+    province: Optional[str] = None
+    country: Optional[str] = None
+    nationality: Optional[str] = None
+    date_of_birth: Optional[_date] = None
+    passport_number: Optional[str] = None
+    vat_number: Optional[str] = None
+    preferred_language: Optional[str] = None
+    dietary_requirements: Optional[str] = None
+    interests: Optional[List[str]] = None
+    emergency_contact_name: Optional[str] = None
+    emergency_contact_phone: Optional[str] = None
+    emergency_contact_relationship: Optional[str] = None
 
 class ContactResponse(ContactBase):
     id: str
@@ -118,6 +154,39 @@ class ContactResponse(ContactBase):
     # Trips linked to the contact: booked ones + those on its opportunities
     # (powers the Contacts "Trips" filter).
     trip_ids: List[str] = []
+
+    class Config:
+        from_attributes = True
+
+
+class ContactRelativeIn(BaseModel):
+    first_name: Optional[str] = None
+    last_name: Optional[str] = None
+    relationship: Optional[str] = None
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    date_of_birth: Optional[_date] = None
+    is_emergency_contact: bool = False
+    notes: Optional[str] = None
+
+
+class ContactRelativeOut(ContactRelativeIn):
+    id: str
+    contact_id: str
+
+
+class ContactPastTripIn(BaseModel):
+    trip_name: str
+    destination: Optional[str] = None
+    trip_date: Optional[_date] = None
+    year: Optional[int] = None
+    notes: Optional[str] = None
+
+
+class ContactPastTripOut(ContactPastTripIn):
+    id: str
+    contact_id: str
+    source: str = "manual"  # "manual" (registered by staff) | "booking" (read from bookings)
 
     class Config:
         from_attributes = True

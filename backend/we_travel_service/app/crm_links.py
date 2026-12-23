@@ -276,6 +276,18 @@ def _booking_paid(db: Session, booking: models.Booking) -> bool:
     )
 
 
+def _fill_profile(contact: models.Contact, booking: models.Booking) -> None:
+    """Contact profile 23/12: the lead traveller's address / identity go on the
+    contact when it has none yet. Never raises."""
+    try:
+        from .contact_profile import fill_from_participant
+        lead = next((p for p in booking.participants or [] if p.is_lead), None) or next(iter(booking.participants or []), None)
+        if lead is not None:
+            fill_from_participant(contact, lead)
+    except Exception:  # noqa: BLE001
+        logger.exception("Contact profile fill failed for booking %s", getattr(booking, "id", "?"))
+
+
 def _contact_for_booking(db: Session, booking: models.Booking, source: Optional[str]) -> Optional[models.Contact]:
     user = db.query(models.User).filter(models.User.id == booking.customer_id).first() if booking.customer_id else None
     email = (getattr(user, "email", None) or "").strip().lower()
@@ -289,6 +301,7 @@ def _contact_for_booking(db: Session, booking: models.Booking, source: Optional[
         return None
     contact = find_contact_by_email(db, email)
     if contact is not None:
+        _fill_profile(contact, booking)
         return contact
     if user is not None:
         full = (user.full_name or "").strip()
@@ -296,6 +309,7 @@ def _contact_for_booking(db: Session, booking: models.Booking, source: Optional[
         last = user.last_name or (full.split(" ", 1)[1] if " " in full else "")
     contact = models.Contact(first_name=first or email.split("@")[0], last_name=last or "", email=email,
                              source=source or "Booking", status=models.ContactStatus.LEAD)
+    _fill_profile(contact, booking)
     db.add(contact)
     db.flush()
     log_activity(db, contact.id, "contact_created", f"Contact created from booking #{booking.id[:8].upper()}", commit=False)
