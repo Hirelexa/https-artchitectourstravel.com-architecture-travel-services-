@@ -105,6 +105,22 @@ COLUMNS = {
         ("is_lead", "BOOLEAN"),
     ],
     "we_travel.mot_bookings": [("payment_method", "VARCHAR(30)")] + _BILLING + _CONSENTS,
+    # Contact profile 23/12 (see contact_profile.py)
+    "we_travel.contacts": _ADDRESS + [
+        ("city", "VARCHAR(120)"),
+        ("province", "VARCHAR(120)"),
+        ("country", "VARCHAR(120)"),
+        ("nationality", "VARCHAR(120)"),
+        ("date_of_birth", "DATE"),
+        ("passport_number", "VARCHAR(40)"),
+        ("vat_number", "VARCHAR(60)"),
+        ("preferred_language", "VARCHAR(60)"),
+        ("dietary_requirements", "TEXT"),
+        ("interests", "JSON"),
+        ("emergency_contact_name", "VARCHAR(200)"),
+        ("emergency_contact_phone", "VARCHAR(60)"),
+        ("emergency_contact_relationship", "VARCHAR(60)"),
+    ],
 }
 
 DDL = [
@@ -263,7 +279,9 @@ def run_form_fields_migrations(engine) -> None:
         except Exception as exc:  # noqa: BLE001 - keep starting up, report what failed
             logger.warning("[Warning] Form fields 01/12 migration step skipped: %s -> %s",
                            " ".join(stmt.split())[:120], str(exc).splitlines()[0] if str(exc) else exc)
-    for backfill in (_backfill_tours_inquiries, _backfill_trip_inquiry_fields, _backfill_mot_passengers):
+    from .contact_profile import backfill_contact_profiles
+    for backfill in (_backfill_tours_inquiries, _backfill_trip_inquiry_fields, _backfill_mot_passengers,
+                     backfill_contact_profiles):
         try:
             backfill(engine)
         except Exception as exc:  # noqa: BLE001

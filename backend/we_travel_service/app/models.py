@@ -138,6 +138,26 @@ class Contact(Base):
     job_title      = Column(String, nullable=True)
     address        = Column(Text, nullable=True)
     description    = Column(Text, nullable=True)
+    # ── Contact profile 23/12: the traveller details the old WeTravel guest
+    # profile held (structured address, identity, interests, emergency contact).
+    # Past trips and relatives live in their own tables below.
+    address_street     = Column(String(200), nullable=True)
+    address_number     = Column(String(30), nullable=True)
+    address_floor      = Column(String(60), nullable=True)
+    postal_code        = Column(String(20), nullable=True)
+    city               = Column(String(120), nullable=True)
+    province           = Column(String(120), nullable=True)
+    country            = Column(String(120), nullable=True)
+    nationality        = Column(String(120), nullable=True)
+    date_of_birth      = Column(Date, nullable=True)
+    passport_number    = Column(String(40), nullable=True)
+    vat_number         = Column(String(60), nullable=True)
+    preferred_language = Column(String(60), nullable=True)
+    dietary_requirements = Column(Text, nullable=True)
+    interests          = Column(JSON, nullable=True)  # list of strings
+    emergency_contact_name         = Column(String(200), nullable=True)
+    emergency_contact_phone        = Column(String(60), nullable=True)
+    emergency_contact_relationship = Column(String(60), nullable=True)
     created_at     = Column(DateTime(timezone=True), server_default=func.now())
     updated_at     = Column(DateTime(timezone=True), onupdate=func.now())
 
@@ -145,6 +165,37 @@ class Contact(Base):
     notes         = relationship("Note", back_populates="contact")
     crm_tasks     = relationship("CRMTask", back_populates="contact")
     activity_logs = relationship("ActivityLog", back_populates="contact")
+
+
+class ContactRelative(Base):
+    """Relatives / travel companions of a contact (contact profile 23/12)."""
+    __tablename__ = "contact_relatives"
+    id            = Column(String, primary_key=True, default=generate_uuid)
+    contact_id    = Column(String, ForeignKey("contacts.id", ondelete="CASCADE"), nullable=False, index=True)
+    first_name    = Column(String(120), nullable=True)
+    last_name     = Column(String(120), nullable=True)
+    relationship_type = Column("relationship", String(60), nullable=True)  # spouse, child, parent, friend…
+    email         = Column(String(255), nullable=True)
+    phone         = Column(String(60), nullable=True)
+    date_of_birth = Column(Date, nullable=True)
+    is_emergency_contact = Column(Boolean, default=False, nullable=False)
+    notes         = Column(Text, nullable=True)
+    created_at    = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class ContactPastTrip(Base):
+    """A trip the contact did before (or outside) this platform — the
+    "past trips registration" of the old WeTravel profile. Trips booked here
+    are read from the bookings and not duplicated in this table."""
+    __tablename__ = "contact_past_trips"
+    id         = Column(String, primary_key=True, default=generate_uuid)
+    contact_id = Column(String, ForeignKey("contacts.id", ondelete="CASCADE"), nullable=False, index=True)
+    trip_name  = Column(String(255), nullable=False)
+    destination = Column(String(200), nullable=True)
+    trip_date  = Column(Date, nullable=True)
+    year       = Column(Integer, nullable=True)
+    notes      = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
 class PipelineStage(Base):
