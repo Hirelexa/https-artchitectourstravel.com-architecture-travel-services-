@@ -18,7 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from backend.database import init_db, get_db, SessionLocal
-from . import schemas, crud, wetravel
+from . import schemas, crud, wetravel, spam_guard
 from .email_service import send_welcome_email, send_inquiry_confirmation_email, send_download_email, send_team_notification
 from .realtime import models as realtime_models  # noqa: F401 - registers webhook_outbox/webhook_inbox on Base
 from .realtime.publisher import enqueue_and_broadcast
@@ -448,6 +448,11 @@ def _club_already_registered(admin: bool = False) -> HTTPException:
 def create_inquiry(inquiry_in: schemas.InquiryCreateSchema, request: Request, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     if _inquiry_rate_limited(_client_ip(request)):
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many requests. Please try again in a minute.")
+    # Captcha-free bot trap: look like success, store nothing (spam_guard.py).
+    bot_reason = spam_guard.is_bot_submission(inquiry_in.website, inquiry_in.formElapsedMs)
+    if bot_reason:
+        logger.info("Inquiry dropped as bot (%s) from %s", bot_reason, _client_ip(request))
+        return {"id": "inq_received", "status": "received"}
     # Forms with the reCAPTCHA widget send a token; forms without one are unaffected.
     if inquiry_in.recaptchaToken is not None and not _verify_recaptcha(inquiry_in.recaptchaToken):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="recaptcha_failed")

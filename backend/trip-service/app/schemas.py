@@ -205,6 +205,10 @@ class InquiryCreateSchema(BaseModel):
     source: Optional[str] = Field(default=None, max_length=80)
     # Google reCAPTCHA v2 token — sent by forms that show the widget (Catalog "Get My Budget").
     recaptchaToken: Optional[str] = None
+    # Bot trap (spam_guard.py): hidden honeypot input (must stay empty) and how
+    # long the form was open. Both optional; absent = not judged.
+    website: Optional[str] = Field(default=None, max_length=200)
+    formElapsedMs: Optional[int] = Field(default=None, ge=0)
     # cf261126 contact-data: admin-added CMS form fields as {key: value}; saved
     # on the inquiry (extra_fields) and on the contact via the field dictionary.
     # Form fields 01/12: answers whose key is an inquiry column (postalCode,
